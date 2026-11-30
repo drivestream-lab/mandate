@@ -3,7 +3,8 @@
 Order matters. The call is hashed into the ledger and committed together with the gate row
 before anything is posted, so the pull request never shows a gate whose call is not sealed.
 A sealing failure (an orphan ledger head included) rolls the transaction back and nothing is
-posted. The brief is rendered from the gate's content; at intent and design gates the call
+posted. The brief is measured first, so one too long to post never reaches the role or the
+ledger. The brief is rendered from the gate's content; at intent and design gates the call
 is not an input to the text at all.
 """
 
@@ -19,6 +20,8 @@ from src.business_services.gates.sealed_call_service import (
 )
 from src.database.postgres.repository.gates.gate_repository import GateRepository
 from src.engine.gates.brief import render_brief
+from src.engine.gates.untrusted_rules import MAX_BRIEF_CHARS
+from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import GateBrief, OpenedGate, PullRequestRef
 from src.models.kernel_models import VersionStamp
@@ -28,6 +31,17 @@ class BriefPoster(Protocol):
     """Posts a brief on a gate's pull request."""
 
     async def post_brief(self, pull_request: PullRequestRef, body: str) -> None: ...
+
+
+class BriefTooLargeError(BaseAppException):
+    """The brief, before any call, is too long to post; nothing was asked for or sealed."""
+
+    def __init__(self, length: int) -> None:
+        super().__init__(
+            code="BRIEF_TOO_LARGE",
+            message=f"the brief is {length} characters, over the {MAX_BRIEF_CHARS} allowed",
+            status_code=422,
+        )
 
 
 class GateOpeningService(BaseBusinessService):
@@ -55,6 +69,9 @@ class GateOpeningService(BaseBusinessService):
         stamp: VersionStamp,
     ) -> OpenedGate:
         """Seal the call (or its absence) with the gate row, commit, then post the brief."""
+        size = len(render_brief(brief, None))
+        if size > MAX_BRIEF_CHARS:
+            raise BriefTooLargeError(size)
         call = await self._sealed_calls.obtain_call(source, brief)
         async with self._postgres.transaction() as session:
             gate_id = await self._gates.open_gate(session, work_item_id, brief.gate_class.value)
