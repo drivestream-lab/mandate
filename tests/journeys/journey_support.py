@@ -6,12 +6,18 @@ printed; objects that hold one redact it in their repr.
 
 import base64
 import time
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 import jwt
 from pydantic import BaseModel
+
+from src.configs.github_app_settings import GitHubAppSettings
+from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 
 _GITHUB_API = "https://api.github.com"
 _GITHUB_OWNER = "drivestream-lab"
@@ -257,3 +263,23 @@ def _headers(token: str) -> dict[str, str]:
 
 def _refs(payload: bytes) -> list[_Ref]:
     return [_Ref.model_validate(item) for item in httpx.Response(200, content=payload).json()]
+
+
+@asynccontextmanager
+async def repository_access_as_the_test_app(
+    credentials: AppCredentials,
+) -> AsyncGenerator[GitHubRepositoryAccessService]:
+    """Mandate's production repository access, acting as the test App."""
+    folder = credentials.private_key_path.parent
+    github = GitHubAppService(
+        GitHubAppSettings(
+            app_id_file=folder / "github-app-id",
+            installation_id_file=folder / "github-app-installation-id",
+            private_key_file=credentials.private_key_path,
+        )
+    )
+    await github.initialize()
+    try:
+        yield GitHubRepositoryAccessService(github)
+    finally:
+        await github.close()

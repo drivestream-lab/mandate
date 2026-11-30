@@ -5,17 +5,15 @@ namespace (the session cleanup deletes it), and the services read it back at tha
 """
 
 import base64
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import httpx
 import pytest
 
-from src.business_services.programmes.programme_from_meta_service import (
-    ProgrammeFromMetaService,
-    RepositoryAccessError,
-)
+from src.business_services.programmes.programme_from_meta_service import ProgrammeFromMetaService
 from src.business_services.programmes.programme_readiness_service import ProgrammeReadinessService
+from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_service import PaperclipService
 from tests.contract.paperclip.conftest import mandate_identity, paperclip
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
@@ -24,6 +22,7 @@ from tests.journeys.journey_support import (
     AppCredentials,
     RunNamespace,
     SandboxGitHub,
+    repository_access_as_the_test_app,
 )
 
 __all__ = ["mandate_identity", "paperclip"]
@@ -31,46 +30,7 @@ __all__ = ["mandate_identity", "paperclip"]
 META_REPO = "mandate-sandbox-meta"
 _OWNER = "drivestream-lab"
 _FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "onboard_a_programme"
-_READABLE_REPOS = (*SANDBOX_REPOS, "prayog-skills")
 _ROLE_AGENTS = ("sandbox-coder", "sandbox-design-decider")
-
-
-def _full(repo: str) -> str:
-    return repo if "/" in repo else f"{_OWNER}/{repo}"
-
-
-class GitHubRepositoryAccess:
-    """Reads the sandbox repos and the skills repo through the test App; a bare name is in the org."""
-
-    def __init__(self, credentials: AppCredentials) -> None:
-        self._credentials = credentials
-
-    def _client(self) -> httpx.AsyncClient:
-        token = self._credentials.installation_token(_READABLE_REPOS)
-        return httpx.AsyncClient(
-            base_url="https://api.github.com/repos",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github.raw+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-            timeout=30,
-        )
-
-    async def read_file(self, repo: str, path: str, ref: str) -> str:
-        async with self._client() as client:
-            response = await client.get(f"/{_full(repo)}/contents/{path}", params={"ref": ref})
-        if not response.is_success:
-            raise RepositoryAccessError(
-                f"{repo}/{path} at {ref}: GitHub answered {response.status_code}"
-            )
-        return response.text
-
-    async def check_access(self, repo: str) -> None:
-        async with self._client() as client:
-            response = await client.get(f"/{_full(repo)}")
-        if not response.is_success:
-            raise RepositoryAccessError(f"{repo}: GitHub answered {response.status_code}")
 
 
 def _commit_on_run_branch(
@@ -131,7 +91,7 @@ def meta_commit_pinning_a_missing_tag(
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw+json"},
         timeout=30,
     ).raise_for_status()
-    changed = pin.text.replace("ref: v0.5.6", "ref: v9.9.9")
+    changed = pin.text.replace("ref: v3.0.0-rc.1", "ref: v9.9.9")
     assert changed != pin.text
     return _commit_on_run_branch(
         test_app_credentials, run_namespace, "missing-tag", ".harness-pin.yaml", changed.encode()
@@ -167,20 +127,23 @@ def role_agents(mandate_identity: MandateIdentity) -> Iterator[tuple[str, ...]]:
     yield _ROLE_AGENTS
 
 
-@pytest.fixture(scope="session")
-def repository_access(test_app_credentials: AppCredentials) -> GitHubRepositoryAccess:
-    return GitHubRepositoryAccess(test_app_credentials)
+@pytest.fixture
+async def repository_access(
+    test_app_credentials: AppCredentials,
+) -> AsyncIterator[GitHubRepositoryAccessService]:
+    async with repository_access_as_the_test_app(test_app_credentials) as access:
+        yield access
 
 
 @pytest.fixture
 def programme_from_meta(
-    paperclip: PaperclipService, repository_access: GitHubRepositoryAccess
+    paperclip: PaperclipService, repository_access: GitHubRepositoryAccessService
 ) -> ProgrammeFromMetaService:
     return ProgrammeFromMetaService(paperclip, repository_access)
 
 
 @pytest.fixture
 def readiness(
-    paperclip: PaperclipService, repository_access: GitHubRepositoryAccess
+    paperclip: PaperclipService, repository_access: GitHubRepositoryAccessService
 ) -> ProgrammeReadinessService:
     return ProgrammeReadinessService(paperclip, repository_access)
