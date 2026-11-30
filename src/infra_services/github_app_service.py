@@ -25,7 +25,15 @@ from src.engine.gates.gate_decision_rules import PAGE_SIZE, next_page
 from src.engine.gates.unguarded_merge_rules import unreadable_ruleset
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
-from src.models.gate_models import PullRequestRef
+from src.engine.gates.untrusted_rules import NOT_READ
+from src.models.gate_models import (
+    AuthoredText,
+    CodeFile,
+    GitHubContent,
+    PullRequestRef,
+    UnreadContent,
+    UntrustedSourceType,
+)
 from src.models.sweep_models import BranchCommit, CompareResult, HeadStatus, PullMerge
 from src.models.signoff_models import (
     GATE_DECISION_CONTEXT,
@@ -114,6 +122,47 @@ class _Merged(_Record):
 
 class _Person(_Record):
     login: str
+
+
+class _Written(_Record):
+    """An issue, comment or pull request: where it lives, its text and the account behind it.
+    GitHub answers a null user for an account that no longer exists; that is `ghost`."""
+
+    html_url: str
+    body: str | None = None
+    user: _Person | None = None
+
+    @property
+    def author(self) -> str:
+        return self.user.login if self.user is not None else "ghost"
+
+
+class _PullText(_Written):
+    title: str
+
+
+class _CommitBody(_Record):
+    message: str
+
+
+class _PullCommit(_Record):
+    html_url: str
+    commit: _CommitBody
+    author: _Person | None = None
+    committer: _Person | None = None
+
+    @property
+    def author_login(self) -> str:
+        return self.author.login if self.author is not None else "ghost"
+
+    @property
+    def committer_login(self) -> str:
+        return self.committer.login if self.committer is not None else "ghost"
+
+
+class _ChangedFile(_Record):
+    filename: str
+    patch: str | None = None
 
 
 class _CommitItem(_Record):
@@ -232,6 +281,12 @@ _SUMMARIES = TypeAdapter(list[_Summary])
 _DOCUMENT = TypeAdapter(dict[str, JsonValue])
 _PROTECTION: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 _OPEN_PULLS = TypeAdapter(list[_ListedPull])
+_WRITTEN = TypeAdapter(list[_Written])
+_CHANGED_FILES = TypeAdapter(list[_ChangedFile])
+_COMMITS = TypeAdapter(list[_PullCommit])
+
+_MAX_PAGES = 10
+"""Pages of 100 read from one listing. Beyond that the brief says entries were not read."""
 
 
 class GitHubAppService(BaseInfraService):
@@ -356,6 +411,110 @@ class GitHubAppService(BaseInfraService):
             ]
             page = next_page(page, len(batch))
         return tuple(found)
+
+    async def read_issue_content(self, repo: str, number: int) -> GitHubContent:
+        """An issue's text and every comment on it, each with the account that wrote it."""
+        base = f"/repos/{self._settings.owner}/{repo}/issues/{number}"
+        issue = self._parse(_Written, await self._get(base))
+        texts = [
+            AuthoredText(
+                source=UntrustedSourceType.ISSUE_TEXT,
+                author=issue.author,
+                reference=issue.html_url,
+                text=issue.body or "",
+            )
+        ]
+        unread: list[UnreadContent] = []
+        texts += await self._written_texts(
+            f"{base}/comments", UntrustedSourceType.COMMENT, issue.html_url, unread
+        )
+        return GitHubContent(texts=tuple(texts), unread=tuple(unread))
+
+    async def read_pull_content(self, ref: PullRequestRef) -> GitHubContent:
+        """A pull request's title and body, its conversation, reviews and review comments, its
+        commit messages, its changed files, and the accounts behind its code (its own and every
+        commit's author and committer). Nothing is capped; what cannot be read is listed."""
+        base = f"/repos/{self._settings.owner}/{ref.repo}"
+        path = f"{base}/pulls/{ref.number}"
+        pull = self._parse(_PullText, await self._get(path))
+        texts = [
+            AuthoredText(
+                source=UntrustedSourceType.ISSUE_TEXT,
+                author=pull.author,
+                reference=pull.html_url,
+                text=f"{pull.title}\n\n{pull.body or ''}".strip(),
+            )
+        ]
+        unread: list[UnreadContent] = []
+        for listing in (
+            f"{base}/issues/{ref.number}/comments",
+            f"{path}/comments",
+            f"{path}/reviews",
+        ):
+            texts += await self._written_texts(
+                listing, UntrustedSourceType.COMMENT, pull.html_url, unread
+            )
+        accounts = [pull.author]
+        commits, more = await self._all(f"{path}/commits", _COMMITS)
+        for commit in commits:
+            accounts += [commit.author_login, commit.committer_login]
+            texts.append(
+                AuthoredText(
+                    source=UntrustedSourceType.COMMIT_MESSAGE,
+                    author=commit.author_login,
+                    reference=commit.html_url,
+                    text=commit.commit.message,
+                )
+            )
+        files, more_files = await self._all(f"{path}/files", _CHANGED_FILES)
+        for gone, what in ((more, "commits past the page limit"), (more_files, "changed files past the page limit")):  # fmt: skip
+            if gone:
+                unread.append(UnreadContent(source=UntrustedSourceType.CODE, account=NOT_READ,
+                                            reference=pull.html_url, what=what))  # fmt: skip
+        return GitHubContent(
+            texts=tuple(texts),
+            files=tuple(CodeFile(filename=f.filename, patch=f.patch) for f in files),
+            code_accounts=tuple(dict.fromkeys(accounts)),
+            code_reference=pull.html_url,
+            unread=tuple(unread),
+        )
+
+    async def _written_texts(
+        self,
+        path: str,
+        source: UntrustedSourceType,
+        fallback_reference: str,
+        unread: list[UnreadContent],
+    ) -> list[AuthoredText]:
+        """Every non-empty text of a listing (comments, review comments or reviews)."""
+        written, more = await self._all(path, _WRITTEN)
+        if more:
+            unread.append(UnreadContent(source=source, account=NOT_READ,
+                                        reference=fallback_reference,
+                                        what=f"entries of {path} past the page limit"))  # fmt: skip
+        return [
+            AuthoredText(
+                source=source, author=item.author, reference=item.html_url, text=item.body or ""
+            )
+            for item in written
+            if item.body
+        ]
+
+    async def _all[M: BaseModel](
+        self, path: str, adapter: TypeAdapter[list[M]]
+    ) -> tuple[list[M], bool]:
+        """Every page of a listing up to _MAX_PAGES; True when more remain beyond that."""
+        found: list[M] = []
+        for page in range(1, _MAX_PAGES + 1):
+            response = await self._get(path, {"per_page": PAGE_SIZE, "page": page})
+            try:
+                batch = adapter.validate_json(response.content)
+            except ValidationError as error:
+                raise GitHubError(f"unexpected answer for {path}") from error
+            found += batch
+            if len(batch) < PAGE_SIZE:
+                return found, False
+        return found, True
 
     async def post_gate_decision(
         self, repo: str, head_sha: str, state: GateDecisionStateType, description: str

@@ -30,6 +30,7 @@ class UntrustedSourceType(StrEnum):
     ISSUE_TEXT = "issue_text"
     COMMENT = "comment"
     CODE = "code"
+    COMMIT_MESSAGE = "commit_message"
 
 
 class UntrustedItem(BaseModel):
@@ -54,6 +55,69 @@ class UntrustedItem(BaseModel):
         if any(ord(char) < 32 or ord(char) == 127 or char in "\u2028\u2029" for char in value):
             raise ValueError("must be one line with no control characters")
         return value
+
+
+class AuthoredText(BaseModel):
+    """Text as read from GitHub with the account that wrote it, before anyone decides if it is
+    from outside the programme. The author is the GitHub account of the issue, comment or pull
+    request, never a name inside the text or a commit's author field."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: UntrustedSourceType
+    author: str = Field(min_length=1)
+    reference: str = Field(min_length=1)
+    text: str
+
+
+class CodeFile(BaseModel):
+    """One changed file of a pull request; `patch` is None where GitHub shows none (binary, or
+    too large)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    filename: str = Field(min_length=1)
+    patch: str | None = None
+
+
+class UnreadContent(BaseModel):
+    """Something that could not be read or was left out, and whose it is (the account, or
+    `(not read)` when the account is unknown). It is stated in the brief, never dropped."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: UntrustedSourceType
+    account: str = Field(min_length=1)
+    reference: str = Field(min_length=1)
+    what: str = Field(min_length=1)
+
+
+class GitHubContent(BaseModel):
+    """Everything read from GitHub for a gate before deciding what is outside.
+
+    `code_accounts` are the GitHub accounts behind a pull request's code: its own account and
+    the author and committer account of every commit (`ghost` for a null account). The code is
+    outside when any of them is."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    texts: tuple[AuthoredText, ...] = ()
+    files: tuple[CodeFile, ...] = ()
+    code_accounts: tuple[str, ...] = ()
+    code_reference: str | None = None
+    unread: tuple[UnreadContent, ...] = ()
+
+
+class OutsideContentRequest(BaseModel):
+    """Which GitHub content a gate's brief should be checked for outside text, and who counts as
+    inside. An empty `role_logins` means everything is outside."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    repo: str = Field(min_length=1)
+    issue_number: int | None = Field(default=None, gt=0)
+    pull_number: int | None = Field(default=None, gt=0)
+    role_logins: tuple[str, ...] = ()
 
 
 class BriefOption(BaseModel):
