@@ -1,0 +1,134 @@
+"""Journey: hiring an agent into a role is a Paperclip question, sealed first, decided by a person
+at its rung and recorded in the ledger with the card version it was decided on.
+
+Runs on the journey stack: a real Postgres, the pinned Paperclip with a scripted deciding role,
+and the board user answering as a person. Role names come from the pinned delivery contract.
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+import pytest
+from pydantic import ValidationError
+
+from src.business_services.roles.role_service import RoleCardInvalidError
+from src.infra_services.paperclip_service import PaperclipService
+from src.infra_services.postgres_service import PostgresService
+from src.models.gate_models import GateClassType
+from src.models.ledger_models import DecisionRecord, LedgerEntryType, RungType
+from src.models.paperclip_models import InteractionStatusType
+from src.models.role_models import RoleAssignment
+from tests.journeys.hire_a_role.support import (
+    candidate_agent,
+    card_for,
+    contract_roles,
+    hire,
+    proposal_for,
+    role_service,
+)
+from tests.journeys.sign_a_gate.conftest import BoardUser
+from tests.journeys.sign_a_gate.support import STAMP, ScriptedRole, Services
+from tests.journeys.test_agents.conftest import AgentDesk
+
+
+@pytest.mark.req("REQ-05")
+async def test_a_role_card_is_versioned_and_must_name_a_role_of_the_contract(
+    postgres: PostgresService, paperclip: PaperclipService, desk: AgentDesk
+) -> None:
+    services = Services(postgres)
+    service = role_service(services)
+    roles = contract_roles()
+    agent = candidate_agent(desk, "Security candidate")
+
+    first, second = card_for("security-engineer", 1), card_for("security-engineer", 2)
+    assert first.digest() != second.digest()
+    with pytest.raises(ValidationError):
+        card_for("security-engineer", 0)
+
+    # A role the contract does not name, and a gate on a role that is not a decider, are refused
+    # before anything is sealed or asked.
+    for bad in (
+        card_for("wizard"),
+        card_for("security-engineer", gates=(GateClassType.DESIGN,)),
+    ):
+        with pytest.raises(RoleCardInvalidError):
+            await service.open_hiring(
+                uuid.uuid4(), proposal_for(agent, bad), roles, ScriptedRole(desk), paperclip, STAMP
+            )
+    assert await services.entry_types() == []
+    assert "security-engineer" in roles.names and "design-decider" in roles.deciders
+
+
+@pytest.mark.req("REQ-06")
+async def test_hiring_is_sealed_first_decided_by_a_person_and_recorded(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    desk: AgentDesk,
+    board_user: BoardUser,
+) -> None:
+    services = Services(postgres)
+    service = role_service(services)
+    roles = contract_roles()
+    card = card_for("security-engineer")
+    proposal = proposal_for(candidate_agent(desk, "Security candidate"), card)
+
+    opened, question = await service.open_hiring(
+        uuid.uuid4(), proposal, roles, ScriptedRole(desk), paperclip, STAMP
+    )
+
+    # The deciding role's call is in the ledger, and the question waits for a person.
+    assert await services.entry_types() == [LedgerEntryType.SEALED_CALL]
+    assert question.status is InteractionStatusType.PENDING
+    assert card.digest() in opened.brief_body and "security-engineer" in opened.brief_body
+    holders = frozenset({board_user.user_id})
+    now = datetime.now(UTC)
+    assert (
+        await service.record_hiring(proposal, opened.gate_id, question, holders, now, STAMP) is None
+    )
+    assert await service.assignments() == ()
+
+    # An answer from someone who does not hold the decision records nothing.
+    board_user.answer(question.issue_id, question.id, "hiring", "hire")
+    answered = (await paperclip.list_questions(question.issue_id))[0]
+    stranger = frozenset({"someone-else"})
+    assert (
+        await service.record_hiring(proposal, opened.gate_id, answered, stranger, now, STAMP)
+        is None
+    )
+    assert await services.entry_types() == [LedgerEntryType.SEALED_CALL]
+
+    # The holder's answer is recorded once, with the holder, the rung and the card version.
+    for _ in range(2):
+        choice = await service.record_hiring(
+            proposal, opened.gate_id, answered, holders, now, STAMP
+        )
+        assert choice == "hire"
+    assert await services.entry_types() == [LedgerEntryType.SEALED_CALL, LedgerEntryType.DECISION]
+    async with postgres.get_session() as session:
+        stored = (await services.repository.read_all(session))[-1]
+    record = DecisionRecord.model_validate(stored.payload)
+    assert record.actor == board_user.user_id and record.rung is RungType.L0
+    assert record.evidence[0].digest == card.digest()
+    assert record.target_version == proposal.agent_id
+    assert await service.assignments() == (
+        RoleAssignment(agent_id=proposal.agent_id, programme="alpha", role="security-engineer"),
+    )
+    assert (await services.ledger.verify()).is_intact
+
+
+@pytest.mark.req("REQ-06")
+async def test_a_declined_hire_is_recorded_and_places_nobody(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    desk: AgentDesk,
+    board_user: BoardUser,
+) -> None:
+    services = Services(postgres)
+    service = role_service(services)
+    proposal = proposal_for(candidate_agent(desk, "Security candidate"), card_for("sre"))
+
+    choice = await hire(service, proposal, contract_roles(), desk, paperclip, board_user, "decline")
+
+    assert choice == "decline"
+    assert await services.entry_types() == [LedgerEntryType.SEALED_CALL, LedgerEntryType.DECISION]
+    assert await service.assignments() == ()
