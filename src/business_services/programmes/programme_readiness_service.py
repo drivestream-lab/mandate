@@ -2,7 +2,8 @@
 
 Four checks: every role has a usable agent; GitHub access works for every repo; the pinned
 workflow loads (the meta repo's harness pin at the programme's commit names a skills repo and
-release, and that release's workflow.yaml is read and parsed); and Mandate's own Paperclip agent
+release, and that release's delivery-contract.yaml and workflow.yaml are read, parsed and checked
+by the contract rules); and Mandate's own Paperclip agent
 cannot create agents or skills or assign tasks. The agent's permission flags alone do not deny
 the last two on the pinned Paperclip, so the interaction permissions are read and Paperclip itself is asked whether the agent may
 take each skill action (its answer covers the skill-policy rules and the grants new agents get). Every check runs and each failure carries its cause.
@@ -11,6 +12,15 @@ take each skill action (its answer covers the skill-policy rules and the grants 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from src.engine.workflows.contract_rules import (
+    CONTRACT_PATH,
+    WORKFLOW_PATH,
+    ContractRefusedError,
+    contract_refusals,
+    parse_contract,
+    parse_workflow,
+)
+
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.programmes.programme_from_meta_service import (
     RepositoryAccess,
@@ -18,6 +28,7 @@ from src.business_services.programmes.programme_from_meta_service import (
 )
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.paperclip_service import PaperclipError, PaperclipService
+from src.models.contract_models import PinnedContract
 from src.models.paperclip_models import PaperclipAgent, SkillPolicy, SkillPolicySubject
 from src.models.programme_models import (
     Programme,
@@ -40,7 +51,6 @@ _SKILL_ACTIONS = frozenset(
     }
 )
 _HARNESS_PIN_PATH = ".harness-pin.yaml"
-_WORKFLOW_PATH = "workflow.yaml"
 
 
 class _SkillsPin(BaseModel):
@@ -48,12 +58,6 @@ class _SkillsPin(BaseModel):
 
     repo: str
     ref: str
-
-
-class _WorkflowHeader(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    contract: str
 
 
 class _HarnessPin(BaseModel):
@@ -126,7 +130,19 @@ class ProgrammeReadinessService(BaseBusinessService):
                 failures.append(_failure(ReadinessCheckType.REPOSITORY_ACCESS, repo, str(error)))
         return failures
 
+    async def pinned_contract(self, programme: Programme) -> PinnedContract:
+        """The contract and workflow at the pinned ref, or ProgrammeNotReadyError naming the cause."""
+        loaded, failures = await self._load_pinned_contract(programme)
+        if loaded is None:
+            raise ProgrammeNotReadyError(ReadinessReport(failures=tuple(failures)))
+        return loaded
+
     async def _workflow_loads(self, programme: Programme) -> list[ReadinessFailure]:
+        return (await self._load_pinned_contract(programme))[1]
+
+    async def _load_pinned_contract(
+        self, programme: Programme
+    ) -> tuple[PinnedContract | None, list[ReadinessFailure]]:
         pin = programme.config.workflow
         meta, ref = programme.config.meta_repo, programme.meta_commit
         try:
@@ -134,7 +150,9 @@ class ProgrammeReadinessService(BaseBusinessService):
                 yaml.safe_load(await self._repositories.read_file(meta, _HARNESS_PIN_PATH, ref))
             )
         except (RepositoryAccessError, yaml.YAMLError, ValidationError) as error:
-            return [_failure(ReadinessCheckType.WORKFLOW, pin.contract, f"does not load: {error}")]
+            return None, [
+                _failure(ReadinessCheckType.WORKFLOW, pin.contract, f"does not load: {error}")
+            ]
         skills = harness.agent_skills
         found = (harness.delivery_contract, skills.repo, skills.ref)
         if found != (pin.contract, pin.skills_repo, pin.version):
@@ -142,20 +160,27 @@ class ProgrammeReadinessService(BaseBusinessService):
                 f"the meta repo pins {found[0]} from {found[1]} at {found[2]}, "
                 f"the programme pins {pin.contract} from {pin.skills_repo} at {pin.version}"
             )
-            return [_failure(ReadinessCheckType.WORKFLOW, pin.contract, cause)]
+            return None, [_failure(ReadinessCheckType.WORKFLOW, pin.contract, cause)]
         try:
-            workflow = _WorkflowHeader.model_validate(
-                yaml.safe_load(
-                    await self._repositories.read_file(skills.repo, _WORKFLOW_PATH, skills.ref)
-                )
+            contract = parse_contract(
+                await self._repositories.read_file(skills.repo, CONTRACT_PATH, skills.ref)
             )
-        except (RepositoryAccessError, yaml.YAMLError, ValidationError) as error:
+            workflow = parse_workflow(
+                await self._repositories.read_file(skills.repo, WORKFLOW_PATH, skills.ref)
+            )
+        except (RepositoryAccessError, ContractRefusedError) as error:
             cause = f"{skills.repo}@{skills.ref} workflow does not load: {error}"
-            return [_failure(ReadinessCheckType.WORKFLOW, pin.contract, cause)]
-        if workflow.contract != pin.contract:
-            cause = f"the workflow at {skills.ref} is for {workflow.contract}, not {pin.contract}"
-            return [_failure(ReadinessCheckType.WORKFLOW, pin.contract, cause)]
-        return []
+            return None, [_failure(ReadinessCheckType.WORKFLOW, pin.contract, cause)]
+        causes = contract_refusals(contract, workflow, pin.contract)
+        if causes:
+            return None, [
+                _failure(ReadinessCheckType.WORKFLOW, pin.contract, f"{skills.ref}: {cause}")
+                for cause in causes
+            ]
+        return (
+            PinnedContract(repo=skills.repo, ref=skills.ref, contract=contract, workflow=workflow),
+            [],
+        )
 
     async def _mandate_agent_limits(self) -> list[ReadinessFailure]:
         agent_id = self._paperclip.agent_id
