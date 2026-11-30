@@ -48,9 +48,9 @@ Requirement text lives in `mandate-meta/prd/INIT-MANDATE-001.md`; this table tra
 | REQ-31 | W2 | not started | |
 | REQ-32 | W2 | not started | |
 | REQ-33 | W2 | not started | |
-| REQ-34 | W2 | not started | |
-| REQ-35 | W2 | not started | |
-| REQ-38 | W2 | not started | |
+| REQ-34 | W2 | implemented | Level 0 context (TASK-W2-08): agents ask over MCP (mcp SDK, src/context_main.py) where a behaviour is implemented, what calls what, which repos a capability touches and what crosses a repo boundary; every answer cites repo, path, line and commit, read with git grep at a commit of a real checkout; tests/contract/context. Level 0 only; no per-commit index or Serena yet, and the usage records go to a JSON lines file (no Mandate intake endpoint yet). |
+| REQ-35 | W2 | implemented | An answer read at an older commit than the checkout head says so in stale_notes (TASK-W2-08); tests/contract/context. |
+| REQ-38 | W2 | implemented | Each answer writes a usage record with engine and level to a JSON lines sink and the service retrieves and cites without judging (TASK-W2-08); tests/contract/context. Sending to Mandate's own intake is not built yet. |
 | REQ-104 | W2 | not started | |
 | REQ-41 | W3 | not started | |
 | REQ-44 | W3 | not started | |
