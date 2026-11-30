@@ -1,9 +1,10 @@
 """Gate models: the brief a gate shows, the gate classes, and a call sealed for a gate."""
 
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.models.ledger_models import EvidenceReference
 
@@ -21,6 +22,38 @@ class GateClassType(StrEnum):
 
 BLIND_FIRST_GATES = frozenset({GateClassType.INTENT, GateClassType.DESIGN})
 """Gates where the deciding role's call stays out of the brief until the holder has signed."""
+
+
+class UntrustedSourceType(StrEnum):
+    """Where content from outside the programme was found."""
+
+    ISSUE_TEXT = "issue_text"
+    COMMENT = "comment"
+    CODE = "code"
+
+
+class UntrustedItem(BaseModel):
+    """Content written by an account outside the programme.
+
+    It travels with its mark, the raw text exactly as written, and any summary derived from it
+    (which carries the mark too). Nothing reads instructions out of it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    mark: Literal["untrusted"] = "untrusted"
+    source: UntrustedSourceType
+    author: str = Field(min_length=1)
+    reference: str = Field(min_length=1, description="Where it lives, such as an issue URL")
+    raw: str
+    summary: str | None = None
+
+    @field_validator("author", "reference")
+    @classmethod
+    def _single_line_and_inert(cls, value: str) -> str:
+        if any(ord(char) < 32 or ord(char) == 127 or char in "\u2028\u2029" for char in value):
+            raise ValueError("must be one line with no control characters")
+        return value
 
 
 class BriefOption(BaseModel):
@@ -47,6 +80,7 @@ class GateBrief(BaseModel):
     head_sha: str = Field(pattern=r"^[0-9a-f]{40}$", description="The commit the evidence is for")
     evidence: tuple[EvidenceReference, ...]
     after_signoff: str = Field(min_length=1, pattern=_NON_BLANK)
+    untrusted: tuple[UntrustedItem, ...] = ()
 
     def for_deciding_role(self) -> "RoleBrief":
         """The brief as the deciding role may see it: no recommendation, no reason for it."""
@@ -58,6 +92,7 @@ class GateBrief(BaseModel):
             head_sha=self.head_sha,
             evidence=self.evidence,
             after_signoff=self.after_signoff,
+            untrusted=self.untrusted,
         )
 
     @model_validator(mode="after")
@@ -86,6 +121,7 @@ class RoleBrief(BaseModel):
     head_sha: str
     evidence: tuple[EvidenceReference, ...]
     after_signoff: str
+    untrusted: tuple[UntrustedItem, ...] = ()
 
 
 class PullRequestRef(BaseModel):
