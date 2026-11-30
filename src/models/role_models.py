@@ -84,6 +84,7 @@ class RefusalReasonType(StrEnum):
     SELF_DECISION = "self_decision"
     QUESTION_MISMATCH = "question_mismatch"
     NOT_A_HOLDER = "not_a_holder"
+    ALREADY_DECIDED = "already_decided"
     GATE_CLASS_NOT_HELD = "gate_class_not_held"
 
 

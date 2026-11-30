@@ -23,6 +23,7 @@ from src.business_services.gates.sealed_call_service import DecidingRoleCallSour
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.engine.gates.non_merge_rules import decision_from_answer
+from src.engine.kernel.idempotency_key import derive_idempotency_key
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
@@ -54,6 +55,7 @@ HIRE_OPTION = "hire"
 DECLINE_OPTION = "decline"
 HIRING_QUESTION_ID = "hiring"
 ROLE_CARD_EVIDENCE = "role-card"
+PROPOSAL_EVIDENCE = "hiring-proposal"
 _WORKFLOW_VERSION = "hiring/1"
 _HIRED = "hired"
 _REFUSED_ACTOR = "mandate[app]"
@@ -152,6 +154,15 @@ def hiring_question_id(proposal: HiringProposal) -> str:
     card = proposal.card
     bound = f"{proposal.proposal_id}|{proposal.programme}|{proposal.agent_id}|{card.role}|{card.digest()}"
     return f"{HIRING_QUESTION_ID}-{hashlib.sha256(bound.encode()).hexdigest()[:24]}"
+
+
+def question_was_asked_for(
+    proposal: HiringProposal, gate_id: UUID, question: PaperclipQuestion
+) -> bool:
+    """True when the question was opened for this proposal at this gate: its idempotency key is
+    derived from the proposal and the gate, so a question of another proposal or gate differs."""
+    expected = derive_idempotency_key(str(proposal.proposal_id), f"decision:{gate_id}:question")
+    return question.idempotency_key == expected.value
 
 
 def hired_key(programme: str, role: str) -> str:
@@ -318,17 +329,28 @@ class RoleService(BaseBusinessService):
         if question.status is not InteractionStatusType.ANSWERED:
             return None
         question_id = hiring_question_id(proposal)
-        target = f"{proposal.agent_id}:{proposal.programme}:{proposal.card.role}:{question.id}"
+        target = (
+            f"{proposal.agent_id}:{proposal.programme}:{proposal.card.role}:"
+            f"{question.id}:{gate_id}"
+        )
         answered: set[str] = set()
         if question.result is not None:
             answered = {item.question_id for item in question.result.answers}
-        if question_id not in answered or not await self._sealed_for(gate_id, proposal):
+        if (
+            question_id not in answered
+            or not question_was_asked_for(proposal, gate_id, question)
+            or not await self._sealed_for(gate_id, proposal)
+        ):
             detail = "the answer is not to the question asked for this hire"
             await self._record_refusal_once(target, f"{detail} (gate {gate_id})", stamp)
             raise RefusedError(RefusalReasonType.QUESTION_MISMATCH, detail)
         read = decision_from_answer(question, question_id, holders)
         if read is None:
             return None
+        if await self._already_decided(proposal):
+            detail = "this proposal already has a decision; a new hire needs a new proposal"
+            await self._record_refusal_once(target, f"{detail} (gate {gate_id})", stamp)
+            raise RefusedError(RefusalReasonType.ALREADY_DECIDED, detail)
         if read.holder in (proposal.proposer, proposal.agent_id):
             detail = "nobody decides on their own hire: the proposer and the agent hired never do"
             await self._record_refusal_once(
@@ -351,6 +373,11 @@ class RoleService(BaseBusinessService):
                     kind=ROLE_CARD_EVIDENCE,
                     reference=f"{card.role}@v{card.version}",
                     digest=card.digest(),
+                ),
+                EvidenceReference(
+                    kind=PROPOSAL_EVIDENCE,
+                    reference=str(proposal.proposal_id),
+                    digest=hashlib.sha256(str(proposal.proposal_id).encode()).hexdigest(),
                 ),
             ),
             target_version=proposal.agent_id,
@@ -401,6 +428,24 @@ class RoleService(BaseBusinessService):
                 stamp,
             )
             raise RefusedError(refusal[0], refusal[1])
+
+    async def _already_decided(self, proposal: HiringProposal) -> bool:
+        """True when the ledger holds a hiring decision, or a correction, for this proposal."""
+        async with self._postgres.get_session() as session:
+            entries = await self._repository.read_all(session)
+        for entry in entries:
+            if entry.entry_type == LedgerEntryType.DECISION:
+                record = DecisionRecord.model_validate(entry.payload)
+            elif entry.entry_type == LedgerEntryType.CORRECTION:
+                record = CorrectionRecord.model_validate(entry.payload).corrected_decision
+            else:
+                continue
+            if any(
+                item.kind == PROPOSAL_EVIDENCE and item.reference == str(proposal.proposal_id)
+                for item in record.evidence
+            ):
+                return True
+        return False
 
     async def _sealed_for(self, gate_id: UUID, proposal: HiringProposal) -> bool:
         """True when a call was sealed for this gate on this proposal's card commit."""

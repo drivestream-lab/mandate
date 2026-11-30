@@ -6,6 +6,7 @@ and the board user answering as a person. Role names come from the pinned delive
 """
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -18,9 +19,9 @@ from src.business_services.roles.role_service import (
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import GateClassType
-from src.models.ledger_models import DecisionRecord, LedgerEntryType, RungType
+from src.models.ledger_models import DecisionRecord, LedgerEntryType, RungType, SealedCallRecord
 from src.models.paperclip_models import InteractionStatusType
-from src.models.role_models import RefusalReasonType, RoleAssignment
+from src.models.role_models import HiringProposal, RefusalReasonType, RoleAssignment
 from tests.journeys.hire_a_role.support import (
     candidate_agent,
     card_for,
@@ -101,11 +102,8 @@ async def test_hiring_is_sealed_first_decided_by_a_person_and_recorded(
     assert await services.entry_types() == [LedgerEntryType.SEALED_CALL]
 
     # The holder's answer is recorded once, with the holder, the rung and the card version.
-    for _ in range(2):
-        choice = await service.record_hiring(
-            proposal, opened.gate_id, answered, holders, now, STAMP
-        )
-        assert choice == "hire"
+    choice = await service.record_hiring(proposal, opened.gate_id, answered, holders, now, STAMP)
+    assert choice == "hire"
     assert await services.entry_types() == [LedgerEntryType.SEALED_CALL, LedgerEntryType.DECISION]
     async with postgres.get_session() as session:
         stored = (await services.repository.read_all(session))[-1]
@@ -122,6 +120,13 @@ async def test_hiring_is_sealed_first_decided_by_a_person_and_recorded(
         ),
     )
     assert (await services.ledger.verify()).is_intact
+
+    # Deciding the same proposal again is refused and recorded once, however often it is tried.
+    for _ in range(2):
+        with pytest.raises(RefusedError) as again:
+            await service.record_hiring(proposal, opened.gate_id, answered, holders, now, STAMP)
+        assert again.value.reason is RefusalReasonType.ALREADY_DECIDED
+    assert await services.decisions_by("mandate[app]") == 1
 
 
 @pytest.mark.req("REQ-06")
@@ -291,4 +296,51 @@ async def test_a_re_proposed_hire_gets_a_fresh_sealed_call_and_a_fresh_answer(
         await service.record_hiring(again, opened.gate_id, answered, holders, now, STAMP) == "hire"
     )
     assert [item.agent_id for item in await service.assignments(holders)] == [agent]
+    assert (await services.ledger.verify()).is_intact
+
+
+async def _gate_of(services: Services, proposal: HiringProposal) -> UUID:
+    """The gate of the latest sealed call, which is the one opened for the latest proposal."""
+    async with services.postgres.get_session() as session:
+        entries = await services.repository.read_all(session)
+    sealed = [e for e in entries if e.entry_type == LedgerEntryType.SEALED_CALL]
+    return SealedCallRecord.model_validate(sealed[-1].payload).gate_id
+
+
+@pytest.mark.req("REQ-06")
+async def test_an_old_answer_replayed_against_a_later_gate_changes_nothing(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    desk: AgentDesk,
+    board_user: BoardUser,
+) -> None:
+    services = Services(postgres)
+    service = role_service(services)
+    roles = contract_roles()
+    agent = candidate_agent(desk, "Security candidate")
+    holders = frozenset({board_user.user_id})
+    first = proposal_for(agent, card_for("principal-engineer"))
+    second = proposal_for(agent, card_for("principal-engineer"))
+
+    # P1 is decided hire, then the re-proposal P2 is decided decline.
+    old_gate, old_question = await service.open_hiring(
+        first, roles, ScriptedRole(desk), paperclip, STAMP
+    )
+    board_user.answer(old_question.issue_id, old_question.id, hiring_question_id(first), "hire")
+    old_answer = await service.read_question(paperclip, old_question)
+    now = datetime.now(UTC)
+    assert await service.record_hiring(first, old_gate.gate_id, old_answer, holders, now, STAMP)
+    assert await hire(service, second, roles, desk, paperclip, board_user, "decline") == "decline"
+    assert await service.assignments(holders) == ()
+    before = await services.entry_types()
+    later_gate = await _gate_of(services, second)
+
+    # P1's old answer replayed against P2's gate is refused, recorded once, and places nobody.
+    for _ in range(2):
+        with pytest.raises(RefusedError) as replay:
+            await service.record_hiring(first, later_gate, old_answer, holders, now, STAMP)
+        assert replay.value.reason is RefusalReasonType.QUESTION_MISMATCH
+    assert await service.assignments(holders) == ()
+    assert await services.entry_types() == [*before, LedgerEntryType.DECISION]
+    assert await services.decisions_by("mandate[app]") == 1
     assert (await services.ledger.verify()).is_intact
