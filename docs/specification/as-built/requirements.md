@@ -51,7 +51,7 @@ Requirement text lives in `mandate-meta/prd/INIT-MANDATE-001.md`; this table tra
 | REQ-34 | W2 | not started | |
 | REQ-35 | W2 | not started | |
 | REQ-38 | W2 | not started | |
-| REQ-104 | W2 | live-verified | Content from a non-role account (issue text, comments, code) is wrapped as an `UntrustedItem` by `engine/gates/untrusted_rules.py` and carried on `GateBrief` and `RoleBrief`; the brief shows it raw in a fence it cannot close, beside a summary that is itself marked, and any recommendation text carries a derived-from-untrusted note. No rule reads the text. tests/journeys/hostile_bug_report posts a hostile issue and comment to a real sandbox repo and checks the brief, the role's input, and that no label, review, merge or ledger entry followed. |
+| REQ-104 | W2 | implemented | Partial. Content from a non-role account (issue text, comments, code) is wrapped as an `UntrustedItem` by `engine/gates/untrusted_rules.py` and carried on `GateBrief` and `RoleBrief`; the brief shows it raw in a fence it cannot close, beside a summary that is itself marked, and any recommendation text carries a derived-from-untrusted note. No rule reads the text. tests/journeys/hostile_bug_report posts a hostile issue and comment to a real sandbox repo and checks the brief, the role's input, and that no label, review, merge or ledger entry followed. Missing: no production producer yet builds `UntrustedItem` from GitHub, and `role_logins` has no configured source; both are added in the step engine (TASK-W2-05), which builds every agent input. |
 | REQ-41 | W3 | not started | |
 | REQ-44 | W3 | not started | |
 | REQ-59 | W3 | not started | |

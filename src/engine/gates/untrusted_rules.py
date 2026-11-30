@@ -41,6 +41,13 @@ def fence_for(raw: str) -> str:
     return "`" * max(3, longest + 1)
 
 
+def span_for(text: str) -> str:
+    """The text as an inline code span sized longer than any backtick run in it."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    ticks = "`" * (longest + 1)
+    return f"{ticks} {text} {ticks}"
+
+
 def render_untrusted_section(items: tuple[UntrustedItem, ...]) -> list[str]:
     """Brief lines for each item: the mark, any summary (marked), and the raw text beside it."""
     if not items:
@@ -50,12 +57,16 @@ def render_untrusted_section(items: tuple[UntrustedItem, ...]) -> list[str]:
         fence = fence_for(item.raw)
         lines += [
             "",
-            f"**{item.source.value}** by `{item.author}` ({item.reference})",
+            f"**{item.source.value}** by {span_for(item.author)} at {span_for(item.reference)}",
         ]
         if item.summary is not None:
+            summary_fence = fence_for(item.summary)
             lines += [
-                f"> [untrusted, derived] Summary: {line}" for line in item.summary.splitlines()
-            ] or ["> [untrusted, derived] Summary:"]
+                "[untrusted, derived] Summary (plain text):",
+                f"{summary_fence}text",
+                item.summary,
+                summary_fence,
+            ]
         lines += ["Raw (untrusted, exactly as written):", f"{fence}text", item.raw, fence]
     return lines
 

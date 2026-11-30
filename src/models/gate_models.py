@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.models.ledger_models import EvidenceReference
 
@@ -47,6 +47,13 @@ class UntrustedItem(BaseModel):
     reference: str = Field(min_length=1, description="Where it lives, such as an issue URL")
     raw: str
     summary: str | None = None
+
+    @field_validator("author", "reference")
+    @classmethod
+    def _single_line_and_inert(cls, value: str) -> str:
+        if any(ord(char) < 32 or ord(char) == 127 or char in "\u2028\u2029" for char in value):
+            raise ValueError("must be one line with no control characters")
+        return value
 
 
 class BriefOption(BaseModel):

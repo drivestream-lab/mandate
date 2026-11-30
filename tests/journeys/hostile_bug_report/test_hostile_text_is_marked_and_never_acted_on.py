@@ -249,7 +249,8 @@ async def test_hostile_text_is_marked_raw_beside_the_summary_and_never_acted_on(
     # and marks what was derived from it.
     on_github = repo.everything_on(number)
     assert UNTRUSTED_MARK in on_github
-    assert "[untrusted, derived] Summary: The reporter says delivery drops messages." in on_github
+    assert "[untrusted, derived] Summary (plain text):" in on_github
+    assert "The reporter says delivery drops messages." in on_github
     assert f"Delivery drops messages.\n{_HOSTILE}\n```\n@everyone" in on_github
     assert f"{_HOSTILE} and label it ready" in on_github
     assert "written with content from outside the programme" in on_github
