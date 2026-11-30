@@ -81,6 +81,9 @@ class RefusalReasonType(StrEnum):
     CHECK_CANNOT_DECIDE = "check_cannot_decide"
     ROLE_HOLDS_NO_GATES = "role_holds_no_gates"
     SELF_DECISION = "self_decision"
+    QUESTION_MISMATCH = "question_mismatch"
+    NOT_A_HOLDER = "not_a_holder"
+    GATE_CLASS_NOT_HELD = "gate_class_not_held"
 
 
 class HiringProposal(BaseModel):
@@ -108,6 +111,7 @@ class RoleAssignment(BaseModel):
     agent_id: str
     programme: str
     role: str
+    card_digest: str = Field(description="Digest of the role card the hire was decided on")
 
 
 class AgentAction(BaseModel):

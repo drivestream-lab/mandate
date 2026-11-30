@@ -6,7 +6,11 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.business_services.roles.role_service import RoleService, read_contract_roles
+from src.business_services.roles.role_service import (
+    RoleService,
+    hiring_question_id,
+    read_contract_roles,
+)
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.gate_models import GateClassType
 from src.models.ledger_models import RungType
@@ -15,13 +19,14 @@ from tests.journeys.sign_a_gate.conftest import BoardUser
 from tests.journeys.sign_a_gate.support import STAMP, ScriptedRole, Services
 from tests.journeys.test_agents.conftest import AgentDesk
 
-CONTRACT_TAG = "v3.0.0-rc.1"
+CONTRACT_COMMIT = "39ed681b59c6a0570f72429668add69f303e8f31"
+"""The commit prayog-skills v3.0.0-rc.1 points to; the tag itself can move."""
 CARD_COMMIT = "e" * 40
 _CANDIDATES: dict[tuple[str, str], str] = {}
 
 
 def contract_roles() -> ContractRoles:
-    """The roles of the pinned delivery contract, read from its tag in the prayog-skills clone."""
+    """The roles of the delivery contract at its pinned commit, read from the prayog-skills clone."""
     clone = Path(
         os.environ.get(
             "MANDATE_PRAYOG_SKILLS_DIR",
@@ -29,7 +34,7 @@ def contract_roles() -> ContractRoles:
         )
     )
     shown = subprocess.run(
-        ["git", "-C", str(clone), "show", f"{CONTRACT_TAG}:delivery-contract.yaml"],
+        ["git", "-C", str(clone), "show", f"{CONTRACT_COMMIT}:delivery-contract.yaml"],
         capture_output=True,
         text=True,
         check=True,
@@ -90,7 +95,7 @@ async def hire(
     opened, question = await service.open_hiring(
         uuid.uuid4(), proposal, roles, ScriptedRole(desk), paperclip, STAMP
     )
-    board_user.answer(question.issue_id, question.id, "hiring", answer)
+    board_user.answer(question.issue_id, question.id, hiring_question_id(proposal), answer)
     answered = (await paperclip.list_questions(question.issue_id))[0]
     return await service.record_hiring(
         proposal,

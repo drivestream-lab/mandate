@@ -43,7 +43,8 @@ async def test_an_agent_acting_outside_its_role_or_programme_is_refused_and_reco
     hired = candidate_agent(desk, "Security candidate")
     unhired = candidate_agent(desk, "Never hired")
     proposal = proposal_for(hired, card_for("security-engineer"))
-    assert await hire(service, proposal, contract_roles(), desk, paperclip, board_user, "hire")
+    choice = await hire(service, proposal, contract_roles(), desk, paperclip, board_user, "hire")
+    assert choice == "hire"
     holders = frozenset({board_user.user_id})
     before = len(await services.entry_types())
 
@@ -81,37 +82,45 @@ async def test_only_people_and_role_agents_hold_gates(
     roles = contract_roles()
     reviewer = candidate_agent(desk, "Security candidate")
     decider = candidate_agent(desk, "Design decider candidate")
-    assert await hire(
-        service, proposal_for(reviewer, card_for("security-engineer")), roles, desk, paperclip,
-        board_user, "hire",
-    )  # fmt: skip
+    reviewer_card = card_for("security-engineer")
     decider_card = card_for("design-decider", gates=(GateClassType.DESIGN,))
-    assert await hire(
-        service, proposal_for(decider, decider_card), roles, desk, paperclip, board_user, "hire"
-    )
+    cards = (reviewer_card, decider_card)
+    for agent, card in ((reviewer, reviewer_card), (decider, decider_card)):
+        choice = await hire(
+            service, proposal_for(agent, card), roles, desk, paperclip, board_user, "hire"
+        )
+        assert choice == "hire"
 
     holders = frozenset({board_user.user_id})
 
-    def claim(holder: str, kind: HolderType) -> GateHolderClaim:
+    def claim(
+        holder: str, kind: HolderType, gate: GateClassType = GateClassType.DESIGN
+    ) -> GateHolderClaim:
         return GateHolderClaim(
-            holder_id=holder, holder_type=kind, programme="alpha", gate_class=GateClassType.DESIGN
+            holder_id=holder, holder_type=kind, programme="alpha", gate_class=gate
         )
 
-    # A person, and a role agent hired as a decider, hold the gate.
-    await service.require_may_hold_gate(claim("kd", HolderType.PERSON), roles, holders, STAMP)
-    await service.require_may_hold_gate(
-        claim(decider, HolderType.ROLE_AGENT), roles, holders, STAMP
-    )
+    async def require(attempt: GateHolderClaim) -> None:
+        await service.require_may_hold_gate(attempt, roles, holders, cards, STAMP)
+
+    # A configured holder, and a role agent hired as a decider for that gate class, hold the gate.
+    await require(claim(board_user.user_id, HolderType.PERSON))
+    await require(claim(decider, HolderType.ROLE_AGENT))
     assert await services.decisions_by(_MANDATE) == 0
 
     refused = (
         (claim("policy-scan", HolderType.DETERMINISTIC_CHECK), RefusalReasonType.CHECK_CANNOT_DECIDE),
         (claim(reviewer, HolderType.ROLE_AGENT), RefusalReasonType.ROLE_HOLDS_NO_GATES),
         (claim("stranger", HolderType.ROLE_AGENT), RefusalReasonType.NOT_HIRED),
+        (claim(decider, HolderType.PERSON), RefusalReasonType.NOT_A_HOLDER),
+        (
+            claim(decider, HolderType.ROLE_AGENT, GateClassType.INTENT),
+            RefusalReasonType.GATE_CLASS_NOT_HELD,
+        ),
     )  # fmt: skip
     for number, (attempt, reason) in enumerate(refused, start=1):
         with pytest.raises(RefusedError) as error:
-            await service.require_may_hold_gate(attempt, roles, holders, STAMP)
+            await require(attempt)
         assert error.value.reason is reason
         assert await services.decisions_by(_MANDATE) == number
     assert (await services.ledger.verify()).is_intact

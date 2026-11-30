@@ -8,6 +8,7 @@ is refused and the refusal is recorded. Only people and role agents hold gates; 
 check supplies evidence and never decides. Mandate compares typed facts here; it judges nothing.
 """
 
+import hashlib
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
@@ -34,9 +35,10 @@ from src.models.ledger_models import (
     EvidenceReference,
     LedgerEntryType,
     RungType,
+    SealedCallRecord,
     StoredLedgerEntry,
 )
-from src.models.paperclip_models import NewIssue, PaperclipQuestion
+from src.models.paperclip_models import InteractionStatusType, NewIssue, PaperclipQuestion
 from src.models.role_models import (
     AgentAction,
     ContractRoles,
@@ -45,6 +47,7 @@ from src.models.role_models import (
     HolderType,
     RefusalReasonType,
     RoleAssignment,
+    RoleCard,
 )
 
 HIRE_OPTION = "hire"
@@ -143,6 +146,14 @@ def hiring_brief(proposal: HiringProposal) -> GateBrief:
     )
 
 
+def hiring_question_id(proposal: HiringProposal) -> str:
+    """The id of the question asked for this proposal: an answer carries it, so an answer to one
+    hire cannot be recorded for another agent, role, programme or card."""
+    card = proposal.card
+    bound = f"{proposal.programme}|{proposal.agent_id}|{card.role}|{card.digest()}"
+    return f"{HIRING_QUESTION_ID}-{hashlib.sha256(bound.encode()).hexdigest()[:24]}"
+
+
 def hired_key(programme: str, role: str) -> str:
     """The role a hiring decision is recorded under."""
     return f"{_HIRED}:{programme}:{role}"
@@ -162,7 +173,7 @@ def current_assignments(
     order, counts when it says hire. A correction replaces the decision it corrects. Only a
     decision that cites a role card and was made by a holder counts; any other entry whose role
     looks like a hiring is ignored."""
-    latest: dict[tuple[str, str, str], str] = {}
+    latest: dict[tuple[str, str, str], tuple[str, str]] = {}
     for entry in sorted(entries, key=lambda item: item.sequence):
         if entry.entry_type == LedgerEntryType.DECISION:
             record = DecisionRecord.model_validate(entry.payload)
@@ -172,10 +183,11 @@ def current_assignments(
             continue
         parts = record.role.split(":")
         if len(parts) == 3 and parts[0] == _HIRED and _is_hiring_decision(record, holders):
-            latest[(record.target_version, parts[1], parts[2])] = record.choice
+            card = next(item for item in record.evidence if item.kind == ROLE_CARD_EVIDENCE)
+            latest[(record.target_version, parts[1], parts[2])] = (record.choice, card.digest)
     return tuple(
-        RoleAssignment(agent_id=agent, programme=programme, role=role)
-        for (agent, programme, role), choice in latest.items()
+        RoleAssignment(agent_id=agent, programme=programme, role=role, card_digest=digest)
+        for (agent, programme, role), (choice, digest) in latest.items()
         if choice == HIRE_OPTION
     )
 
@@ -201,11 +213,19 @@ def refusal_for_action(
 
 
 def refusal_for_gate_claim(
-    claim: GateHolderClaim, assignments: tuple[RoleAssignment, ...], roles: ContractRoles
+    claim: GateHolderClaim,
+    assignments: tuple[RoleAssignment, ...],
+    roles: ContractRoles,
+    holders: frozenset[str],
+    cards: Sequence[RoleCard],
 ) -> tuple[RefusalReasonType, str] | None:
-    """None for a person, or a role agent hired into a decider role on the programme."""
+    """None for a configured holder, or a role agent hired into a decider role on the programme
+    whose card (the one the hire was decided on) holds this gate class. The claimed type is only
+    a label: a person is checked against the holders, never taken at their word."""
     if claim.holder_type is HolderType.PERSON:
-        return None
+        if claim.holder_id in holders:
+            return None
+        return RefusalReasonType.NOT_A_HOLDER, "the claimant is not a configured holder"
     if claim.holder_type is HolderType.DETERMINISTIC_CHECK:
         return (
             RefusalReasonType.CHECK_CANNOT_DECIDE,
@@ -218,12 +238,24 @@ def refusal_for_gate_claim(
     ]
     if not held:
         return RefusalReasonType.NOT_HIRED, "the agent is not hired on this programme"
-    if not any(item.role in roles.deciders for item in held):
+    deciders = [item for item in held if item.role in roles.deciders]
+    if not deciders:
         return (
             RefusalReasonType.ROLE_HOLDS_NO_GATES,
             "the agent's roles on this programme are not deciders",
         )
-    return None
+    for item in deciders:
+        for card in cards:
+            if (
+                card.role == item.role
+                and card.digest() == item.card_digest
+                and claim.gate_class in card.gates_held
+            ):
+                return None
+    return (
+        RefusalReasonType.GATE_CLASS_NOT_HELD,
+        f"the agent's role card does not hold {claim.gate_class.value} gates",
+    )
 
 
 class RoleService(BaseBusinessService):
@@ -260,7 +292,7 @@ class RoleService(BaseBusinessService):
             run, str(work_item_id), "hire-issue", NewIssue(title=brief.title)
         )
         return await self._non_merge.ask_in_paperclip(
-            work_item_id, brief, issue.id, HIRING_QUESTION_ID, source, paperclip, stamp
+            work_item_id, brief, issue.id, hiring_question_id(proposal), source, paperclip, stamp
         )
 
     async def record_hiring(
@@ -274,15 +306,24 @@ class RoleService(BaseBusinessService):
     ) -> str | None:
         """Write the holder's answer to the ledger, once. Returns the choice, or None while the
         question is open or answered by someone who does not hold the decision."""
-        read = decision_from_answer(question, HIRING_QUESTION_ID, holders)
+        if question.status is not InteractionStatusType.ANSWERED:
+            return None
+        question_id = hiring_question_id(proposal)
+        target = f"{proposal.agent_id}:{proposal.programme}:{proposal.card.role}:{question.id}"
+        answered: set[str] = set()
+        if question.result is not None:
+            answered = {item.question_id for item in question.result.answers}
+        if question_id not in answered or not await self._sealed_for(gate_id, proposal):
+            detail = "the answer is not to the question asked for this hire"
+            await self._record_refusal_once(target, f"{detail} (gate {gate_id})", stamp)
+            raise RefusedError(RefusalReasonType.QUESTION_MISMATCH, detail)
+        read = decision_from_answer(question, question_id, holders)
         if read is None:
             return None
         if read.holder in (proposal.proposer, proposal.agent_id):
             detail = "nobody decides on their own hire: the proposer and the agent hired never do"
-            await self._record_refusal(
-                f"{proposal.agent_id}:{proposal.programme}:{proposal.card.role}",
-                f"{detail} ({read.holder} answered hiring gate {gate_id})",
-                stamp,
+            await self._record_refusal_once(
+                target, f"{detail} ({read.holder} answered hiring gate {gate_id})", stamp
             )
             raise RefusedError(RefusalReasonType.SELF_DECISION, detail)
         card = proposal.card
@@ -336,11 +377,14 @@ class RoleService(BaseBusinessService):
         claim: GateHolderClaim,
         roles: ContractRoles,
         holders: frozenset[str],
+        cards: Sequence[RoleCard],
         stamp: VersionStamp,
     ) -> None:
-        """Let only a person, or a role agent hired as a decider, hold a gate; refuse and record
-        the rest."""
-        refusal = refusal_for_gate_claim(claim, await self.assignments(holders), roles)
+        """Let only a configured holder, or a role agent hired as a decider whose card holds the
+        gate class, hold a gate; refuse and record the rest."""
+        refusal = refusal_for_gate_claim(
+            claim, await self.assignments(holders), roles, holders, cards
+        )
         if refusal is not None:
             await self._record_refusal(
                 f"{claim.holder_id}:{claim.programme}:{claim.gate_class.value}",
@@ -348,6 +392,22 @@ class RoleService(BaseBusinessService):
                 stamp,
             )
             raise RefusedError(refusal[0], refusal[1])
+
+    async def _sealed_for(self, gate_id: UUID, proposal: HiringProposal) -> bool:
+        """True when a call was sealed for this gate on this proposal's card commit."""
+        async with self._postgres.get_session() as session:
+            entry = await self._repository.find_by_type_and_gate(
+                session, LedgerEntryType.SEALED_CALL, gate_id
+            )
+        if entry is None:
+            return False
+        return SealedCallRecord.model_validate(entry.payload).head_sha == proposal.card_commit
+
+    async def _record_refusal_once(self, target: str, reason: str, stamp: VersionStamp) -> None:
+        """Record a refusal for this target unless the ledger already holds one."""
+        if await self._ledger.decision_records(_REFUSED_ACTOR, _REFUSED_ROLE, target):
+            return
+        await self._record_refusal(target, reason, stamp)
 
     async def _record_refusal(self, target: str, reason: str, stamp: VersionStamp) -> None:
         await self._ledger.append_decision(

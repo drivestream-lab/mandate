@@ -13,8 +13,8 @@ from src.models.ledger_models import (
     DecisionRecord,
     EvidenceReference,
     LedgerEntryType,
-    StoredLedgerEntry,
     RungType,
+    StoredLedgerEntry,
 )
 
 _HOLDER = "person-1"
