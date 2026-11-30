@@ -93,8 +93,16 @@ class PullRequestRef(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    repo: str = Field(min_length=1)
+    repo: str = Field(min_length=1, description="The repository name, without its owner")
     number: int = Field(gt=0)
+
+    def qualified(self, owner: str) -> str:
+        """owner/name, folded to lower case as GitHub compares it."""
+        return f"{owner}/{self.repo}".casefold()
+
+    def key(self, owner: str) -> str:
+        """The pull request as one string: owner/name#number."""
+        return f"{self.qualified(owner)}#{self.number}"
 
 
 class SealedCall(BaseModel):

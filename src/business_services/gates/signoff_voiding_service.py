@@ -1,7 +1,7 @@
 """Voids a signoff when its head moved or an upstream pull request changed, and says so.
 
 The ledger decides: a void is an entry Mandate writes (choice "voided"), once per gate, head and
-cause, and the check reads it back. The -revised and -stale labels are shown for people and are
+cause, and the check reads it back. The revised and stale labels are shown for people and are
 never read to decide anything; anyone may apply or remove them. Mandate applies one when it
 records the void, and removes both once the holder's signoff on the current head passes.
 This service reads GitHub and the ledger and writes the ledger and labels; it never signs.
@@ -22,14 +22,13 @@ from src.engine.gates.voiding_rules import (
     heads_newest_first,
     recorded_no_failure_reason,
     revised_cause,
-    revised_label,
     revised_role,
     review_evidence,
     approves_on_head,
     stale_approves_on_head,
     stale_cause,
     stale_failure_reason,
-    stale_label,
+    signoff_role,
     stale_role,
     earlier_approves,
     unresolved_no,
@@ -81,7 +80,7 @@ class SignoffVoidingService(BaseBusinessService):
         """
         for earlier in earlier_approves(snapshot, rule):
             recorded = await self._ledger.latest_choice(
-                earlier.reviewer, rule.label, earlier.head_sha
+                earlier.reviewer, signoff_role(rule), earlier.head_sha
             )
             if recorded != SIGNOFF_CHOICE:
                 continue
@@ -95,7 +94,7 @@ class SignoffVoidingService(BaseBusinessService):
                 review_evidence(review_ids),
                 stamp,
             )
-            await self._label(github, snapshot, revised_label(rule))
+            await self._label(github, snapshot, rule.revised_label)
             return True
         return False
 
@@ -126,14 +125,14 @@ class SignoffVoidingService(BaseBusinessService):
             + upstream_evidence(changed),
             stamp,
         )
-        await self._label(github, snapshot, stale_label(rule))
-        return stale_failure_reason(stale_label(rule))
+        await self._label(github, snapshot, rule.stale_label)
+        return stale_failure_reason(rule.stale_label)
 
     async def clear_labels(
         self, github: LabelClient, snapshot: PullRequestSnapshot, rule: GateRule
     ) -> None:
-        """Remove -revised and -stale once the signoff on the current head has passed."""
-        for label in (revised_label(rule), stale_label(rule)):
+        """Remove revised and stale once the signoff on the current head has passed."""
+        for label in (rule.revised_label, rule.stale_label):
             if label in snapshot.labels:
                 await github.remove_label(snapshot.ref, label)
 

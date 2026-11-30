@@ -23,11 +23,12 @@ from src.configs.github_app_settings import GitHubAppSettings
 from src.infra_services.github_app_service import GitHubAppService
 from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import RungType
-from src.models.signoff_models import GateRule
+from src.models.signoff_models import GateIdType, GateRule
 from tests.journeys.decide_blind_first.test_call_sealed_before_the_holder_sees_the_decision import (
     app_postgres,
     throwaway_database,
 )
+from tests.journeys.v3_signoff import ARTIFACT_PATH, signed_attestation_text
 from tests.journeys.journey_support import SANDBOX_REPOS, AppCredentials, SandboxGitHub
 from tests.journeys.test_agents.conftest import agent_host, desk
 from tests.contract.paperclip.conftest import mandate_identity, paperclip
@@ -44,19 +45,32 @@ __all__ = [
 
 OWNER = "drivestream-lab"
 REPO = SANDBOX_REPOS[1]
-GATE_LABEL = "spec-lgtm"
+GATE = GateIdType.CLOSURE
+GATE_LABEL = f"{GATE.value}/approved"
 SIGNER_LOGIN = "mandate-challenger[bot]"
 GATE_RULE = GateRule(
-    label=GATE_LABEL, branch="develop", rung=RungType.L2, holders=frozenset({SIGNER_LOGIN})
+    gate=GATE,
+    branch="develop",
+    rung=RungType.L2,
+    holders=frozenset({SIGNER_LOGIN}),
+    artifact_paths=(ARTIFACT_PATH,),
 )
 """The test gate configuration: the sandbox gates are at L2, so the deciding role, here the
-challenger App, signs and may be an App."""
+challenger App, signs and may be an App. Closure has no upstream gate in the contract."""
 DESIGN_GATE_RULE = GateRule(
-    label="design-lgtm", branch="develop", rung=RungType.L2, holders=frozenset({SIGNER_LOGIN})
+    gate=GateIdType.WAVE,
+    branch="develop",
+    rung=RungType.L2,
+    holders=frozenset({SIGNER_LOGIN}),
+    artifact_paths=(ARTIFACT_PATH,),
 )
 """A second gate of the same branch, to show a pull request naming two gates fails."""
 L0_GATE_RULE = GateRule(
-    label=GATE_LABEL, branch="develop", rung=RungType.L0, holders=frozenset({SIGNER_LOGIN})
+    gate=GATE,
+    branch="develop",
+    rung=RungType.L0,
+    holders=frozenset({SIGNER_LOGIN}),
+    artifact_paths=(ARTIFACT_PATH,),
 )
 """The same gate at L0, where only a person may sign: an App's Approve is refused."""
 
@@ -165,8 +179,8 @@ class SandboxPullRequest:
             time.sleep(1)
         raise TimeoutError("the pull request did not move to the pushed commit")
 
-    def signer_labels(self, gate: str = GATE_LABEL) -> None:
-        self.add_label(self._signer, gate)
+    def signer_labels(self, gate: str = GATE.value) -> None:
+        self.add_label(self._signer, f"{gate}/approved")
 
     def author_adds_label(self, label: str) -> None:
         """The author picks another gate label for the same pull request."""
@@ -186,22 +200,13 @@ class SandboxPullRequest:
             ).raise_for_status()
 
     def attestation(
-        self, gate: str = GATE_LABEL, upstream: Sequence[tuple[PullRequestRef, str]] = ()
+        self, gate: str = GATE.value, upstream: Sequence[tuple[PullRequestRef, str]] = ()
     ) -> str:
         """The attestation body for this head; `upstream` lists each upstream pull request with
         the head the holder reviewed against."""
-        text = (
-            "attestation:\n  initiative: INIT-JOURNEY\n"
-            f"  head: {self.head_sha()}\n  gate: {gate}\n  repo: {REPO}\n"
-            f"  pull_request: {self.ref.number}\n  digests: ['{'c' * 64}']\n"
-            "  artifact_paths: [journey.txt]\n"
+        return signed_attestation_text(
+            REPO, self.ref.number, self.head_sha(), gate, self._author, upstream
         )
-        if upstream:
-            text += "  upstream:\n" + "".join(
-                f"    - repo: {ref.repo}\n      pull_request: {ref.number}\n      head: {head}\n"
-                for ref, head in upstream
-            )
-        return text
 
     def force_push_to(self, sha: str) -> None:
         """The author moves the branch back to a commit it had before."""
@@ -287,7 +292,7 @@ class SandboxPullRequest:
             raise RuntimeError("the signer could not mark the pull request ready")
 
     def signer_signs(
-        self, gate: str = GATE_LABEL, upstream: Sequence[tuple[PullRequestRef, str]] = ()
+        self, gate: str = GATE.value, upstream: Sequence[tuple[PullRequestRef, str]] = ()
     ) -> None:
         """The signoff as the holder gives it: label, Approve with attestation, ready."""
         self.signer_labels(gate)

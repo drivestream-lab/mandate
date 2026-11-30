@@ -26,11 +26,19 @@ from src.engine.gates.merge_rules import (
     REQUEST_CHANGES_CHOICE,
     merge_decision_record,
 )
-from src.models.signoff_models import Attestation, GateDecisionStateType, GateRule
+from src.models.signoff_models import (
+    ArtifactLink,
+    Attestation,
+    GateDecisionStateType,
+    GateIdType,
+    GateRule,
+)
+from tests.journeys.v3_signoff import ARTIFACT_PATH, journey_attestation
 from tests.journeys.journey_support import SandboxGitHub
 from tests.journeys.release_a_wave.conftest import FULL_REPO, TEST_SET, WaveBuilder
 from tests.journeys.release_a_wave.support import (
     OWNER,
+    SandboxPull,
     commit_parents,
     open_pull,
     pull_state,
@@ -40,13 +48,21 @@ from tests.journeys.sign_a_gate.support import STAMP, Services
 
 SVC = "mandate-sandbox-svc"
 META = "mandate-sandbox-meta"
-GATE = "wave-accepted"
-MERGE_GATE = "spec-lgtm"
+GATE = GateIdType.WAVE
+MERGE_GATE = GateIdType.CLOSURE
 _L2 = GateRule(
-    label=GATE, branch="develop", rung=RungType.L2, holders=frozenset({SIGNER_LOGIN}), wave=True
+    gate=GATE,
+    branch="develop",
+    rung=RungType.L2,
+    holders=frozenset({SIGNER_LOGIN}),
+    artifact_paths=(ARTIFACT_PATH,),
 )
 _L0 = GateRule(
-    label=GATE, branch="develop", rung=RungType.L0, holders=frozenset({SIGNER_LOGIN}), wave=True
+    gate=GATE,
+    branch="develop",
+    rung=RungType.L0,
+    holders=frozenset({SIGNER_LOGIN}),
+    artifact_paths=(ARTIFACT_PATH,),
 )
 
 
@@ -71,6 +87,7 @@ async def test_a_wave_passes_only_with_evidence_for_the_exact_head_and_mandate_n
     signer_token: str,
     mandate_token: str,
     run_namespace: object,
+    sandbox_github: SandboxGitHub,
 ) -> None:
     services = Services(postgres)
     wave = wave_builder.wave_branch("wave-merge")
@@ -78,22 +95,39 @@ async def test_a_wave_passes_only_with_evidence_for_the_exact_head_and_mandate_n
     pull = open_pull(
         SVC, wave.branch, author_token, signer_token, mandate_token, "[journey] wave", True
     )
+    extra: list[SandboxPull] = []
     try:
         assert pull.head_sha() == wave.head
-        pull.signer_signs(GATE)
-        right = WaveEvidence(
-            evidence_service, {GATE: _spec(wave.workflow, signed_off_digest)}, OWNER
+        # The wave's upstream gate has a pull request of its own, whose head the holder attests.
+        upstream = open_pull(
+            SVC,
+            sandbox_github.create_branch(SVC, "wave-merge-upstream"),
+            author_token,
+            signer_token,
+            mandate_token,
+            "[journey] wave upstream",
+            True,
+            "wave-merge-upstream",
         )
-        wrong = WaveEvidence(evidence_service, {GATE: _spec(wave.workflow, "0" * 64)}, OWNER)
+        extra.append(upstream)
+        links = (ArtifactLink(upstream=upstream.ref, downstream=pull.ref),)
+        attested = [(upstream.ref, upstream.head_sha())]
+        pull.signer_signs(GATE.value, attested)
+        right = WaveEvidence(
+            evidence_service, {GATE.value: _spec(wave.workflow, signed_off_digest)}, OWNER
+        )
+        wrong = WaveEvidence(evidence_service, {GATE.value: _spec(wave.workflow, "0" * 64)}, OWNER)
 
         # A wave gate checked with no evidence settings cannot pass: evidence cannot be omitted.
-        omitted = await services.check.evaluate_and_post(github_app, pull.ref, _L2, STAMP)
+        omitted = await services.check.evaluate_and_post(
+            github_app, pull.ref, _L2, STAMP, links=links
+        )
         assert omitted.state is GateDecisionStateType.FAILURE
-        assert "wave gate" in omitted.reason, omitted.reason
+        assert "needs run-signed evidence" in omitted.reason, omitted.reason
 
         # Evidence for this head, as the caller fixed it at spec sign-off: the check passes.
         passed = await services.check.evaluate_and_post(
-            github_app, pull.ref, _L2, STAMP, wave=right
+            github_app, pull.ref, _L2, STAMP, links=links, wave=right
         )
         assert passed.state is GateDecisionStateType.SUCCESS, passed.reason
         assert "evidence run" in passed.reason
@@ -102,14 +136,14 @@ async def test_a_wave_passes_only_with_evidence_for_the_exact_head_and_mandate_n
 
         # The same signoff over another test set than the one fixed at sign-off: failure.
         refused = await services.check.evaluate_and_post(
-            github_app, pull.ref, _L2, STAMP, wave=wrong
+            github_app, pull.ref, _L2, STAMP, links=links, wave=wrong
         )
         assert refused.state is GateDecisionStateType.FAILURE
         assert "no run-signed evidence" in refused.reason and "sign-off" in refused.reason
 
         # At L0 the merger the workflow names merges; Mandate checks and does not merge.
         merges = MergeService(services.check, services.ledger)
-        at_l0 = await merges.settle(github_app, pull.ref, _L0, STAMP, wave=right)
+        at_l0 = await merges.settle(github_app, pull.ref, _L0, STAMP, links=links, wave=right)
         assert at_l0.state is MergeStateType.LEFT_TO_MERGER
         assert at_l0.check is not None and at_l0.check.state is GateDecisionStateType.FAILURE
         assert pull_state(SVC, mandate_token, pull.ref.number) == "open"
@@ -121,16 +155,22 @@ async def test_a_wave_passes_only_with_evidence_for_the_exact_head_and_mandate_n
         while pull.head_sha() != moved and time.monotonic() < deadline:
             time.sleep(1)
         assert pull.head_sha() == moved
-        pull.signer_signs(GATE)
-        early = await services.check.evaluate_and_post(github_app, pull.ref, _L2, STAMP, wave=right)
+        pull.signer_signs(GATE.value, [(upstream.ref, upstream.head_sha())])
+        early = await services.check.evaluate_and_post(
+            github_app, pull.ref, _L2, STAMP, links=links, wave=right
+        )
         assert early.state is GateDecisionStateType.FAILURE and early.head_sha == moved
         assert "no run-signed evidence" in early.reason, early.reason
         wave_builder.wait_for_run(moved)
-        later = await services.check.evaluate_and_post(github_app, pull.ref, _L2, STAMP, wave=right)
+        later = await services.check.evaluate_and_post(
+            github_app, pull.ref, _L2, STAMP, links=links, wave=right
+        )
         assert later.state is GateDecisionStateType.SUCCESS, later.reason
         assert later.head_sha == moved
         assert (await services.ledger.verify()).is_intact
     finally:
+        for other in extra:
+            other.close()
         pull.close()
 
 
@@ -146,10 +186,11 @@ async def test_at_l2_mandates_app_applies_the_signoff_and_merges_at_the_verified
     services = Services(postgres)
     app_login = await github_app.app_login()
     rule = GateRule(
-        label=MERGE_GATE,
+        gate=MERGE_GATE,
         branch="develop",
         rung=RungType.L2,
         holders=frozenset({app_login}),
+        artifact_paths=(ARTIFACT_PATH,),
         deciding_role="journey-deciding-role",
     )
     branch = sandbox_github.create_branch(META, "mandate-merges")
@@ -168,15 +209,7 @@ async def test_at_l2_mandates_app_applies_the_signoff_and_merges_at_the_verified
         merges = MergeService(services.check, services.ledger)
 
         def attestation(head: str) -> Attestation:
-            return Attestation(
-                initiative="INIT-JOURNEY",
-                head=head,
-                gate=MERGE_GATE,
-                repo=META,
-                pull_request=pull.ref.number,
-                digests=("c" * 64,),
-                artifact_paths=("journey.txt",),
-            )
+            return journey_attestation(META, pull.ref.number, head, MERGE_GATE.value, mandate_token)
 
         async def record(head: str, choice: str) -> None:
             await services.ledger.record_decision_once(
@@ -223,10 +256,11 @@ async def test_a_void_after_the_deciding_roles_decision_is_not_revived_by_a_head
     services = Services(postgres)
     app_login = await github_app.app_login()
     plain = GateRule(
-        label=MERGE_GATE,
+        gate=MERGE_GATE,
         branch="develop",
         rung=RungType.L2,
         holders=frozenset({app_login, SIGNER_LOGIN}),
+        artifact_paths=(ARTIFACT_PATH,),
         deciding_role="journey-deciding-role",
     )
     branch = sandbox_github.create_branch(META, "no-revival")
@@ -242,14 +276,8 @@ async def test_a_void_after_the_deciding_roles_decision_is_not_revived_by_a_head
     )
     try:
         a_head = pull.head_sha()
-        attestation = Attestation(
-            initiative="INIT-JOURNEY",
-            head=a_head,
-            gate=plain.label,
-            repo=META,
-            pull_request=pull.ref.number,
-            digests=("c" * 64,),
-            artifact_paths=("journey.txt",),
+        attestation = journey_attestation(
+            META, pull.ref.number, a_head, plain.gate.value, mandate_token
         )
         decision = merge_decision_record(
             plain, pull.ref, attestation, APPROVE_CHOICE, datetime.now(UTC)
@@ -258,7 +286,7 @@ async def test_a_void_after_the_deciding_roles_decision_is_not_revived_by_a_head
 
         # The holder signs A and the check records the signoff; then B is pushed and the check
         # voids it. The void is recorded after the deciding role's decision.
-        pull.signer_signs(plain.label)
+        pull.signer_signs(plain.gate.value)
         signed = await services.check.evaluate_and_post(github_app, pull.ref, plain, STAMP)
         assert signed.state is GateDecisionStateType.SUCCESS, signed.reason
         pull.author_pushes("no-revival-b")

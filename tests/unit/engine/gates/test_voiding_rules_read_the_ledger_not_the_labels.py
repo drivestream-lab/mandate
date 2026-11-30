@@ -14,29 +14,34 @@ from pydantic import ValidationError
 
 from src.engine.gates.non_merge_rules import decision_role
 from src.engine.gates.voiding_rules import (
-    attested_upstream_heads,
-    changed_upstreams,
-    revised_label,
     approves_on_head,
-    stale_approves_on_head,
+    attestation_edited_role,
     attestation_evidence,
+    attestation_role,
+    attested_upstream_heads,
     body_digest,
+    changed_upstreams,
+    edited_roles,
+    legacy_labels,
     pinned_digest,
-    revised_role,
-    signoff_is_voided,
-    stale_role,
-    voided_review_ids,
     review_evidence,
-    stale_label,
+    revised_role,
+    revised_roles,
+    signoff_is_voided,
+    signoff_role,
+    stale_approves_on_head,
+    stale_role,
+    stale_roles,
     unresolved_no,
+    voided_review_ids,
 )
 from src.engine.gates.signoff_rules import assess_signoff
 from src.models.gate_models import GateClassType, PullRequestRef
 from src.models.ledger_models import RungType
 from src.models.signoff_models import (
-    Attestation,
-    AttestedUpstream,
     MANDATE_ACTOR,
+    AttestedUpstream,
+    GateIdType,
     GateRule,
     PullRequestSnapshot,
     PullReview,
@@ -44,80 +49,51 @@ from src.models.signoff_models import (
     ReviewStateType,
     UpstreamHead,
 )
+from tests._helpers.gate_factories import OWNER, attestation, body_of, rule
 
 _HEAD_A = "a" * 40
 _HEAD_B = "b" * 40
 _UPSTREAM = PullRequestRef(repo="mandate-sandbox-meta", number=7)
 _NOW = datetime(2026, 11, 28, 9, 0, 0, tzinfo=UTC)
+_UP_ID = f"{OWNER}/{_UPSTREAM.repo}"
 
 
-def _rule(label: str, revised: str | None = None, stale: str | None = None) -> GateRule:
-    return GateRule(
-        label=label,
-        branch="develop",
-        rung=RungType.L2,
-        holders=frozenset({"x"}),
-        revised_label=revised,
-        stale_label=stale,
-    )
-
-
-def _attestation(upstream: tuple[AttestedUpstream, ...]) -> Attestation:
-    return Attestation(
-        initiative="INIT",
-        head=_HEAD_A,
-        gate="spec-lgtm",
-        repo="r",
-        pull_request=1,
-        digests=("c" * 64,),
-        artifact_paths=("p",),
-        upstream=upstream,
-    )
+def _upstream_head(head: str) -> UpstreamHead:
+    return UpstreamHead(owner=OWNER, upstream=_UPSTREAM, head_sha=head)
 
 
 @pytest.mark.req("REQ-42")
-@pytest.mark.parametrize(
-    ("label", "revised", "stale"),
-    [
-        ("spec-lgtm", "spec-revised", "spec-stale"),
-        ("impact-map-lgtm", "impact-map-revised", "impact-map-stale"),
-        ("wave-accepted", "wave-revised", "wave-stale"),
-        ("spec", "spec-revised", "spec-stale"),
-        ("-lgtm", "-lgtm-revised", "-lgtm-stale"),
-    ],
-)
-def test_the_void_labels_come_with_the_gate_and_no_label_shape_fails(
-    label: str, revised: str, stale: str
-) -> None:
-    assert revised_label(_rule(label)) == revised
-    assert stale_label(_rule(label)) == stale
-
-
-@pytest.mark.req("REQ-42")
-def test_a_gate_can_name_its_own_void_labels() -> None:
-    rule = _rule("wave-accepted", revised="wave-redo", stale="wave-old")
-    assert (revised_label(rule), stale_label(rule)) == ("wave-redo", "wave-old")
+@pytest.mark.parametrize("gate", list(GateIdType))
+def test_the_void_labels_are_the_contracts_for_every_gate(gate: GateIdType) -> None:
+    gate_rule = rule(gate)
+    assert gate_rule.approved_label == f"{gate.value}/approved"
+    assert gate_rule.revised_label == f"{gate.value}/revised"
+    assert gate_rule.stale_label == f"{gate.value}/stale"
 
 
 @pytest.mark.req("REQ-121")
 def test_an_upstream_missing_from_the_attestation_or_attested_at_another_head_is_changed() -> None:
     attested = attested_upstream_heads(
-        _attestation(
-            (AttestedUpstream(repo=_UPSTREAM.repo, pull_request=_UPSTREAM.number, head=_HEAD_A),)
+        attestation(
+            upstream=(
+                AttestedUpstream(repo=_UP_ID.upper(), pull_request=_UPSTREAM.number, head=_HEAD_A),
+            )
         )
     )
-    now_a = [UpstreamHead(upstream=_UPSTREAM, head_sha=_HEAD_A)]
-    now_b = [UpstreamHead(upstream=_UPSTREAM, head_sha=_HEAD_B)]
+    now_a = [_upstream_head(_HEAD_A)]
+    now_b = [_upstream_head(_HEAD_B)]
     assert changed_upstreams(attested, now_a) == ()
     assert changed_upstreams(attested, now_b) == tuple(now_b)
-    assert changed_upstreams(attested_upstream_heads(_attestation(())), now_a) == tuple(now_a)
+    assert changed_upstreams(attested_upstream_heads(attestation()), now_a) == tuple(now_a)
+    elsewhere = UpstreamHead(owner="other-org", upstream=_UPSTREAM, head_sha=_HEAD_A)
+    assert changed_upstreams(attested, [elsewhere]) == (elsewhere,)
 
 
 @pytest.mark.req("REQ-121")
 def test_an_attested_upstream_with_an_extra_field_is_refused() -> None:
     with pytest.raises(ValidationError):
         AttestedUpstream.model_validate(
-            {"repo": "r", "pull_request": 1, "head": _HEAD_A, "note": "x"}
+            {"repo": "o/r", "pull_request": 1, "head": _HEAD_A, "note": "x"}
         )
 
 
@@ -131,13 +107,38 @@ def test_an_approve_named_by_a_void_does_not_count_and_a_new_one_does() -> None:
 
 
 @pytest.mark.req("REQ-42")
-def test_void_roles_follow_the_gates_own_label_not_its_display_labels() -> None:
-    plain = _rule("spec-lgtm")
-    renamed = _rule("spec-lgtm", revised="spec-redo", stale="spec-old")
-    short = _rule("spec")
-    assert revised_role(plain) == revised_role(renamed) == "spec-lgtm revised"
-    assert stale_role(plain) == stale_role(renamed) == "spec-lgtm stale"
-    assert revised_role(short) != revised_role(plain)
+def test_roles_follow_the_gate_id_and_cannot_equal_a_decisions_role() -> None:
+    spec = rule(GateIdType.SPEC)
+    assert signoff_role(spec) == "signoff:spec"
+    assert revised_role(spec) == "void:spec:revised"
+    assert stale_role(spec) == "void:spec:stale"
+    assert attestation_edited_role(spec) == "edit:spec"
+    assert attestation_role(spec) == "pin:spec"
+    mandate = {
+        role
+        for gate in GateIdType
+        for role in (
+            signoff_role(rule(gate)),
+            revised_role(rule(gate)),
+            stale_role(rule(gate)),
+            attestation_edited_role(rule(gate)),
+            attestation_role(rule(gate)),
+        )
+    }
+    for gate_class in GateClassType:
+        assert decision_role(gate_class, uuid4()) not in mandate
+    assert len(mandate) == 5 * len(GateIdType)
+
+
+@pytest.mark.req("REQ-42")
+def test_a_void_or_an_edit_recorded_under_the_old_label_role_is_still_read() -> None:
+    spec = rule(GateIdType.SPEC)
+    assert revised_roles(spec) == ("void:spec:revised", "spec" + "-lgtm revised")
+    assert stale_roles(spec) == ("void:spec:stale", "spec" + "-lgtm stale")
+    assert edited_roles(spec)[1] == "spec" + "-lgtm attestation edited"
+    assert "wave" + "-accepted revised" in revised_roles(rule(GateIdType.WAVE))
+    assert "impact-map" + "-lgtm stale" in stale_roles(rule(GateIdType.PRD))
+    assert legacy_labels(rule(GateIdType.CLOSURE)) == ("closure" + "-lgtm",)
 
 
 @pytest.mark.req("REQ-42")
@@ -163,10 +164,11 @@ def _review(review_id: int, who: str, head: str, state: ReviewStateType) -> Pull
 
 def _snapshot(reviews: tuple[PullReview, ...]) -> PullRequestSnapshot:
     return PullRequestSnapshot(
+        owner=OWNER,
         ref=PullRequestRef(repo="r", number=1),
         base_ref="develop",
         head_sha=_HEAD_A,
-        labels=("spec-lgtm",),
+        labels=("closure/approved",),
         is_draft=False,
         reviews=reviews,
     )
@@ -211,14 +213,14 @@ def test_a_decision_is_recorded_under_a_role_that_names_its_own_gate() -> None:
 
 
 def _attesting(review_id: int, upstream_head: str) -> PullReview:
-    body = (
-        f"attestation:\n  initiative: I\n  head: {_HEAD_A}\n  gate: spec-lgtm\n  repo: r\n"
-        f"  pull_request: 1\n  digests: ['{'c' * 64}']\n  artifact_paths: [p]\n"
-        f"  upstream:\n    - repo: {_UPSTREAM.repo}\n      pull_request: {_UPSTREAM.number}\n"
-        f"      head: {upstream_head}\n"
+    built = attestation(
+        head=_HEAD_A,
+        upstream=(
+            AttestedUpstream(repo=_UP_ID, pull_request=_UPSTREAM.number, head=upstream_head),
+        ),
     )
     return _review(review_id, "holder", _HEAD_A, ReviewStateType.APPROVED).model_copy(
-        update={"body": body}
+        update={"body": body_of(built)}
     )
 
 
@@ -231,22 +233,17 @@ def test_a_stale_void_names_only_approves_not_given_against_the_current_upstream
             _review(3, "holder-c", _HEAD_A, ReviewStateType.APPROVED),
         )
     )
-    now = [UpstreamHead(upstream=_UPSTREAM, head_sha=_HEAD_B)]
+    now = [_upstream_head(_HEAD_B)]
     # 1 attests the old head, 2 the current one, 3 is not a readable attestation.
     assert stale_approves_on_head(snapshot, now) == (1, 3)
 
 
 def _holder_rule() -> GateRule:
-    return GateRule(
-        label="spec-lgtm", branch="develop", rung=RungType.L2, holders=frozenset({"holder"})
-    )
+    return rule(GateIdType.CLOSURE, RungType.L2, ("holder",))
 
 
 def _signed_body() -> str:
-    return (
-        f"attestation:\n  initiative: I\n  head: {_HEAD_A}\n  gate: spec-lgtm\n  repo: r\n"
-        f"  pull_request: 1\n  digests: ['{'c' * 64}']\n  artifact_paths: [p]\n"
-    )
+    return body_of(attestation(head=_HEAD_A, repo=f"{OWNER}/r"))
 
 
 @pytest.mark.req("REQ-40")

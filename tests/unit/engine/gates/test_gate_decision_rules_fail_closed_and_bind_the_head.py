@@ -23,36 +23,28 @@ from src.engine.gates.gate_decision_rules import (
     withdrawal_for,
 )
 from src.models.gate_models import PullRequestRef
-from src.models.ledger_models import RungType
 from src.models.signoff_models import (
-    Attestation,
     GateDecisionStateType,
+    GateIdType,
     GateRule,
     OpenPull,
     SignoffAssessment,
     SignoffReading,
 )
+from tests._helpers.gate_factories import attestation, rule
 
 _HEAD = "a" * 40
 _OTHER = "b" * 40
 _OWN = PullRequestRef(repo="r", number=1)
-_RULE = GateRule(label="spec-lgtm", branch="develop", rung=RungType.L2, holders=frozenset({"x"}))
+_RULE = rule(GateIdType.SPEC, holders=("x",))
 _SIGNOFF = SignoffReading(
     signer="x",
-    label="spec-lgtm",
+    label="spec/approved",
     head_sha=_HEAD,
     review_id=1,
     body_digest="d" * 64,
     signed_at=datetime(2026, 11, 27, tzinfo=UTC),
-    attestation=Attestation(
-        initiative="I",
-        head=_HEAD,
-        gate="spec-lgtm",
-        repo="r",
-        pull_request=1,
-        digests=("c" * 64,),
-        artifact_paths=("a.md",),
-    ),
+    attestation=attestation(gate="spec"),
 )
 _SIGNED = SignoffAssessment(signoff=_SIGNOFF, reason=None)
 _UNSIGNED = SignoffAssessment(signoff=None, reason="no Approve stands")
@@ -127,28 +119,47 @@ def test_a_list_longer_than_a_page_is_read_to_its_end_and_finds_the_sharing_pull
     assert next_page(1, PAGE_SIZE - 1) is None
 
 
-_DESIGN = GateRule(
-    label="design-lgtm", branch="develop", rung=RungType.L2, holders=frozenset({"x"})
-)
+_DESIGN = rule(GateIdType.PRD, holders=("x",))
 
 
 @pytest.mark.req("REQ-63")
 def test_a_pull_request_names_its_gate_only_by_exactly_one_label_of_its_branch() -> None:
     rules = [_RULE, _DESIGN]
-    assert choose_rule(_pull(1, labels=("spec-lgtm",)), rules) == _RULE
-    assert choose_rule(_pull(1, labels=("design-lgtm", "unrelated")), rules) == _DESIGN
+    assert choose_rule(_pull(1, labels=("spec/approved",)), rules) == _RULE
+    assert choose_rule(_pull(1, labels=("prd/approved", "unrelated")), rules) == _DESIGN
     none = choose_rule(_pull(1), rules)
     assert not isinstance(none, GateRule) and "none of the gate labels" in none.reason
-    other_branch = choose_rule(_pull(1, base="main", labels=("spec-lgtm",)), rules)
+    other_branch = choose_rule(_pull(1, base="main", labels=("spec/approved",)), rules)
     assert not isinstance(other_branch, GateRule)
-    two = choose_rule(_pull(1, labels=("spec-lgtm", "design-lgtm")), rules)
+    two = choose_rule(_pull(1, labels=("spec/approved", "prd/approved")), rules)
     assert not isinstance(two, GateRule)
     assert two.state is GateDecisionStateType.FAILURE and MORE_THAN_ONE_GATE_LABEL in two.reason
-    assert more_than_one_gate_label(("spec-lgtm", "design-lgtm"), "develop", rules)
-    assert not more_than_one_gate_label(("spec-lgtm", "design-lgtm"), "main", rules)
+    assert more_than_one_gate_label(("spec/approved", "prd/approved"), "develop", rules)
+    assert not more_than_one_gate_label(("spec/approved", "prd/approved"), "main", rules)
+
+
+@pytest.mark.req("REQ-63")
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ("prd/revised",),
+        ("prd/stale",),
+        ("prd/revised", "prd/stale", "hold"),
+        ("prd-lgtm",),
+        ("impact-map" + "-lgtm",),
+    ],
+)
+def test_only_the_approved_label_names_a_gate_never_revised_stale_hold_or_a_v2_label(
+    labels: tuple[str, ...],
+) -> None:
+    rules = [_RULE, _DESIGN]
+    chosen = choose_rule(_pull(1, labels=labels), rules)
+    assert not isinstance(chosen, GateRule)
+    assert "none of the gate labels" in chosen.reason
+    assert not more_than_one_gate_label(labels, "develop", rules)
 
 
 @pytest.mark.req("REQ-63")
 def test_the_recheck_fails_a_gate_with_no_recorded_decision() -> None:
     outcome = not_recorded_for_recheck(_HEAD, _RULE)
-    assert outcome.state is GateDecisionStateType.FAILURE and "spec-lgtm" in outcome.reason
+    assert outcome.state is GateDecisionStateType.FAILURE and "spec" in outcome.reason

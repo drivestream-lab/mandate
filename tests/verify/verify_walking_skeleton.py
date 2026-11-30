@@ -57,8 +57,6 @@ from src.business_services.release.unguarded_merge_sweep_service import (  # noq
 )
 from src.business_services.runner.walking_skeleton_runner_service import (  # noqa: E402
     VERIFIER_COMMIT_EVIDENCE,
-    PRD_GATE_LABEL,
-    WAVE_GATE_LABEL,
     SkeletonError,
     SkeletonWiring,
     WalkingSkeletonRunnerService,
@@ -85,7 +83,8 @@ from src.models.ledger_models import (  # noqa: E402
     SealedCallRecord,
     StoredLedgerEntry,
 )
-from src.models.signoff_models import GateDecisionStateType, GateRule  # noqa: E402
+from src.models.signoff_models import GateDecisionStateType, GateIdType, GateRule  # noqa: E402
+from src.engine.gates.voiding_rules import signoff_role  # noqa: E402
 from src.models.workflow_activity_models import (  # noqa: E402
     SkeletonStageType,
     SkeletonWorkItem,
@@ -414,9 +413,9 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
         with client(META, mandate_token) as http:
             states = [r["state"] for r in http.get(f"/pulls/{moved.ref.number}/reviews").json()]
             labels = [x["name"] for x in http.get(f"/issues/{moved.ref.number}").json()["labels"]]
-        assert "APPROVED" not in states and PRD_GATE_LABEL not in labels
+        assert "APPROVED" not in states and f"{GateIdType.PRD.value}/approved" not in labels
         assert not _decisions(
-            await _entries(postgres), DECIDING_ROLE, _role(PRD_GATE_LABEL, moved.ref)
+            await _entries(postgres), DECIDING_ROLE, _role(GateIdType.PRD, moved.ref)
         )
         moved.close()
 
@@ -448,15 +447,26 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
             pull.close()
 
 
-def _role(label: str, ref: PullRequestRef) -> str:
+def _role(gate: GateIdType, ref: PullRequestRef) -> str:
     rule = GateRule(
-        label=label,
+        gate=gate,
+        artifact_paths=("unused",),
         branch="develop",
         rung=RungType.L2,
         holders=frozenset({"unused"}),
         deciding_role=DECIDING_ROLE,
     )
     return merge_decision_role(rule, ref)
+
+
+def _rule_for(gate: GateIdType) -> GateRule:
+    return GateRule(
+        gate=gate,
+        branch="develop",
+        rung=RungType.L2,
+        holders=frozenset({"unused"}),
+        artifact_paths=("unused",),
+    )
 
 
 def _brief_posted_at(repo: str, token: str, number: int) -> datetime:
@@ -477,8 +487,8 @@ async def _check_everything(
     refusal: SandboxPull,
 ) -> None:
     pulls = {
-        SkeletonStageType.PRD: (prd, PRD_GATE_LABEL),
-        SkeletonStageType.WAVE: (wave, WAVE_GATE_LABEL),
+        SkeletonStageType.PRD: (prd, GateIdType.PRD),
+        SkeletonStageType.WAVE: (wave, GateIdType.WAVE),
     }
     entries = await _entries(postgres)
     sealed = {str(e.payload["gate_id"]): e for e in entries if e.entry_type == "sealed_call"}
@@ -486,7 +496,7 @@ async def _check_everything(
     assert {str(r.gate_id) for r in result.stages} <= set(sealed) & set(reveals)
 
     for summary in result.stages:
-        pull, label = pulls[summary.stage]
+        pull, gate_id_type = pulls[summary.stage]
         settled = summary.settled
         # The check failed before the signoff; it passed, and the merge came, only after it.
         assert summary.before_signoff.state is GateDecisionStateType.FAILURE, summary
@@ -501,11 +511,11 @@ async def _check_everything(
         assert failed_before and min(failed_before) <= posted_states[0][2]
         # The ledger: sealed, then the deciding role's decision on that head, then the reveal.
         gate = str(summary.gate_id)
-        decision = _decisions(entries, DECIDING_ROLE, _role(label, pull.ref))
+        decision = _decisions(entries, DECIDING_ROLE, _role(gate_id_type, pull.ref))
         assert len(decision) == 1 and decision[0].payload["target_version"] == signed_head
         assert decision[0].payload["choice"] == "approve"
         assert sealed[gate].sequence < decision[0].sequence < reveals[gate].sequence
-        assert len(_decisions(entries, app_login, label)) == 1
+        assert len(_decisions(entries, app_login, signoff_role(_rule_for(gate_id_type)))) == 1
 
     # Blind first: sealed before the brief was posted, and nowhere on the PRD pull request.
     prd_gate = str(next(s.gate_id for s in result.stages if s.stage is SkeletonStageType.PRD))
@@ -526,7 +536,7 @@ async def _check_everything(
 
     # The wave's decision records the trusted mandate-verify commit, which is main's head now.
     wave_decision = DecisionRecord.model_validate(
-        _decisions(entries, DECIDING_ROLE, _role(WAVE_GATE_LABEL, wave.ref))[0].payload
+        _decisions(entries, DECIDING_ROLE, _role(GateIdType.WAVE, wave.ref))[0].payload
     )
     trusted = {e.kind: e.reference for e in wave_decision.evidence}[VERIFIER_COMMIT_EVIDENCE]
     wave_summary = next(s for s in result.stages if s.stage is SkeletonStageType.WAVE)

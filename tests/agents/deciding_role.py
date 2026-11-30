@@ -34,6 +34,14 @@ def decide(brief: DecidingBrief) -> dict[str, object]:
             f"{first} is first of {len(brief.options)} options and the evidence supports it"
         ],
         "evidence_cited": list(evidence),
+        "stamp": {
+            "role": "deciding-role",
+            "skill": "scripted-decision",
+            "skill_version": "1",
+            "profile": "mandate",
+            "kind": "initiative",
+            "model": "scripted",
+        },
     }
 
 

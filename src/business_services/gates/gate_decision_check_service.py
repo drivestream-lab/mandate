@@ -7,7 +7,7 @@ is in the ledger. Anything else posts failure with the reason. Once the head is 
 error of any kind posts failure on that head rather than leaving an earlier answer standing.
 For a wave gate the check also needs run-signed evidence for that exact head (the caller
 supplies what the evidence must match). A head that moved after signoff, or an upstream pull request that changed after it, voids the
-signoff in the ledger (the -revised and -stale labels only show it), and a recorded no on a linked
+signoff in the ledger (the revised and stale labels only show it), and a recorded no on a linked
 artifact fails the next merge downstream of it. After success the signoff is read again, and a signoff that no longer holds is answered with
 failure. What to post is decided by the pure rules in src/engine/gates; this service reads
 and posts. A pull request that cannot be read at all is logged and raised.
@@ -24,12 +24,16 @@ from typing import NamedTuple, Protocol
 from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.artifact_digest_reading import TreeReader, recompute_digests
 from src.business_services.gates.signoff_service import PullRequestReader, SignoffService
 from src.business_services.gates.signoff_voiding_service import (
     LabelClient,
     SignoffVoidingService,
 )
+from src.engine.gates.digest_rules import digest_mismatch
 from src.engine.gates.gate_decision_rules import (
+    digests_failure,
+    upstream_not_linked,
     failure,
     failure_after_fault,
     ambiguous_gate,
@@ -79,7 +83,7 @@ class EvidenceChecker(Protocol):
 
 
 class WaveEvidence(NamedTuple):
-    """The gates that are waves, by label, with what the caller fixed about each one's evidence
+    """The gates that need evidence, by gate id, with what the caller fixed about each one's evidence
     (from the recorded spec signoff, never from the commit under test), and who checks it."""
 
     checker: EvidenceChecker
@@ -96,7 +100,7 @@ class _Scope(NamedTuple):
     wave: WaveEvidence | None = None
 
 
-class GitHubGateClient(PullRequestReader, LabelClient, Protocol):
+class GitHubGateClient(PullRequestReader, LabelClient, TreeReader, Protocol):
     """What the check needs from GitHub."""
 
     async def read_head_sha(self, ref: PullRequestRef) -> str: ...
@@ -270,10 +274,24 @@ class GateDecisionCheckService(BaseBusinessService):
         if refusal is not None or signoff is None:
             return refusal or failure_after_fault(head, "NoSignoff")
         upstream_now = [
-            UpstreamHead(upstream=link.upstream, head_sha=await github.read_head_sha(link.upstream))
+            UpstreamHead(
+                owner=snapshot.owner,
+                upstream=link.upstream,
+                head_sha=await github.read_head_sha(link.upstream),
+            )
             for link in scope.links
             if link.downstream == ref
         ]
+        if rule.upstream is not None and not upstream_now:
+            return upstream_not_linked(head, rule)
+        recomputed = await recompute_digests(
+            github, ref.repo, signoff.attestation.head, signoff.attestation.artifact_paths
+        )
+        if isinstance(recomputed, str):
+            return digests_failure(head, recomputed)
+        mismatch = digest_mismatch(signoff.attestation.digests, recomputed)
+        if mismatch is not None:
+            return digests_failure(head, mismatch)
         stale: str | None = None
         for _ in range(len(snapshot.reviews) + 1):
             if may_record:
@@ -316,11 +334,11 @@ class GateDecisionCheckService(BaseBusinessService):
 
         A refusal names its reason; any other fault propagates and fails the check on the head.
         """
-        if scope.wave is None or rule.label not in scope.wave.specs:
-            if rule.is_wave:
+        if scope.wave is None or rule.gate.value not in scope.wave.specs:
+            if rule.needs_evidence:
                 return wave_without_evidence(head, rule), None
             return None, None
-        spec = scope.wave.specs[rule.label]
+        spec = scope.wave.specs[rule.gate.value]
         elsewhere = evidence_repository_failure(
             head, spec.repository, f"{scope.wave.owner}/{ref.repo}"
         )

@@ -172,7 +172,7 @@ async def test_a_second_gate_label_fails_the_event_check_and_the_recheck(
     signed = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP, rules)
     assert signed.state is GateDecisionStateType.SUCCESS
 
-    pull.author_adds_label("design-lgtm")
+    pull.author_adds_label("wave/approved")
 
     event = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP, rules)
     assert event.state is GateDecisionStateType.FAILURE

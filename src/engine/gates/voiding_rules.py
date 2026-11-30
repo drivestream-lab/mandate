@@ -16,6 +16,7 @@ from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import EvidenceReference
 from src.models.signoff_models import (
     Attestation,
+    GateIdType,
     GateRule,
     PullRequestSnapshot,
     PullReview,
@@ -23,45 +24,64 @@ from src.models.signoff_models import (
     UpstreamHead,
 )
 
-GATE_LABEL_SUFFIX = "-lgtm"
-WAVE_GATE_LABEL = "wave-accepted"
-WAVE_STEM = "wave"
 UPSTREAM_EVIDENCE_KIND = "upstream-head"
 VOIDED_REVIEW_EVIDENCE_KIND = "voided-review"
 ATTESTATION_EVIDENCE_KIND = "attestation-body"
 
-
-def _stem(label: str) -> str:
-    if label == WAVE_GATE_LABEL:
-        return WAVE_STEM
-    return label.removesuffix(GATE_LABEL_SUFFIX) if label != GATE_LABEL_SUFFIX else label
+_LEGACY_PRD = "impact-map" + "-lgtm"
+_LEGACY_WAVE = "wave" + "-accepted"
 
 
-def revised_label(rule: GateRule) -> str:
-    """The rule's own -revised label, else spec-lgtm gives spec-revised and wave-accepted gives
-    wave-revised; any other label is followed by -revised."""
-    return rule.revised_label or f"{_stem(rule.label)}-revised"
+def legacy_labels(rule: GateRule) -> tuple[str, ...]:
+    """The label names that keyed this gate's void and edit records before contract v3.
+
+    Read only, so that a void or an edit recorded then still keeps its Approve dead. Nothing
+    is ever written under, or decided by, these names.
+    """
+    if rule.gate is GateIdType.PRD:
+        return (_LEGACY_PRD, "prd" + "-lgtm")
+    if rule.gate is GateIdType.WAVE:
+        return (_LEGACY_WAVE,)
+    return (f"{rule.gate.value}" + "-lgtm",)
 
 
-def stale_label(rule: GateRule) -> str:
-    """The rule's own -stale label, else spec-lgtm gives spec-stale and wave-accepted gives
-    wave-stale; any other label is followed by -stale."""
-    return rule.stale_label or f"{_stem(rule.label)}-stale"
+def signoff_role(rule: GateRule) -> str:
+    """The role a holder's signoff is recorded under. Namespaced, so no decision's role (a
+    class, the word decision and a gate id) can equal it."""
+    return f"signoff:{rule.gate.value}"
 
 
 def revised_role(rule: GateRule) -> str:
-    """The role Mandate records a revised void under: keyed on the gate's own label, never on
-    the display label, so renaming a display label hides no earlier void."""
-    return f"{rule.label} revised"
+    """The role Mandate records a revised void under."""
+    return f"void:{rule.gate.value}:revised"
 
 
 def stale_role(rule: GateRule) -> str:
-    """The role Mandate records a stale void under, keyed on the gate's own label."""
-    return f"{rule.label} stale"
+    """The role Mandate records a stale void under."""
+    return f"void:{rule.gate.value}:stale"
 
 
-def pull_key(ref: PullRequestRef) -> str:
-    return f"{ref.repo}#{ref.number}"
+def revised_roles(rule: GateRule) -> tuple[str, ...]:
+    """Every role a revised void may be found under: the current one, then the old label ones."""
+    return (revised_role(rule), *(f"{label} revised" for label in legacy_labels(rule)))
+
+
+def stale_roles(rule: GateRule) -> tuple[str, ...]:
+    """Every role a stale void may be found under: the current one, then the old label ones."""
+    return (stale_role(rule), *(f"{label} stale" for label in legacy_labels(rule)))
+
+
+def edited_roles(rule: GateRule) -> tuple[str, ...]:
+    """Every role an edit record may be found under: the current one, then the old label ones."""
+    return (
+        attestation_edited_role(rule),
+        *(f"{label} attestation edited" for label in legacy_labels(rule)),
+    )
+
+
+def pull_key(head: UpstreamHead) -> str:
+    """The upstream pull request as owner/name#number, case-folded."""
+    return head.upstream.key(head.owner)
 
 
 class EarlierApprove(NamedTuple):
@@ -140,12 +160,12 @@ def body_digest(body: str) -> str:
 
 def attestation_role(rule: GateRule) -> str:
     """The role the pinned digest of a signer's Approve body is recorded under."""
-    return f"{rule.label} attestation"
+    return f"pin:{rule.gate.value}"
 
 
 def attestation_edited_role(rule: GateRule) -> str:
     """The role Mandate records an edit of a signed Approve body under."""
-    return f"{rule.label} attestation edited"
+    return f"edit:{rule.gate.value}"
 
 
 def attestation_key(head_sha: str, review_id: int) -> str:
@@ -201,7 +221,7 @@ def upstream_evidence(heads: Sequence[UpstreamHead]) -> tuple[EvidenceReference,
     """Upstream heads as ledger evidence on a stale void."""
     items: list[EvidenceReference] = []
     for head in heads:
-        reference = f"{pull_key(head.upstream)}@{head.head_sha}"
+        reference = f"{pull_key(head)}@{head.head_sha}"
         digest = hashlib.sha256(reference.encode()).hexdigest()
         items.append(
             EvidenceReference(kind=UPSTREAM_EVIDENCE_KIND, reference=reference, digest=digest)
@@ -211,18 +231,21 @@ def upstream_evidence(heads: Sequence[UpstreamHead]) -> tuple[EvidenceReference,
 
 def attested_upstream_heads(attestation: Attestation) -> Mapping[str, str]:
     """Upstream pull request key to the head the holder attested to reviewing against."""
-    return {f"{item.repo}#{item.pull_request}": item.head for item in attestation.upstream}
+    return {
+        f"{item.repo.casefold()}#{item.pull_request}": item.head
+        for item in attestation.upstream_heads
+    }
 
 
 def changed_upstreams(
     attested: Mapping[str, str], now: Sequence[UpstreamHead]
 ) -> tuple[UpstreamHead, ...]:
     """Upstream pull requests whose head differs from the attested one, or is not attested."""
-    return tuple(head for head in now if attested.get(pull_key(head.upstream)) != head.head_sha)
+    return tuple(head for head in now if attested.get(pull_key(head)) != head.head_sha)
 
 
 def stale_cause(changed: Sequence[UpstreamHead], review_id: int) -> str:
-    named = ", ".join(f"{pull_key(head.upstream)}@{head.head_sha}" for head in changed)
+    named = ", ".join(f"{pull_key(head)}@{head.head_sha}" for head in changed)
     return f"voided: review {review_id} was not given against {named}"
 
 
@@ -258,6 +281,6 @@ def heads_newest_first(snapshot: PullRequestSnapshot) -> tuple[str, ...]:
 
 def recorded_no_failure_reason(artifact: PullRequestRef, holder: str) -> str:
     return (
-        f"a no recorded from {holder} stands on {pull_key(artifact)}; revise it and decide again, "
+        f"a no recorded from {holder} stands on {artifact.repo}#{artifact.number}; revise it and decide again, "
         "or the holder withdraws the no"
     )

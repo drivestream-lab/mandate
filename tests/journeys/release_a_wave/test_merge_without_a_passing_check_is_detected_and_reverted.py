@@ -101,7 +101,7 @@ async def test_a_merge_without_a_passing_check_is_recorded_escalated_and_reverte
         revert = SandboxPull(META, revert_number, "", author_token, signer_token, mandate_token)
         try:
             assert pull_state(META, mandate_token, revert_number) == "open"
-            signed_head = revert.signer_signs(GATE_RULE.label)
+            signed_head = revert.signer_signs(GATE_RULE.gate.value)
             outcome = await services.check.evaluate_and_post(
                 github_app, revert.ref, GATE_RULE, STAMP
             )

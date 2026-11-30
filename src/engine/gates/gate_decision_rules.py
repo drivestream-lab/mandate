@@ -43,9 +43,14 @@ MORE_THAN_ONE_GATE_LABEL = "more than one gate label"
 def gate_labels_present(
     labels: Sequence[str], base_ref: str, rules: Sequence[GateRule]
 ) -> list[str]:
-    """The gate labels of this branch that are on the pull request."""
+    """The `{gate}/approved` labels of this branch that are on the pull request. Only the
+    approved label names a gate: revised, stale and hold are never read as one."""
     return sorted(
-        {rule.label for rule in rules if rule.branch == base_ref and rule.label in labels}
+        {
+            rule.approved_label
+            for rule in rules
+            if rule.branch == base_ref and rule.approved_label in labels
+        }
     )
 
 
@@ -71,14 +76,14 @@ def choose_rule(pull: OpenPull, rules: Sequence[GateRule]) -> GateRule | GateDec
     if len(present) > 1:
         return ambiguous_gate(pull.head_sha)
     for rule in rules:
-        if rule.branch == pull.base_ref and rule.label in present:
+        if rule.branch == pull.base_ref and rule.approved_label in present:
             return rule
     return no_gate_label(pull.head_sha, pull, rules)
 
 
 def no_gate_label(head_sha: str, pull: OpenPull, rules: Sequence[GateRule]) -> GateDecisionOutcome:
     """Failure for a pull request carrying none of the gate labels of its branch."""
-    labels = sorted(rule.label for rule in rules if rule.branch == pull.base_ref)
+    labels = sorted(rule.approved_label for rule in rules if rule.branch == pull.base_ref)
     named = ", ".join(labels) if labels else f"no gate is configured for {pull.base_ref}"
     return failure(head_sha, f"none of the gate labels ({named}) is on the pull request")
 
@@ -87,7 +92,7 @@ def not_recorded_for_recheck(head_sha: str, rule: GateRule) -> GateDecisionOutco
     """Failure when the re-check finds no recorded decision for this gate on this head."""
     return failure(
         head_sha,
-        f"the ledger holds no decision for gate {rule.label} on this head; "
+        f"the ledger holds no decision for gate {rule.gate.value} on this head; "
         "only the event check records one",
     )
 
@@ -127,7 +132,7 @@ def outcome_after_recording(
     return GateDecisionOutcome(
         state=GateDecisionStateType.SUCCESS,
         head_sha=head_sha,
-        reason=f"{rule.label} signed by {signoff.signer} on this head and recorded",
+        reason=f"{rule.gate.value} signed by {signoff.signer} on this head and recorded",
         signer=signoff.signer,
     )
 
@@ -166,11 +171,26 @@ def evidence_repository_failure(
 
 
 def wave_without_evidence(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
-    """Failure for a wave gate checked with no evidence settings: the evidence cannot be omitted."""
+    """Failure for a gate the contract requires evidence for (wave, release) checked with no
+    evidence settings: the evidence cannot be omitted."""
     return failure(
         head_sha,
-        f"{rule.label} is a wave gate and needs run-signed evidence, but none is configured",
+        f"{rule.gate.value} needs run-signed evidence, but none is configured",
     )
+
+
+def upstream_not_linked(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
+    """Failure for a gate with an upstream gate, checked with no upstream pull request linked."""
+    return failure(
+        head_sha,
+        f"the {rule.gate.value} gate has an upstream gate, but no upstream pull request is "
+        "linked to this one",
+    )
+
+
+def digests_failure(head_sha: str, reason: str) -> GateDecisionOutcome:
+    """Failure when the attested digests are not those of the content at the attested head."""
+    return failure(head_sha, f"the attested digests do not hold: {reason}")
 
 
 def with_evidence(

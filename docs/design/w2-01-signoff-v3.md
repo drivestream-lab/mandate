@@ -60,3 +60,31 @@ Unit (pure functions only, ADR-017): `test_v3_attestation_is_read_from_the_appro
 
 1. `Attestation` is also used by `src/engine/gates/merge_rules.py` (`attestation_body`, `merge_decision_record`, `decided_attestation`), `src/business_services/release/merge_service.py` and existing unit tests; none is in the task's file list. Emitting hyphenated YAML and the legacy fallback require a small edit in `merge_rules.py` (and test updates). I plan to include them as the minimum needed; say if this should be split.
 2. Should Mandate bind `stamp.role` to the gate's decider and `stamp.skill` to `sign-gate`? The contract defines them as the signer's claim; I propose recording them but not judging them (ER-04), unless the challengers want a check.
+
+## 10. Decisions after review
+
+The lead's decisions on both design reviews. They override sections 2 to 9 where they differ.
+
+Must fix (fail-open):
+1. Repo identity is owner/name everywhere. The snapshot carries the programme's `owner` (read from the App's settings by the client); `PullRequestRef.qualified(owner)` and `key(owner)` give the case-folded `owner/name` and `owner/name#n`. Attestation `repo`, `stamp.repo` and `upstream-heads[].repo` are compared as owner/name, case-insensitively, both sides normalised. An upstream pull request is in the programme's org (the downstream's owner).
+2. Digests are verified at the gate. The gate-decision service recomputes every attested digest from the commit tree at the attested head, one directory listing at a time (a cut-off listing raises), before it records a signoff or can post success. The pure `digest_mismatch` takes the recomputed digests as input.
+3. `GateRule.artifact_paths` carries the paths the gate covers; the attestation must name exactly that set. W2-02 will feed them from the contract; for now they come from the rule configuration (the skeleton: the PRD path, the wave paths).
+4. A gate whose contract entry has an upstream (spec, wave, release, rollout) needs a non-empty `upstream-heads` and at least one linked upstream pull request; an empty list or a repeated `(repo, pull-request)` is refused.
+5. Evidence is required for wave and for release (`GateRule.needs_evidence`); `wave_without_evidence` names the gate.
+6. Ledger roles are namespaced: `signoff:{gate}`, `void:{gate}:revised`, `void:{gate}:stale`, `edit:{gate}`, `pin:{gate}`, `merge:{gate} {repo}#{n}`. No decision role (`{class} decision {uuid}`) can equal them (tested). Void and edit lookups also read the old label-keyed role strings, which live only in `voiding_rules.legacy_labels`, so no earlier void is hidden and no Approve revives (tested).
+7. `gate_decision_rules` names a gate only by `{gate}/approved`; revised, stale, hold and any v2 label are never read as a gate label (tested).
+8. At L2 and L3 the stamp Mandate writes is the deciding role's own: `DecidingRoleCall` gains an optional `stamp` (role, skill, skill-version, profile, kind, model). A call without one signs nothing ("Mandate does not write one"); `contract-version` and `repo` are the two values Mandate knows. `call_digest` leaves out a missing stamp, so earlier sealed calls keep their digests. `merge_decision_record` takes `model_version` from the stamp.
+
+Relaxed to the contract:
+9. A file digest is the SHA-256 of the stored bytes; there is no UTF-8 requirement on content. Paths must be UTF-8 text with no control character and no empty, `.` or `..` segment, and compare as exact bytes (no case folding, no normalisation).
+10. One trailing `/` names a directory; the attestation and the digests map keep it as written.
+11. The contract's non-file artifacts (`pull-request`, `mandate-verify-bundle`, `github-deployment`) are refused with "non-file artifact not supported until W3". Symlinks and submodules stay refused: stricter than the contract, for safety.
+12. The body is read with a loader in which every scalar is text and is typed afterwards: an unquoted `contract-version: 3` is accepted as "3", `skill-version` and `model` are text, `head` must be 40 lowercase hex, `pull-request` a positive whole number.
+13. The body is the whole Approve body as YAML, or exactly one fenced `yaml` block with only whitespace around it. Anything else is refused, as are duplicate keys, anchors, aliases, tags and several documents (stricter than the contract on purpose).
+
+Other:
+14. `outline` is refused with its own reason (advisory, not a merge gate). The ledger copy and the Approve body are written with `by_alias=True` and round-trip (tested). A decision recorded before v3 (snake_case keys) is read only to say "decide again on v3"; there is no `LegacyAttestation` model.
+15. Scope: all files that carry the label or the attestation are in this PR (gate_decision_rules, gate_decision_check_service, signoff_service, signoff_voiding_service, merge_service, merge_rules, gate_models, gate_opening_service needs no change). `stamp.role`, `stamp.skill` and `stamp.profile` are recorded and not judged.
+16. Tests named by the reviewers are in the PR: binary content, owner/name repo, int contract-version, trailing-slash path, void under the old role, `prd/stale` without `prd/approved`, duplicate upstream, empty upstream at spec, release without evidence, and a wrong digest refused at the check (live, in the sign-a-gate journeys).
+
+Protected paths touched, as the journeys and the verify flow construct gates and attestations: `tests/journeys/**` (v3 gates, labels, roles, real digests, a new `tests/journeys/v3_signoff.py`) and `tests/verify/verify_walking_skeleton.py`.

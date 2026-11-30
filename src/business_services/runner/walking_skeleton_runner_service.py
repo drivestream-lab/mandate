@@ -31,6 +31,7 @@ from injector import NoInject, inject
 from pydantic import ValidationError
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.artifact_digest_reading import recompute_digests
 from src.business_services.gates.gate_decision_check_service import (
     GateDecisionCheckService,
     WaveEvidence,
@@ -103,10 +104,13 @@ from src.models.workflow_activity_models import (
     SkeletonWorkItem,
     SweepResult,
 )
-from src.models.signoff_models import GOVERNED_BRANCHES
+from src.models.signoff_models import (
+    CONTRACT_VERSION,
+    GOVERNED_BRANCHES,
+    AttestationStamp,
+    GateIdType,
+)
 
-PRD_GATE_LABEL = "impact-map-lgtm"
-WAVE_GATE_LABEL = "wave-accepted"
 VERIFIER_COMMIT_EVIDENCE = "mandate-verify-commit"
 EVIDENCE_RUN_EVIDENCE = "evidence-run"
 WORK_ITEM_PIN_ROLE = "work-item-pin"
@@ -250,11 +254,13 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
     async def _rule(self, item: SkeletonWorkItem, stage: SkeletonStageType) -> GateRule:
         holder = await self._github.app_login()
         return GateRule(
-            label=PRD_GATE_LABEL if stage is SkeletonStageType.PRD else WAVE_GATE_LABEL,
+            gate=GateIdType.PRD if stage is SkeletonStageType.PRD else GateIdType.WAVE,
             branch="develop",
             rung=RungType.L2,
             holders=frozenset({holder}),
-            wave=stage is SkeletonStageType.WAVE,
+            artifact_paths=(
+                (item.prd_path,) if stage is SkeletonStageType.PRD else tuple(item.wave_paths)
+            ),
             deciding_role=item.deciding_role,
         )
 
@@ -284,16 +290,12 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         )
         return artifact, (decision,)
 
-    async def _digests(
-        self, owner_repo: str, commit: str, paths: Sequence[str]
-    ) -> tuple[tuple[str, ...], dict[str, bytes]]:
-        tree = await self._attestations.tree_blobs(owner_repo, commit)
-        contents: dict[str, bytes] = {}
-        for path in paths:
-            if path not in tree:
-                raise SkeletonError(f"{path} is not in {owner_repo} at {commit}")
-            contents[path] = await self._attestations.blob(owner_repo, tree[path][1])
-        return tuple(hashlib.sha256(contents[path]).hexdigest() for path in paths), contents
+    async def _digests(self, repo: str, commit: str, paths: Sequence[str]) -> dict[str, str]:
+        """The digests of the paths at the commit's tree, by the contract's rule."""
+        found = await recompute_digests(self._github, repo, commit, paths)
+        if isinstance(found, str):
+            raise SkeletonError(found)
+        return found
 
     async def _attestation(
         self,
@@ -302,28 +304,44 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         rule: GateRule,
         head: str,
         upstream_heads: dict[str, str],
+        call: DecidingRoleCall,
     ) -> Attestation:
+        """The attestation the deciding role's call decides on; its stamp is the call's own."""
         ref = self._pull(item, stage)
-        paths = (item.prd_path,) if stage is SkeletonStageType.PRD else item.wave_paths
-        digests, _ = await self._digests(f"{self._wiring.owner}/{ref.repo}", head, paths)
+        paths = (item.prd_path,) if stage is SkeletonStageType.PRD else tuple(item.wave_paths)
+        digests = await self._digests(ref.repo, head, paths)
         upstream: tuple[AttestedUpstream, ...] = ()
         if stage is SkeletonStageType.WAVE:
             upstream = (
                 AttestedUpstream(
-                    repo=item.prd_pull.repo,
+                    repo=f"{self._wiring.owner}/{item.prd_pull.repo}",
                     pull_request=item.prd_pull.number,
                     head=upstream_heads[f"{item.prd_pull.repo}#{item.prd_pull.number}"],
                 ),
             )
+        if call.stamp is None:
+            raise SkeletonError(
+                "the deciding role's call carries no stamp, and Mandate does not write one"
+            )
         return Attestation(
             initiative=item.initiative,
-            head=head,
-            gate=rule.label,
-            repo=ref.repo,
+            gate=rule.gate.value,
+            repo=f"{self._wiring.owner}/{ref.repo}",
             pull_request=ref.number,
+            head=head,
             digests=digests,
             artifact_paths=paths,
-            upstream=upstream,
+            upstream_heads=upstream,
+            stamp=AttestationStamp(
+                contract_version=CONTRACT_VERSION,
+                skill=call.stamp.skill,
+                skill_version=call.stamp.skill_version,
+                profile=call.stamp.profile,
+                kind=call.stamp.kind,
+                repo=f"{self._wiring.owner}/{ref.repo}",
+                role=call.stamp.role,
+                model=call.stamp.model,
+            ),
         )
 
     async def _wave_spec(self, item: SkeletonWorkItem) -> WaveEvidenceSpec | None:
@@ -342,11 +360,13 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         if attestation.artifact_paths != (item.prd_path,):
             raise SkeletonError("the PRD's attestation does not name the PRD file")
         owner_repo = f"{self._wiring.owner}/{item.prd_pull.repo}"
-        digests, contents = await self._digests(
-            owner_repo, attestation.head, attestation.artifact_paths
-        )
+        digests = await self._digests(item.prd_pull.repo, attestation.head, (item.prd_path,))
         if digests != attestation.digests:
             raise SkeletonError("the PRD at the attested head is not what was attested")
+        tree = await self._attestations.tree_blobs(owner_repo, attestation.head)
+        contents = {
+            item.prd_path: await self._attestations.blob(owner_repo, tree[item.prd_path][1])
+        }
         found = EVIDENCE_BLOCK.search(contents[item.prd_path].decode("utf-8"))
         if found is None:
             raise SkeletonError("the signed PRD names no wave evidence")
@@ -362,7 +382,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         if spec is None:
             return None
         recording = checker or _RecordingChecker(self._evidence)
-        return WaveEvidence(recording, {WAVE_GATE_LABEL: spec}, self._wiring.owner)
+        return WaveEvidence(recording, {GateIdType.WAVE.value: spec}, self._wiring.owner)
 
     # Ledger reads.
 
@@ -542,7 +562,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             refusal = await self._verify_evidence(wave, rule, head, checker)
             if refusal is not None:
                 return _not_settled(refusal, head)
-        attestation = await self._attestation(item, stage, rule, head, upstream_heads)
+        attestation = await self._attestation(item, stage, rule, head, upstream_heads, call)
         record = merge_decision_record(rule, ref, attestation, call.option, datetime.now(UTC))
         accepted = checker.accepted
         if accepted is not None:
@@ -583,7 +603,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
     ) -> str | None:
         """Verify the head's evidence now, so the decision records the commit it was trusted
         under; a 'main is now' refusal means the evidence is run again, up to a few times."""
-        spec = wave.specs[rule.label]
+        spec = wave.specs[rule.gate.value]
         reason = ""
         for _ in range(_EVIDENCE_ATTEMPTS):
             try:
@@ -601,25 +621,36 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         item = await self._item(issue_id)
         ref = item.refusal_pull
         l0 = GateRule(
-            label=PRD_GATE_LABEL,
+            gate=GateIdType.PRD,
             branch="develop",
             rung=RungType.L0,
             holders=frozenset({await self._github.app_login()}),
-        )
-        snapshot = await self._github.read_pull_request(ref)
-        digests, _ = await self._digests(
-            f"{self._wiring.owner}/{ref.repo}", snapshot.head_sha, (item.prd_path,)
-        )
-        attestation = Attestation(
-            initiative=item.initiative,
-            head=snapshot.head_sha,
-            gate=l0.label,
-            repo=ref.repo,
-            pull_request=ref.number,
-            digests=digests,
             artifact_paths=(item.prd_path,),
         )
-        await self._github.add_label(ref, l0.label)
+        snapshot = await self._github.read_pull_request(ref)
+        digests = await self._digests(ref.repo, snapshot.head_sha, (item.prd_path,))
+        qualified = f"{self._wiring.owner}/{ref.repo}"
+        attestation = Attestation(
+            initiative=item.initiative,
+            gate=l0.gate.value,
+            repo=qualified,
+            pull_request=ref.number,
+            head=snapshot.head_sha,
+            digests=digests,
+            artifact_paths=(item.prd_path,),
+            upstream_heads=(),
+            stamp=AttestationStamp(
+                contract_version=CONTRACT_VERSION,
+                skill="l0-refusal-probe",
+                skill_version="none",
+                profile="mandate",
+                kind="initiative",
+                repo=qualified,
+                role=item.deciding_role,
+                model="none",
+            ),
+        )
+        await self._github.add_label(ref, l0.approved_label)
         await self._github.approve_pull(ref, snapshot.head_sha, attestation_body(attestation))
         if snapshot.is_draft:
             await self._github.mark_pull_ready(ref)
