@@ -312,6 +312,10 @@ class GitHubAppService(BaseInfraService):
             self._client = None
         self._token = None
 
+    async def installation_token(self) -> str:
+        """A current installation token, for the services that read GitHub on Mandate's behalf."""
+        return await self._token_for_calls()
+
     async def health_check(self) -> bool:
         try:
             await self._token_for_calls()

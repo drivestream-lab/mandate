@@ -7,7 +7,8 @@ Rules this client keeps:
 - A write takes a PaperclipRun that this client opened with POST /api/agents/:id/wakeup. It sends
   the run's id as X-Paperclip-Run-Id and an idempotency key derived from the work item and the
   step. A run this client did not open is refused before anything is sent.
-- It has no call that assigns work, creates agents or creates skills.
+- It can assign an issue to an agent and nothing more: no call creates agents, creates skills or
+  configures other agents.
 """
 
 import uuid
@@ -22,6 +23,7 @@ from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 from src.models.kernel_models import IdempotencyKey
 from src.models.paperclip_models import (
+    AssignRequest,
     PaperclipRequest,
     CommentRequest,
     IssueRequest,
@@ -192,6 +194,17 @@ class PaperclipService(BaseInfraService):
         response = await self._write(run, path, key, body)
         return self._parse(PaperclipIssue, response, path)
 
+    async def assign_issue(
+        self, run: PaperclipRun, work_item_id: str, step: str, issue_id: str, agent_id: str
+    ) -> PaperclipIssue:
+        """Assign an issue to an agent. Who may be assigned is decided by the caller, from the ledger."""
+        key = derive_idempotency_key(work_item_id, f"{step}:assign")
+        path = f"/api/issues/{issue_id}"
+        response = await self._write(
+            run, path, key, AssignRequest(assignee_agent_id=agent_id), method="PATCH"
+        )
+        return self._parse(PaperclipIssue, response, path)
+
     async def post_comment(
         self, run: PaperclipRun, work_item_id: str, step: str, issue_id: str, text: str
     ) -> PaperclipComment:
@@ -308,11 +321,17 @@ class PaperclipService(BaseInfraService):
         check_release(health, self._pinned_commit)
 
     async def _write(
-        self, run: PaperclipRun, path: str, key: IdempotencyKey, body: PaperclipRequest
+        self,
+        run: PaperclipRun,
+        path: str,
+        key: IdempotencyKey,
+        body: PaperclipRequest,
+        method: str = "POST",
     ) -> httpx.Response:
         if run.id not in self._opened_runs:
             raise WriteOutsideRunError("writes are allowed only inside a run this client opened")
-        response = await self._ready().post(
+        response = await self._ready().request(
+            method,
             path,
             content=body.to_json(),
             headers={"X-Paperclip-Run-Id": run.id, "Idempotency-Key": key.value, **_JSON},

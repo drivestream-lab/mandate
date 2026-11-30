@@ -1,0 +1,77 @@
+"""Runner module: the step engine and the walking skeleton, wired for production."""
+
+from importlib.metadata import PackageNotFoundError, version
+
+from injector import Injector, Module, provider, singleton
+
+from src.business_services.gates.sealed_call_service import DecidingRoleCallSource
+from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
+from src.business_services.runner.walking_skeleton_runner_service import (
+    SkeletonWiring,
+    WalkingSkeletonRunnerService,
+)
+from src.configs.github_app_settings import GitHubAppSettings
+from src.configs.runner_settings import RunnerSettings
+from src.infra_services.attestation_service import AttestationService
+from src.infra_services.github_app_service import GitHubAppService
+from src.models.gate_models import RoleBrief
+from src.models.kernel_models import VersionStamp
+
+
+class NoDecidingRoleSource:
+    """The skeleton opens no gates in production: asking the deciding role is refused."""
+
+    async def request_call(self, brief: RoleBrief) -> str | None:
+        raise RuntimeError("no deciding role is wired in this deployment")
+
+
+def _release() -> str:
+    try:
+        return version("mandate")
+    except PackageNotFoundError:
+        return "0.1.0"
+
+
+def runner_stamp() -> VersionStamp:
+    """The stamp on what the runner writes; the contract part is each item's own pin."""
+    return VersionStamp(
+        contract="pinned-per-work-item",
+        block_versions=(),
+        skills=(),
+        rules="step-rules/1",
+        agent_setup="paperclip-pinned",
+        policy_revision="1",
+        mandate_release=_release(),
+    )
+
+
+class RunnerModule(Module):
+    """Binds what the runner needs beyond its services."""
+
+    @singleton
+    @provider
+    def step_wiring(self) -> StepWiring:
+        return StepWiring(
+            stamp=runner_stamp(), holders=frozenset(RunnerSettings.get_instance().hiring_holders)
+        )
+
+    @singleton
+    @provider
+    def attestations(self, github: GitHubAppService) -> AttestationService:
+        return AttestationService(github.installation_token)
+
+    @singleton
+    @provider
+    def walking_skeleton_runner(self, injector: Injector) -> WalkingSkeletonRunnerService:
+        roles: DecidingRoleCallSource = NoDecidingRoleSource()
+        wiring = SkeletonWiring(
+            roles=roles, stamp=runner_stamp(), owner=GitHubAppSettings.get_instance().owner
+        )
+        return injector.create_object(
+            WalkingSkeletonRunnerService, additional_kwargs={"wiring": wiring}
+        )
+
+    @singleton
+    @provider
+    def step_runner(self, injector: Injector) -> StepRunnerService:
+        return injector.create_object(StepRunnerService)

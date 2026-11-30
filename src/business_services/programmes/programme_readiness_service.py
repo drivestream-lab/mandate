@@ -4,8 +4,9 @@ Four checks: every role has a usable agent; GitHub access works for every repo; 
 workflow loads (the meta repo's harness pin at the programme's commit names a skills repo and
 release, and that release's delivery-contract.yaml and workflow.yaml are read, parsed and checked
 by the contract rules); and Mandate's own Paperclip agent
-cannot create agents or skills or assign tasks. The agent's permission flags alone do not deny
-the last two on the pinned Paperclip, so the interaction permissions are read and Paperclip itself is asked whether the agent may
+may assign tasks to agents and nothing more: it cannot create agents, configure other agents or
+take a skill action. The agent's permission flags alone do not deny some of these on the pinned
+Paperclip, so the interaction permissions are read and Paperclip itself is asked whether the agent may
 take each skill action (its answer covers the skill-policy rules and the grants new agents get). Every check runs and each failure carries its cause.
 """
 
@@ -208,8 +209,8 @@ class ProgrammeReadinessService(BaseBusinessService):
             )
         if agent.permissions.can_create_agents:
             causes.append("it may create agents")
-        if interactions.can_assign_tasks_to_agents:
-            causes.append("it may assign tasks to agents")
+        if not interactions.can_assign_tasks_to_agents:
+            causes.append("it may not assign tasks to agents, which the step engine needs")
         if interactions.can_configure_other_agents:
             causes.append("it may configure other agents")
         for action in sorted(_SKILL_ACTIONS):

@@ -251,7 +251,7 @@ class QuestionOption(BaseModel):
 
 
 class NewIssue(BaseModel):
-    """An issue Mandate files. It has no assignee: Mandate does not assign work."""
+    """An issue Mandate files, unassigned; it is assigned in a separate, recorded step."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -298,6 +298,12 @@ class IssueRequest(PaperclipRequest):
     description: str
     idempotency_key: str
     project_id: str | None = None
+
+
+class AssignRequest(PaperclipRequest):
+    """Assign an issue to an agent."""
+
+    assignee_agent_id: str
 
 
 class CommentRequest(PaperclipRequest):
