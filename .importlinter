@@ -105,3 +105,27 @@ forbidden_modules =
     starlette
 ignore_imports =
     src.context_main -> src.business_services.context.context_level0_service
+
+[importlinter:contract:context-service-boundary]
+name = the context service imports nothing else from src
+type = forbidden
+# context_main reaches the level 0 service through one ignored import, so the service itself
+# must stay clean: it may use the standard library and pydantic, and nothing from the rest of src.
+source_modules =
+    src.business_services.context
+forbidden_modules =
+    src.api
+    src.app
+    src.common
+    src.configs
+    src.business_services
+    src.database
+    src.di
+    src.exceptions
+    src.infra_services
+    src.logging
+    src.main
+    src.utils
+    src.worker_main
+    fastapi
+    starlette

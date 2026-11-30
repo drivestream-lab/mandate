@@ -139,3 +139,39 @@ def test_an_unknown_repo_or_commit_stops_the_answer(
     with pytest.raises(ContextLookupError):
         service.where_implemented("charge_card", {"billing": "deadbeef"})
     assert not usage_file.exists()
+
+
+@pytest.mark.req("REQ-34")
+async def test_the_cap_comes_after_ordering_and_says_what_it_cut(
+    repos: dict[str, Path], usage_file: Path
+) -> None:
+    mentions = "".join(f"x{n} = target_rule\n" for n in range(30))
+    _commit(repos["billing"], {"rules.py": mentions + "def target_rule():\n    pass\n"}, "many")
+    answer = await _ask(repos, usage_file, "where_implemented", {"behaviour": "target_rule"})
+    assert len(answer.citations) == 20
+    assert answer.citations[0].text == "def target_rule():"
+    assert answer.citations[0].start_line == 31
+    assert answer.truncated_notes == ["billing: 11 more matches not shown (limit 20)"]
+    record = json.loads(usage_file.read_text().splitlines()[-1])
+    assert record["truncated_count"] == 11 and record["citation_count"] == 20
+
+
+@pytest.mark.req("REQ-34")
+async def test_a_colon_in_a_file_name_is_cited_whole(
+    repos: dict[str, Path], usage_file: Path
+) -> None:
+    _commit(repos["web"], {"notes:v2.py": "def colon_case():\n    pass\n"}, "colon")
+    answer = await _ask(repos, usage_file, "where_implemented", {"behaviour": "colon_case"})
+    assert [(c.path, c.start_line, c.text) for c in answer.citations] == [
+        ("notes:v2.py", 1, "def colon_case():")
+    ]
+
+
+@pytest.mark.req("REQ-34")
+def test_a_commit_for_an_unconfigured_repo_is_refused(
+    repos: dict[str, Path], usage_file: Path
+) -> None:
+    service = ContextLevel0Service(repos, JsonLinesUsageSink(usage_file))
+    with pytest.raises(ContextLookupError):
+        service.where_implemented("charge_card", {"nowhere": "HEAD"})
+    assert not usage_file.exists()
