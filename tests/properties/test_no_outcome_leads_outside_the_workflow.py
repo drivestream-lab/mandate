@@ -1,22 +1,31 @@
-"""Whatever outcome is asked for, a move either lands on a node of the workflow or is refused."""
+"""Whatever outcome is asked for, a move lands exactly where the node says or is refused."""
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
+from hypothesis import event, given
 
-from src.engine.workflows.step_rules import StepRefusedError, next_node
-from tests.unit.engine.workflows.step_support import workflow
+from tests.unit.engine.workflows.step_support import (
+    assert_every_move_lands_on_the_nodes_own_outcome_or_is_refused,
+    moves,
+    workflow,
+)
 
 pytestmark = pytest.mark.req("REQ-23")
 
 _WORKFLOW = workflow()
 
 
-@given(node=st.sampled_from([*_WORKFLOW.nodes, "elsewhere"]), outcome=st.text(max_size=12))
-def test_a_transition_lands_on_a_node_or_is_refused(node: str, outcome: str) -> None:
-    try:
-        target = next_node(_WORKFLOW, node, outcome)
-    except StepRefusedError:
-        return
-    assert target in _WORKFLOW.nodes
-    assert _WORKFLOW.nodes[node].outcomes[outcome] == target
+@given(move=moves(_WORKFLOW))
+def test_a_transition_lands_on_the_nodes_own_outcome_or_is_refused(move: tuple[str, str]) -> None:
+    accepted = assert_every_move_lands_on_the_nodes_own_outcome_or_is_refused(_WORKFLOW, *move)
+    event(f"accepted={accepted}")
+
+
+def test_the_property_exercises_both_the_accepted_and_the_refused_move() -> None:
+    accepted = [
+        assert_every_move_lands_on_the_nodes_own_outcome_or_is_refused(_WORKFLOW, node, outcome)
+        for node, node_def in _WORKFLOW.nodes.items()
+        for outcome in [*node_def.outcomes, "no-such-outcome"]
+    ]
+
+    assert True in accepted
+    assert False in accepted

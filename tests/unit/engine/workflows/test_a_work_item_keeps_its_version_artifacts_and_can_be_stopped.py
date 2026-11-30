@@ -3,6 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
+from src.engine.workflows.contract_rules import contract_refusals
 from src.engine.workflows.step_rules import (
     StepRefusedError,
     artifact_path,
@@ -10,8 +11,13 @@ from src.engine.workflows.step_rules import (
     require_same_pin,
     require_stoppable,
 )
-from src.models.step_models import StopOrder, WorkItemPin
-from tests.unit.engine.workflows.step_support import contract, workflow
+from src.models.step_models import PullRequestRef, StopOrder, WorkItemPin
+from tests.unit.engine.workflows.step_support import (
+    WORKFLOW_TEXT,
+    contract,
+    contract_with_pull_request_artifacts,
+    workflow,
+)
 
 pytestmark = [pytest.mark.req("REQ-22"), pytest.mark.req("REQ-26")]
 
@@ -66,9 +72,6 @@ def test_a_stop_needs_a_reason_and_a_finished_item_cannot_be_stopped_again() -> 
 
 
 def test_a_workflow_with_a_dangling_outcome_or_unknown_artifact_is_refused_when_loaded() -> None:
-    from src.engine.workflows.contract_rules import contract_refusals
-    from tests.unit.engine.workflows.step_support import WORKFLOW_TEXT
-
     broken = WORKFLOW_TEXT.replace(
         "pass: prd, failed: stop", "pass: nowhere, failed: stop"
     ).replace("produces: [outline]", "produces: [plan]")
@@ -77,3 +80,67 @@ def test_a_workflow_with_a_dangling_outcome_or_unknown_artifact_is_refused_when_
 
     assert "node write-outline outcome pass leads to nowhere, which is not a node" in refusals
     assert "node write-outline produces plan, which the contract does not define" in refusals
+
+
+def test_a_pin_commit_must_be_forty_lowercase_hex_characters() -> None:
+    with pytest.raises(ValidationError):
+        WorkItemPin(tag="v3", commit="Z" * 40)
+    with pytest.raises(ValidationError):
+        WorkItemPin(tag="v3", commit="A" * 40)
+
+
+def test_a_stop_without_a_reason_is_refused_when_loaded() -> None:
+    broken = WORKFLOW_TEXT.replace("stop: {type: stop, reason: recorded}", "stop: {type: stop}")
+
+    assert "stop node stop has no reason" in contract_refusals(
+        contract(), workflow(broken), "sdd-delivery/v3"
+    )
+
+
+@pytest.mark.parametrize(
+    "item_id", ["../x", "a/b", "a\\b", "..", "a..b", "", "a\nb", " a", ".hidden"]
+)
+def test_an_item_id_that_could_leave_its_folder_is_refused(item_id: str) -> None:
+    with pytest.raises(StepRefusedError, match="not a usable work item id"):
+        artifact_path(contract(), "prd", item_id)
+    with pytest.raises(StepRefusedError, match="not a usable work item id"):
+        check_produced(workflow(), contract(), "write-prd", item_id, [])
+
+
+def test_a_pull_request_artifact_needs_a_pull_request_for_this_item_and_step() -> None:
+    node, item = "build", "INIT-7"
+    wf = workflow(
+        WORKFLOW_TEXT.replace(
+            "  stop: {type: stop, reason: recorded}",
+            "  build:\n    type: skill\n    produces: [code-change, decision]\n"
+            "    outcomes: {pass: stop}\n  stop: {type: stop, reason: recorded}",
+        )
+    )
+    ct = contract_with_pull_request_artifacts()
+    mine = PullRequestRef(item_id=item, node=node, repo="o/r", number=3)
+    other_item = PullRequestRef(item_id="INIT-8", node=node, repo="o/r", number=3)
+    other_step = PullRequestRef(item_id=item, node="write-prd", repo="o/r", number=3)
+
+    literal = check_produced(wf, ct, node, item, ["pull-request"])
+    wrong = check_produced(wf, ct, node, item, [], pull_requests=[other_item, other_step])
+    found = check_produced(wf, ct, node, item, [], pull_requests=[mine])
+    decided = check_produced(wf, ct, node, item, [], pull_requests=[mine], decision_recorded=True)
+
+    assert literal.missing == ("code-change", "decision")
+    assert wrong.missing == ("code-change", "decision")
+    assert found.missing == ("decision",)
+    assert decided.missing == ()
+
+
+def test_a_verify_bundle_or_deployment_is_refused_until_w3() -> None:
+    ct = contract_with_pull_request_artifacts()
+    wf = workflow(
+        WORKFLOW_TEXT.replace(
+            "  stop: {type: stop, reason: recorded}",
+            "  ship:\n    type: skill\n    produces: [evidence]\n"
+            "    outcomes: {pass: stop}\n  stop: {type: stop, reason: recorded}",
+        )
+    )
+
+    with pytest.raises(StepRefusedError, match="non-file artifact not supported until W3"):
+        check_produced(wf, ct, "ship", "INIT-7", [])

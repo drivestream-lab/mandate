@@ -81,6 +81,8 @@ def _node_refusals(contract: DeliveryContract, workflow: WorkflowDefinition) -> 
         if node.type is WorkflowNodeType.STOP:
             if node.outcomes:
                 yield f"stop node {node_id} has outcomes"
+            if not node.reason:
+                yield f"stop node {node_id} has no reason"
             continue
         if not node.outcomes:
             yield f"node {node_id} has no outcomes"

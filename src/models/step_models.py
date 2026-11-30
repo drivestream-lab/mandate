@@ -25,13 +25,31 @@ class StepAssignment(BaseModel):
     starts_automatically: bool
 
 
+class ArtifactKindType(StrEnum):
+    """How an artifact is checked: a file at its path, or a pull request for the item and step."""
+
+    FILE = "file"
+    PULL_REQUEST = "pull_request"
+
+
+class PullRequestRef(BaseModel):
+    """A pull request the caller found for one work item at one step."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    item_id: str = Field(min_length=1)
+    node: str = Field(min_length=1)
+    repo: str = Field(min_length=1)
+    number: int = Field(gt=0)
+
+
 class WorkItemPin(BaseModel):
     """The contract tag and resolved commit a work item started on."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     tag: str = Field(min_length=1)
-    commit: str = Field(min_length=40, max_length=40)
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
 
 
 class ArtifactCheck(BaseModel):
@@ -40,6 +58,7 @@ class ArtifactCheck(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     artifact: str
+    kind: ArtifactKindType
     path: str
     present: bool
     valid: bool

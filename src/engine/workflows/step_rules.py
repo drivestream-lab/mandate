@@ -6,17 +6,28 @@ role for a skill is the one role card that holds it, a work item keeps the contr
 started on, and an artifact is present only when it is at its contract path and passed its check.
 """
 
+import re
 from collections.abc import Collection, Mapping
 
 from src.models.contract_models import DeliveryContract, WorkflowDefinition, WorkflowNodeType
 from src.models.step_models import (
     ArtifactCheck,
+    ArtifactKindType,
     ArtifactReport,
+    PullRequestRef,
     StepAssignment,
     StepHandlerType,
     StopOrder,
     WorkItemPin,
 )
+
+
+_ITEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+_PULL_REQUEST_PATH = "pull-request"
+_UNSUPPORTED_PATHS = frozenset({"mandate-verify-bundle", "github-deployment"})
+_NON_FILE_REFUSAL = "non-file artifact not supported until W3"
+_LEDGER_RECORDED = frozenset({"decision"})
+"""Pull-request artifacts that also need the gate's decision recorded in the ledger (lead decision)."""
 
 
 class StepRefusedError(ValueError):
@@ -107,12 +118,23 @@ def require_same_pin(started_on: WorkItemPin, current: WorkItemPin) -> None:
         )
 
 
+def require_item_id(item_id: str) -> str:
+    """An item id goes into paths, so it must be one plain name: no separators, dots-only or controls."""
+    if not _ITEM_ID.fullmatch(item_id) or ".." in item_id:
+        raise StepRefusedError(f"{item_id!r} is not a usable work item id")
+    return item_id
+
+
 def artifact_path(contract: DeliveryContract, artifact: str, item_id: str) -> str:
-    """The contract's path for an artifact of the item."""
+    """The contract's file path for an artifact of the item; a non-file artifact has none."""
     spec = contract.artifacts.get(artifact)
     if spec is None:
         raise StepRefusedError(f"the contract does not define the artifact {artifact}")
-    return spec.path.replace("{id}", item_id)
+    if spec.path in _UNSUPPORTED_PATHS:
+        raise StepRefusedError(f"{artifact}: {_NON_FILE_REFUSAL}")
+    if spec.path == _PULL_REQUEST_PATH:
+        raise StepRefusedError(f"{artifact} is a pull request, not a file")
+    return spec.path.replace("{id}", require_item_id(item_id))
 
 
 def check_produced(
@@ -122,17 +144,41 @@ def check_produced(
     item_id: str,
     paths_found: Collection[str],
     paths_failing_schema: Collection[str] = (),
+    pull_requests: Collection[PullRequestRef] = (),
+    decision_recorded: bool = False,
 ) -> ArtifactReport:
-    """What a node was to produce and what is there; absent or schema-failing output is missing."""
+    """What a node was to produce and what is there.
+
+    A file artifact is present at its contract path for the item. A pull-request artifact is
+    present only through a pull request reference for this item and this step; the literal path
+    never counts, and a decision also needs the gate's recorded decision. A verify bundle or
+    deployment is refused until W3. Absent or schema-failing output counts as missing.
+    """
     node = workflow.nodes.get(node_id)
     if node is None:
         raise StepRefusedError(f"{node_id} is not a node of the pinned workflow")
+    require_item_id(item_id)
+    has_pull_request = any(r.item_id == item_id and r.node == node_id for r in pull_requests)
     checks: list[ArtifactCheck] = []
     for artifact in node.produces:
+        spec = contract.artifacts.get(artifact)
+        if spec is not None and spec.path == _PULL_REQUEST_PATH:
+            checks.append(
+                ArtifactCheck(
+                    artifact=artifact,
+                    kind=ArtifactKindType.PULL_REQUEST,
+                    path=_PULL_REQUEST_PATH,
+                    present=has_pull_request
+                    and (decision_recorded or artifact not in _LEDGER_RECORDED),
+                    valid=True,
+                )
+            )
+            continue
         path = artifact_path(contract, artifact, item_id)
         checks.append(
             ArtifactCheck(
                 artifact=artifact,
+                kind=ArtifactKindType.FILE,
                 path=path,
                 present=path in paths_found,
                 valid=path not in paths_failing_schema,
