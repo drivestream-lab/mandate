@@ -63,7 +63,14 @@ async def _unit_of_work(postgres: PostgresService, work_item: uuid.UUID, fail_af
     ledger = LedgerAppendService(postgres, LedgerRepository())
     outbox = OutboxDispatchService(postgres, OutboxRepository(), _NoTransport(), ManualClock())
     async with postgres.transaction() as session:
-        session.add(WorkItemSchema(work_item_id=work_item, state="approved"))
+        session.add(
+            WorkItemSchema(
+                work_item_id=work_item,
+                state="approved",
+                contract_tag="v1",
+                contract_commit="a" * 40,
+            )
+        )
         if fail_after == "state":
             raise _UnitOfWorkFailedError()
         await ledger.append_decision_in(session, _decision(), _STAMP)
