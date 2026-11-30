@@ -145,3 +145,45 @@ async def test_an_artifact_needs_a_known_item_and_is_never_edited(
             with pytest.raises(DBAPIError) as refusal:
                 await session.execute(text(statement))
         assert "permission denied" in str(refusal.value)
+
+
+@pytest.mark.req("REQ-22")
+async def test_the_runtime_role_cannot_delete_an_item_to_start_it_again_on_another_pin(
+    postgres: PostgresService,
+) -> None:
+    repository = WorkItemRepository()
+    work_item_id = await _start(postgres, repository)
+    async with postgres.transaction() as session:
+        with pytest.raises(DBAPIError) as refusal:
+            await session.execute(
+                text("DELETE FROM runner.work_items WHERE work_item_id = :i"), {"i": work_item_id}
+            )
+    assert "permission denied" in str(refusal.value)
+    async with postgres.get_session() as session:
+        item = await repository.get(session, work_item_id)
+    assert item is not None and item.contract_tag == "v1.2.0"
+
+
+@pytest.mark.req("REQ-26")
+async def test_the_runtime_role_cannot_undo_or_rewrite_a_stop(postgres: PostgresService) -> None:
+    repository = WorkItemRepository()
+    work_item_id = await _start(postgres, repository)
+    async with postgres.transaction() as session:
+        await repository.stop(
+            session, WorkItemStop(work_item_id=work_item_id, reason="why", stopped_by="lead-1")
+        )
+    for change in (
+        "state = 'running', stop_reason = NULL, stopped_by = NULL",
+        "stop_reason = 'other'",
+        "stopped_by = 'someone'",
+    ):
+        async with postgres.transaction() as session:
+            with pytest.raises(DBAPIError) as refusal:
+                await session.execute(
+                    text(f"UPDATE runner.work_items SET {change} WHERE work_item_id = :i"),
+                    {"i": work_item_id},
+                )
+        assert "keeps its stop" in str(refusal.value)
+    async with postgres.get_session() as session:
+        item = await repository.get(session, work_item_id)
+    assert item is not None and (item.stop_reason, item.stopped_by) == ("why", "lead-1")

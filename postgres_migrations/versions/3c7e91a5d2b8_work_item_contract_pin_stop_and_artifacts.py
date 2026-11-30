@@ -61,8 +61,16 @@ def upgrade() -> None:
         LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
         BEGIN
             IF NEW.contract_tag IS DISTINCT FROM OLD.contract_tag
-               OR NEW.contract_commit IS DISTINCT FROM OLD.contract_commit THEN
+               OR NEW.contract_commit IS DISTINCT FROM OLD.contract_commit
+               OR NEW.work_item_id IS DISTINCT FROM OLD.work_item_id THEN
                 RAISE EXCEPTION 'a work item keeps the contract it started on'
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            IF OLD.stop_reason IS NOT NULL
+               AND (NEW.state IS DISTINCT FROM OLD.state
+                    OR NEW.stop_reason IS DISTINCT FROM OLD.stop_reason
+                    OR NEW.stopped_by IS DISTINCT FROM OLD.stopped_by) THEN
+                RAISE EXCEPTION 'a stopped work item keeps its stop'
                     USING ERRCODE = 'check_violation';
             END IF;
             RETURN NEW;
@@ -80,10 +88,21 @@ def upgrade() -> None:
     op.execute("ALTER TABLE runner.work_item_artifacts OWNER TO mandate_owner")
     op.execute("REVOKE ALL ON runner.work_item_artifacts FROM mandate_app")
     op.execute("GRANT SELECT, INSERT ON runner.work_item_artifacts TO mandate_app")
+    # A deleted item could be inserted again with another pin, so the runtime role cannot
+    # delete or truncate work items.
+    op.execute("REVOKE DELETE, TRUNCATE ON runner.work_items FROM mandate_app")
 
 
 def downgrade() -> None:
-    """Downgrade schema."""
+    """Downgrade schema. Refuses while artifacts, pins or stops hold data."""
+    op.execute("LOCK TABLE runner.work_items, runner.work_item_artifacts IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        "DO $$ BEGIN IF EXISTS (SELECT 1 FROM runner.work_item_artifacts) "
+        "OR EXISTS (SELECT 1 FROM runner.work_items) THEN "
+        "RAISE EXCEPTION 'refusing to drop artifacts, contract pins and stops that hold data'; "
+        "END IF; END $$"
+    )
+    op.execute("GRANT DELETE ON runner.work_items TO mandate_app")
     op.execute("DROP TRIGGER work_items_keep_contract_pin ON runner.work_items")
     op.execute("DROP FUNCTION runner.keep_contract_pin()")
     op.drop_index(op.f('ix_runner_work_item_artifacts_work_item_id'), table_name='work_item_artifacts', schema='runner')
