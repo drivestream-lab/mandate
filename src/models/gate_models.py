@@ -30,6 +30,7 @@ class UntrustedSourceType(StrEnum):
     ISSUE_TEXT = "issue_text"
     COMMENT = "comment"
     CODE = "code"
+    COMMIT_MESSAGE = "commit_message"
 
 
 class UntrustedItem(BaseModel):
@@ -67,6 +68,44 @@ class AuthoredText(BaseModel):
     author: str = Field(min_length=1)
     reference: str = Field(min_length=1)
     text: str
+
+
+class CodeFile(BaseModel):
+    """One changed file of a pull request; `patch` is None where GitHub shows none (binary, or
+    too large)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    filename: str = Field(min_length=1)
+    patch: str | None = None
+
+
+class UnreadContent(BaseModel):
+    """Something that could not be read or was left out, and whose it is (the account, or
+    `(not read)` when the account is unknown). It is stated in the brief, never dropped."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: UntrustedSourceType
+    account: str = Field(min_length=1)
+    reference: str = Field(min_length=1)
+    what: str = Field(min_length=1)
+
+
+class GitHubContent(BaseModel):
+    """Everything read from GitHub for a gate before deciding what is outside.
+
+    `code_accounts` are the GitHub accounts behind a pull request's code: its own account and
+    the author and committer account of every commit (`ghost` for a null account). The code is
+    outside when any of them is."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    texts: tuple[AuthoredText, ...] = ()
+    files: tuple[CodeFile, ...] = ()
+    code_accounts: tuple[str, ...] = ()
+    code_reference: str | None = None
+    unread: tuple[UnreadContent, ...] = ()
 
 
 class OutsideContentRequest(BaseModel):
