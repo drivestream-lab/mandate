@@ -40,6 +40,13 @@ stamp: {{fields: [skill]}}
 _WORKFLOW = """
 id: sdd-delivery
 contract: sdd-delivery/v3
+entrypoints: {meta-pm: write-prd}
+nodes:
+  write-prd:
+    type: skill
+    produces: [prd]
+    outcomes: {pass: stop}
+  stop: {type: stop, reason: recorded}
 kinds:
   initiative:
     graph:
