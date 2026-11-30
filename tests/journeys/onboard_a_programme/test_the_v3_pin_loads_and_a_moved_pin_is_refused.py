@@ -27,6 +27,7 @@ async def test_the_v3_pin_loads_ids_gates_labels_and_the_attestation_format_from
 
     contract = pinned.contract
     assert (pinned.repo, pinned.ref) == ("drivestream-lab/prayog-skills", "v3.0.0-rc.1")
+    assert pinned.commit == "39ed681b59c6a0570f72429668add69f303e8f31"
     assert contract.reference == "sdd-delivery/v3"
     assert pinned.workflow.contract == "sdd-delivery/v3"
     assert contract.kinds[0] == "initiative"

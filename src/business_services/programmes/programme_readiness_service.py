@@ -10,6 +10,7 @@ take each skill action (its answer covers the skill-policy rules and the grants 
 """
 
 import yaml
+from injector import inject
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from src.engine.workflows.contract_rules import (
@@ -81,6 +82,7 @@ class ProgrammeNotReadyError(BaseAppException):
 class ProgrammeReadinessService(BaseBusinessService):
     """Runs the readiness checks for a programme."""
 
+    @inject
     def __init__(self, paperclip: PaperclipService, repositories: RepositoryAccess) -> None:
         super().__init__()
         self._paperclip = paperclip
@@ -162,11 +164,12 @@ class ProgrammeReadinessService(BaseBusinessService):
             )
             return None, [_failure(ReadinessCheckType.WORKFLOW, pin.contract, cause)]
         try:
+            commit = await self._repositories.resolve_commit(skills.repo, skills.ref)
             contract = parse_contract(
-                await self._repositories.read_file(skills.repo, CONTRACT_PATH, skills.ref)
+                await self._repositories.read_file(skills.repo, CONTRACT_PATH, commit)
             )
             workflow = parse_workflow(
-                await self._repositories.read_file(skills.repo, WORKFLOW_PATH, skills.ref)
+                await self._repositories.read_file(skills.repo, WORKFLOW_PATH, commit)
             )
         except (RepositoryAccessError, ContractRefusedError) as error:
             cause = f"{skills.repo}@{skills.ref} workflow does not load: {error}"
@@ -178,7 +181,13 @@ class ProgrammeReadinessService(BaseBusinessService):
                 for cause in causes
             ]
         return (
-            PinnedContract(repo=skills.repo, ref=skills.ref, contract=contract, workflow=workflow),
+            PinnedContract(
+                repo=skills.repo,
+                ref=skills.ref,
+                commit=commit,
+                contract=contract,
+                workflow=workflow,
+            ),
             [],
         )
 

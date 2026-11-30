@@ -29,6 +29,10 @@ class RepositoryAccess(Protocol):
         """The file's text at the ref; raise RepositoryAccessError when it cannot be read."""
         ...
 
+    async def resolve_commit(self, repo: str, ref: str) -> str:
+        """The commit sha the ref (a tag, branch or sha) names now; raise RepositoryAccessError."""
+        ...
+
     async def check_access(self, repo: str) -> None:
         """Return when the repo can be read; raise RepositoryAccessError with the cause."""
         ...

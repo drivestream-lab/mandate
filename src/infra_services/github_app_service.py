@@ -9,6 +9,7 @@ when, and the merge always pins the sha. A response that does not fit the expect
 nothing is guessed.
 """
 
+import base64
 import time
 from collections.abc import Mapping
 from datetime import datetime
@@ -118,6 +119,12 @@ class _Person(_Record):
 class _CommitItem(_Record):
     sha: str
     parents: list[_Head]
+
+
+class _FileContent(_Record):
+    type: str
+    encoding: str
+    content: str
 
 
 class _FullPull(_Record):
@@ -429,6 +436,29 @@ class GitHubAppService(BaseInfraService):
         path = f"/repos/{self._settings.owner}/{repo}/commits/{sha}"
         item = self._parse(_CommitItem, await self._get(path))
         return BranchCommit(sha=item.sha, parents=tuple(parent.sha for parent in item.parents))
+
+    async def read_file_text(self, repo: str, path: str, ref: str) -> str:
+        """A file's text at a ref (a bare repo name is in Mandate's organisation)."""
+        api_path = f"/repos/{self._full_name(repo)}/contents/{quote(path, safe='/')}"
+        answer = self._parse(_FileContent, await self._get(api_path, {"ref": ref}))
+        if answer.type != "file" or answer.encoding != "base64":
+            raise GitHubError(f"{path} at {ref} is not a readable file")
+        try:
+            return base64.b64decode(answer.content).decode("utf-8")
+        except (ValueError, UnicodeDecodeError) as error:
+            raise GitHubError(f"{path} at {ref} is not valid text") from error
+
+    async def resolve_commit(self, repo: str, ref: str) -> str:
+        """The commit sha a tag, branch or sha names now; an annotated tag is followed to its commit."""
+        path = f"/repos/{self._full_name(repo)}/commits/{quote(ref, safe='/')}"
+        return self._parse(_CommitItem, await self._get(path)).sha
+
+    async def read_repository(self, repo: str) -> None:
+        """Return when Mandate's App can read the repository; raise GitHubError otherwise."""
+        await self._get(f"/repos/{self._full_name(repo)}")
+
+    def _full_name(self, repo: str) -> str:
+        return repo if "/" in repo else f"{self._settings.owner}/{repo}"
 
     async def compare(self, repo: str, base: str, head: str) -> CompareResult:
         """How head stands against base (identical, ahead, behind or diverged), by how many

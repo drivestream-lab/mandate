@@ -63,6 +63,12 @@ class Stamp(_Pinned):
     fields: tuple[str, ...]
 
 
+class ContractRoles(_Pinned):
+    core: tuple[str, ...]
+    deciders: tuple[str, ...]
+    optional: tuple[str, ...] = ()
+
+
 class DeliveryContract(_Pinned):
     """delivery-contract.yaml."""
 
@@ -70,6 +76,7 @@ class DeliveryContract(_Pinned):
     version: int
     workflow: str = Field(min_length=1)
     blocks: tuple[str, ...]
+    roles: ContractRoles
     kinds: tuple[str, ...]
     attributes: tuple[str, ...]
     merge_gates: dict[str, MergeGate]
@@ -105,11 +112,12 @@ class WorkflowDefinition(_Pinned):
 
 
 class PinnedContract(BaseModel):
-    """A contract and workflow that loaded and passed the rules, at the ref they were read from."""
+    """A contract and workflow that loaded and passed the rules, at the tag and the commit it names."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     repo: str
     ref: str
+    commit: str = Field(min_length=40, max_length=40)
     contract: DeliveryContract
     workflow: WorkflowDefinition

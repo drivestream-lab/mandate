@@ -54,9 +54,30 @@ def contract_refusals(
     for block in sorted(needed - SUPPORTED_BLOCKS):
         causes.append(f"the contract needs block {block}, which Mandate does not have")
     for gate_id, gate in sorted(contract.merge_gates.items()):
+        if gate.decider not in contract.roles.deciders:
+            causes.append(
+                f"merge gate {gate_id} has decider {gate.decider}, which is not a decider"
+            )
         if gate.upstream is not None and gate.upstream not in contract.merge_gates:
             causes.append(f"merge gate {gate_id} has upstream {gate.upstream}, which is not a gate")
+    cycle = _upstream_cycle(contract)
+    if cycle:
+        causes.append(f"merge gates follow each other in a cycle: {' -> '.join(cycle)}")
     return tuple(causes)
+
+
+def _upstream_cycle(contract: DeliveryContract) -> tuple[str, ...]:
+    """The gates of the first upstream cycle found, in order and closed on the first, or none."""
+    gates = contract.merge_gates
+    for start in sorted(gates):
+        seen: list[str] = []
+        current: str | None = start
+        while current is not None and current in gates:
+            if current in seen:
+                return (*seen[seen.index(current) :], current)
+            seen.append(current)
+            current = gates[current].upstream
+    return ()
 
 
 def _graph_blocks(workflow: WorkflowDefinition) -> Iterator[str]:
