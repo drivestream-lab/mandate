@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class RungType(StrEnum):
@@ -64,6 +64,20 @@ class ProgrammeConfig(_Config):
     decision_owners: DecisionOwners
     workflow: WorkflowPin
     starting_rung: RungType
+    role_logins: tuple[str, ...] = Field(
+        default=(),
+        description=(
+            "The exact GitHub logins of the role agents, with the [bot] suffix. Text from any "
+            "other account is outside content. Empty or absent means everything is outside."
+        ),
+    )
+
+    @field_validator("role_logins")
+    @classmethod
+    def _logins_are_plain(cls, logins: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not login or login != login.strip() or " " in login for login in logins):
+            raise ValueError("a role login is an exact GitHub login with no spaces")
+        return logins
 
 
 class Programme(BaseModel):

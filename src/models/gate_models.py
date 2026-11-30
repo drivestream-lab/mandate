@@ -56,6 +56,31 @@ class UntrustedItem(BaseModel):
         return value
 
 
+class AuthoredText(BaseModel):
+    """Text as read from GitHub with the account that wrote it, before anyone decides if it is
+    from outside the programme. The author is the GitHub account of the issue, comment or pull
+    request, never a name inside the text or a commit's author field."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: UntrustedSourceType
+    author: str = Field(min_length=1)
+    reference: str = Field(min_length=1)
+    text: str
+
+
+class OutsideContentRequest(BaseModel):
+    """Which GitHub content a gate's brief should be checked for outside text, and who counts as
+    inside. An empty `role_logins` means everything is outside."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    repo: str = Field(min_length=1)
+    issue_number: int | None = Field(default=None, gt=0)
+    pull_number: int | None = Field(default=None, gt=0)
+    role_logins: tuple[str, ...] = ()
+
+
 class BriefOption(BaseModel):
     """One option put to the holder, with what choosing it would change."""
 

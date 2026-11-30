@@ -14,6 +14,7 @@ from uuid import UUID
 from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.outside_content_service import OutsideContentService
 from src.business_services.gates.sealed_call_service import (
     DecidingRoleCallSource,
     SealedCallService,
@@ -23,7 +24,7 @@ from src.engine.gates.brief import render_brief
 from src.engine.gates.untrusted_rules import MAX_BRIEF_CHARS
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.postgres_service import PostgresService
-from src.models.gate_models import GateBrief, OpenedGate, PullRequestRef
+from src.models.gate_models import GateBrief, OpenedGate, OutsideContentRequest, PullRequestRef
 from src.models.kernel_models import VersionStamp
 
 
@@ -44,6 +45,17 @@ class BriefTooLargeError(BaseAppException):
         )
 
 
+class OutsideContentUnavailableError(BaseAppException):
+    """Outside content was asked for but this service has no way to read it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            code="OUTSIDE_CONTENT_UNAVAILABLE",
+            message="outside content cannot be read here, so the gate is not opened",
+            status_code=500,
+        )
+
+
 class GateOpeningService(BaseBusinessService):
     """Opens gates with a sealed call and a posted brief."""
 
@@ -53,8 +65,10 @@ class GateOpeningService(BaseBusinessService):
         postgres_service: PostgresService,
         gates: GateRepository,
         sealed_calls: SealedCallService,
+        outside_content: OutsideContentService | None = None,
     ) -> None:
         super().__init__()
+        self._outside_content = outside_content
         self._postgres = postgres_service
         self._gates = gates
         self._sealed_calls = sealed_calls
@@ -67,8 +81,18 @@ class GateOpeningService(BaseBusinessService):
         source: DecidingRoleCallSource,
         poster: BriefPoster,
         stamp: VersionStamp,
+        outside: OutsideContentRequest | None = None,
     ) -> OpenedGate:
-        """Seal the call (or its absence) with the gate row, commit, then post the brief."""
+        """Seal the call (or its absence) with the gate row, commit, then post the brief.
+
+        With `outside`, the issue text, comments and changed code it names are read from GitHub
+        first and the ones a non-role account wrote join the brief, marked. A request that
+        cannot be read stops the gate before anything is asked or sealed."""
+        if outside is not None:
+            if self._outside_content is None:
+                raise OutsideContentUnavailableError()
+            found = await self._outside_content.collect(outside)
+            brief = brief.model_copy(update={"untrusted": brief.untrusted + found})
         size = len(render_brief(brief, None))
         if size > MAX_BRIEF_CHARS:
             raise BriefTooLargeError(size)

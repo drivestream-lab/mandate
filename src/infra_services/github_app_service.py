@@ -25,7 +25,7 @@ from src.engine.gates.gate_decision_rules import PAGE_SIZE, next_page
 from src.engine.gates.unguarded_merge_rules import unreadable_ruleset
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
-from src.models.gate_models import PullRequestRef
+from src.models.gate_models import AuthoredText, PullRequestRef, UntrustedSourceType
 from src.models.sweep_models import BranchCommit, CompareResult, HeadStatus, PullMerge
 from src.models.signoff_models import (
     GATE_DECISION_CONTEXT,
@@ -114,6 +114,24 @@ class _Merged(_Record):
 
 class _Person(_Record):
     login: str
+
+
+class _Written(_Record):
+    """An issue, comment or pull request: where it lives, its text and the account behind it.
+    GitHub answers a null user for an account that no longer exists; that is `ghost`."""
+
+    html_url: str
+    body: str | None = None
+    user: _Person | None = None
+
+    @property
+    def author(self) -> str:
+        return self.user.login if self.user is not None else "ghost"
+
+
+class _ChangedFile(_Record):
+    filename: str
+    patch: str | None = None
 
 
 class _CommitItem(_Record):
@@ -232,6 +250,12 @@ _SUMMARIES = TypeAdapter(list[_Summary])
 _DOCUMENT = TypeAdapter(dict[str, JsonValue])
 _PROTECTION: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 _OPEN_PULLS = TypeAdapter(list[_ListedPull])
+_WRITTEN = TypeAdapter(list[_Written])
+_CHANGED_FILES = TypeAdapter(list[_ChangedFile])
+
+_MAX_COMMENTS = 100
+_MAX_CHANGED_FILES = 100
+"""The most comments and changed files read for one gate. Anything beyond is not read."""
 
 
 class GitHubAppService(BaseInfraService):
@@ -356,6 +380,50 @@ class GitHubAppService(BaseInfraService):
             ]
             page = next_page(page, len(batch))
         return tuple(found)
+
+    async def read_issue_texts(self, repo: str, number: int) -> tuple[AuthoredText, ...]:
+        """An issue's text, then its comments (the first 100), each with the account that wrote it."""
+        base = f"/repos/{self._settings.owner}/{repo}/issues/{number}"
+        issue = self._parse(_Written, await self._get(base))
+        found = [AuthoredText(source=UntrustedSourceType.ISSUE_TEXT, author=issue.author,
+                              reference=issue.html_url, text=issue.body or "")]  # fmt: skip
+        response = await self._get(f"{base}/comments", {"per_page": _MAX_COMMENTS})
+        try:
+            comments = _WRITTEN.validate_json(response.content)
+        except ValidationError as error:
+            raise GitHubError(f"unexpected comments answer for {base}") from error
+        found += [
+            AuthoredText(
+                source=UntrustedSourceType.COMMENT,
+                author=comment.author,
+                reference=comment.html_url,
+                text=comment.body or "",
+            )
+            for comment in comments
+        ]
+        return tuple(found)
+
+    async def read_pull_code(self, ref: PullRequestRef) -> tuple[AuthoredText, ...]:
+        """The patch of each changed file (the first 100), written by the pull request's account.
+
+        A file with no patch (binary, or too large for GitHub to show) has no excerpt."""
+        base = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
+        pull = self._parse(_Written, await self._get(base))
+        response = await self._get(f"{base}/files", {"per_page": _MAX_CHANGED_FILES})
+        try:
+            files = _CHANGED_FILES.validate_json(response.content)
+        except ValidationError as error:
+            raise GitHubError(f"unexpected files answer for {base}") from error
+        return tuple(
+            AuthoredText(
+                source=UntrustedSourceType.CODE,
+                author=pull.author,
+                reference=f"{pull.html_url}#{quote(changed.filename, safe='/')}",
+                text=changed.patch,
+            )
+            for changed in files
+            if changed.patch
+        )
 
     async def post_gate_decision(
         self, repo: str, head_sha: str, state: GateDecisionStateType, description: str
