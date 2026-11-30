@@ -1,8 +1,11 @@
 """Models for moving a work item through the pinned workflow."""
 
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from src.models.programme_models import Programme
 
 
 class StepHandlerType(StrEnum):
@@ -83,3 +86,71 @@ class StopOrder(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     reason: str = Field(min_length=1, pattern=r"\S")
+
+
+class StopRequest(StopOrder):
+    """A stop order and who gave it."""
+
+    stopped_by: str = Field(min_length=1, pattern=r"\S", description="Who stopped it")
+
+
+class StepRunStateType(StrEnum):
+    """Where a step workflow ended: waiting for a gate decider or action owner, done, or stopped."""
+
+    AWAITING_HOLDER = "awaiting_holder"
+    FINISHED = "finished"
+    STOPPED = "stopped"
+
+
+class StepWorkflowInput(BaseModel):
+    """What starts a work item: the programme it runs in and the entrypoint it begins at."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    work_item_id: UUID
+    programme: Programme
+    entrypoint: str = Field(min_length=1)
+
+
+class StepResultInput(BaseModel):
+    """What came back for a step: the outcome and the facts about what it produced.
+
+    The caller supplies the facts (files found, files that failed their schema, pull requests,
+    whether the gate's decision is recorded); the engine compares them with what the node must
+    produce and takes the step only when nothing is missing.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    node: str = Field(min_length=1)
+    author: str = Field(min_length=1, pattern=r"\S")
+    outcome: str = Field(min_length=1)
+    paths_found: tuple[str, ...] = ()
+    paths_failing_schema: tuple[str, ...] = ()
+    pull_requests: tuple[PullRequestRef, ...] = ()
+    decision_recorded: bool = False
+
+
+class StepProgress(BaseModel):
+    """Where a work item is now, what is still missing and why the last result was refused."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    node: str | None = None
+    visit: int = 0
+    issue_id: str | None = None
+    missing: tuple[str, ...] = ()
+    last_refusal: str | None = None
+    trail: tuple[str, ...] = ()
+
+
+class StepWorkflowResult(BaseModel):
+    """How a work item's step workflow ended."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    work_item_id: UUID
+    state: StepRunStateType
+    node: str
+    holder: str | None
+    trail: tuple[str, ...]

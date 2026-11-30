@@ -6,23 +6,56 @@ keeps the enum and the registry in step. `build_worker` registers the workflows 
 registered handler as a Temporal activity under its name.
 """
 
+import asyncio
+import functools
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
 from temporalio import activity
-from temporalio.client import Client
+from temporalio.client import (
+    Client,
+    Schedule,
+    ScheduleActionStartWorkflow,
+    ScheduleAlreadyRunningError,
+    ScheduleIntervalSpec,
+    ScheduleOverlapPolicy,
+    SchedulePolicy,
+    ScheduleSpec,
+    ScheduleUpdate,
+)
+from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
+from src.business_services.runner.step_runner_service import StepRunnerService
 from src.business_services.runner.walking_skeleton_runner_service import (
     WalkingSkeletonRunnerService,
 )
-from src.di.dependency_container import provide_service
+from src.configs.runner_settings import RunnerSettings
+from src.di.dependency_container import (
+    close_all_services,
+    initialize_all_services,
+    provide_service,
+)
+from src.infra_services.attestation_service import AttestationService
+from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.paperclip_service import PaperclipService
+from src.engine.workflows.step_workflow import GatePollingWorkflow, StepWorkflow
 from src.engine.workflows.walking_skeleton_workflow import WalkingSkeletonWorkflow
 from src.models.workflow_activity_models import (
+    ActivityInput,
     ActivityNameType,
     ActivityOutput,
     CheckedGate,
     FileWorkItemInput,
+    FinishStepInput,
+    OpenStepInput,
+    StartStepInput,
+    StepFinished,
+    StepOpened,
+    StopWorkItemInput,
+    WorkItemStarted,
+    WorkItemStopped,
     GateOpened,
     GateSettled,
     L0Refusal,
@@ -41,6 +74,30 @@ ActivityHandler = Callable[..., Awaitable[ActivityOutput]]
 
 def _runner() -> WalkingSkeletonRunnerService:
     return provide_service(WalkingSkeletonRunnerService)
+
+
+def _steps() -> StepRunnerService:
+    return provide_service(StepRunnerService)
+
+
+async def start_work_item(payload: StartStepInput) -> WorkItemStarted:
+    return await _steps().start_work_item(
+        payload.programme, payload.work_item_id, payload.entrypoint
+    )
+
+
+async def open_step(payload: OpenStepInput) -> StepOpened:
+    return await _steps().open_step(
+        payload.programme, payload.work_item_id, payload.node, payload.visit
+    )
+
+
+async def finish_step(payload: FinishStepInput) -> StepFinished:
+    return await _steps().finish_step(payload.programme, payload.work_item_id, payload.result)
+
+
+async def stop_work_item(payload: StopWorkItemInput) -> WorkItemStopped:
+    return WorkItemStopped(stopped=await _steps().stop_for(payload.work_item_id, payload.request))
 
 
 async def file_work_item(payload: FileWorkItemInput) -> WorkItemFiled:
@@ -86,6 +143,10 @@ ACTIVITY_REGISTRY: dict[ActivityNameType, ActivityHandler] = {
     ActivityNameType.REFUSE_APP_AT_L0: refuse_app_at_l0,
     ActivityNameType.RECHECK_OPEN_GATES: recheck_open_gates,
     ActivityNameType.SWEEP_GOVERNED_BRANCHES: sweep_governed_branches,
+    ActivityNameType.START_WORK_ITEM: start_work_item,
+    ActivityNameType.OPEN_STEP: open_step,
+    ActivityNameType.FINISH_STEP: finish_step,
+    ActivityNameType.STOP_WORK_ITEM: stop_work_item,
 }
 
 
@@ -94,16 +155,89 @@ def registered_activity_names() -> frozenset[ActivityNameType]:
     return frozenset(ACTIVITY_REGISTRY)
 
 
+def _activity(name: ActivityNameType, handler: ActivityHandler) -> ActivityHandler:
+    """The handler as a Temporal activity under its name; a copy, so a worker can be built again."""
+
+    @functools.wraps(handler)
+    async def call(payload: ActivityInput) -> ActivityOutput:
+        return await handler(payload)
+
+    return activity.defn(name=name.value)(call)
+
+
 def build_worker(client: Client, task_queue: str) -> Worker:
     """A worker for the workflows and every registered activity, each under its own name."""
     return Worker(
         client,
         task_queue=task_queue,
-        workflows=[WalkingSkeletonWorkflow],
+        workflows=[WalkingSkeletonWorkflow, StepWorkflow, GatePollingWorkflow],
         workflow_runner=SandboxedWorkflowRunner(
             restrictions=SandboxRestrictions.default.with_passthrough_modules("pydantic")
         ),
-        activities=[
-            activity.defn(name=name.value)(handler) for name, handler in ACTIVITY_REGISTRY.items()
-        ],
+        activities=[_activity(name, handler) for name, handler in ACTIVITY_REGISTRY.items()],
     )
+
+
+def poll_schedule_id(issue_id: str) -> str:
+    return f"poll-gates-{issue_id}"
+
+
+async def start_poll_schedules(
+    client: Client, task_queue: str, issue_ids: tuple[str, ...], every: timedelta
+) -> None:
+    """Make sure one schedule per polled issue runs the gate poll every interval, outside any run.
+
+    A schedule that already exists is updated to the current interval, so a restart never doubles
+    it; an overlapping run is skipped.
+    """
+    for issue_id in issue_ids:
+        schedule_id = poll_schedule_id(issue_id)
+        schedule = Schedule(
+            action=ScheduleActionStartWorkflow(
+                GatePollingWorkflow.run,
+                SkeletonStepInput(issue_id=issue_id),
+                id=f"{schedule_id}-run",
+                task_queue=task_queue,
+            ),
+            spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=every)]),
+            policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+        )
+        try:
+            await client.create_schedule(schedule_id, schedule)
+        except ScheduleAlreadyRunningError:
+            await client.get_schedule_handle(schedule_id).update(
+                lambda _: ScheduleUpdate(schedule=schedule)
+            )
+
+
+async def run_worker() -> None:
+    """The worker entry point: start the poll schedules, then serve the workflows and activities."""
+    settings = RunnerSettings.get_instance()
+    await initialize_all_services()
+    clients = (
+        provide_service(PaperclipService),
+        provide_service(GitHubAppService),
+        provide_service(AttestationService),
+    )
+    for service in clients:
+        await service.initialize()
+    try:
+        client = await Client.connect(
+            settings.temporal_address, data_converter=pydantic_data_converter
+        )
+        await start_poll_schedules(
+            client,
+            settings.task_queue,
+            settings.poll_issue_ids,
+            timedelta(seconds=settings.poll_interval_seconds),
+        )
+        async with build_worker(client, settings.task_queue):
+            await asyncio.Event().wait()
+    finally:
+        for service in reversed(clients):
+            await service.close()
+        await close_all_services()
+
+
+if __name__ == "__main__":
+    asyncio.run(run_worker())

@@ -101,7 +101,7 @@ async def test_a_pin_to_a_tag_that_does_not_exist_fails_with_its_cause(
 
 
 @pytest.mark.req("REQ-40")
-async def test_an_agent_that_can_create_agents_or_assign_tasks_fails_readiness(
+async def test_an_agent_that_can_create_agents_or_configure_others_fails_readiness(
     programme: Programme,
     mandate_identity: MandateIdentity,
     repository_access: GitHubRepositoryAccessService,
@@ -121,7 +121,7 @@ async def test_an_agent_that_can_create_agents_or_assign_tasks_fails_readiness(
 
     assert {f.check for f in report.failures} == {ReadinessCheckType.MANDATE_AGENT_LIMITS}
     causes = " | ".join(f.cause for f in report.failures)
-    for expected in ("create agents", "assign tasks to agents", "Paperclip allows it skills"):
+    for expected in ("create agents", "configure other agents", "Paperclip allows it skills"):
         assert expected in causes
 
 

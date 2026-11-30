@@ -1,4 +1,4 @@
-"""Contract: Mandate's identity files issues, comments, asks and reads, and nothing more."""
+"""Contract: Mandate's identity files issues, comments, asks, reads and assigns tasks, and nothing more."""
 
 import uuid
 
@@ -117,28 +117,41 @@ async def test_mandate_cannot_create_a_skill(
     assert response.json()["code"] == "skill_policy_denied"
 
 
-async def test_mandate_cannot_assign_a_task(
+async def test_mandate_can_assign_a_task_to_an_agent(
     paperclip: PaperclipService, mandate_identity: MandateIdentity
 ) -> None:
     work_item = f"work-item-{uuid.uuid4().hex[:12]}"
     run = await paperclip.open_run(work_item, "assign")
-    issue = await paperclip.create_issue(run, work_item, "assign", NewIssue(title="Unassigned"))
+    issue = await paperclip.create_issue(run, work_item, "assign", NewIssue(title="To assign"))
+    assert issue.assignee_agent_id is None
+
+    assigned = await paperclip.assign_issue(
+        run, work_item, "assign", issue.id, mandate_identity.other_agent_id
+    )
+    again = await paperclip.assign_issue(
+        run, work_item, "assign", issue.id, mandate_identity.other_agent_id
+    )
+
+    assert assigned.assignee_agent_id == mandate_identity.other_agent_id
+    assert again.assignee_agent_id == mandate_identity.other_agent_id
+    read = await paperclip.get_issue(issue.id)
+    assert read.assignee_agent_id == mandate_identity.other_agent_id
+
+
+async def test_mandate_cannot_configure_another_agent(
+    paperclip: PaperclipService, mandate_identity: MandateIdentity
+) -> None:
+    run = await paperclip.open_run("work-item-configure", "denied")
 
     async with _raw(mandate_identity) as raw:
-        on_create = await raw.post(
-            f"/api/companies/{mandate_identity.company_id}/issues",
+        response = await raw.patch(
+            f"/api/agents/{mandate_identity.other_agent_id}",
             headers={"X-Paperclip-Run-Id": run.id},
-            json={"title": "Assigned", "assigneeAgentId": mandate_identity.other_agent_id},
-        )
-        on_update = await raw.patch(
-            f"/api/issues/{issue.id}",
-            headers={"X-Paperclip-Run-Id": run.id},
-            json={"assigneeAgentId": mandate_identity.other_agent_id},
+            json={"name": "Reconfigured"},
         )
 
-    assert on_create.status_code == 403
-    assert on_update.status_code == 403
-    assert (await paperclip.get_issue(issue.id)).assignee_agent_id is None
+    assert response.status_code == 403
+    assert (await paperclip.get_agent(mandate_identity.other_agent_id)).name == "Other"
 
 
 async def test_mandate_still_reads_its_question_beside_another_agents_card(

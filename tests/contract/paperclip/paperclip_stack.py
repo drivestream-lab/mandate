@@ -2,7 +2,7 @@
 
 A board user is created and made first admin (the only way into a fresh authenticated
 instance), then a company, a project, Mandate's own agent with reduced permissions, and an
-ordinary second agent that Mandate must not be able to assign work to.
+ordinary second agent that Mandate may assign work to but not configure.
 """
 
 import secrets
@@ -83,15 +83,16 @@ def provision_mandate_identity(base_url: str, token_file: Path) -> MandateIdenti
         agent_id = _post_id(board, f"/api/companies/{company_id}/agents", _agent("Mandate"))
         other_id = _post_id(board, f"/api/companies/{company_id}/agents", _agent("Other"))
 
-        # The three permissions Mandate must not hold, one lever each (see the contract test):
-        # hiring agents, assigning work to agents, and authoring skills.
+        # Mandate may assign tasks to agents (KD, amending EOQ-07) and nothing more. The permissions
+        # it must not hold, one lever each (see the contract test): hiring agents, configuring
+        # other agents, and authoring skills.
         board.patch(
             f"/api/agents/{agent_id}/permissions",
-            json={"canCreateAgents": False, "canCreateSkills": False, "canAssignTasks": False},
+            json={"canCreateAgents": False, "canCreateSkills": False, "canAssignTasks": True},
         ).raise_for_status()
         board.patch(
             f"/api/agents/{agent_id}/interaction-permissions",
-            json={"canAssignTasksToAgents": False, "canConfigureOtherAgents": False},
+            json={"canAssignTasksToAgents": True, "canConfigureOtherAgents": False},
         ).raise_for_status()
         board.put(
             f"/api/companies/{company_id}/skill-policy",
