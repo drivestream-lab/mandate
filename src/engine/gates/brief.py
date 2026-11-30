@@ -10,6 +10,7 @@ import json
 from uuid import UUID
 
 from src.models.gate_models import BLIND_FIRST_GATES, GateBrief, GateClassType
+from src.engine.gates.untrusted_rules import derived_note, render_untrusted_section
 from src.models.role_output_models import DecidingRoleCall
 
 _SEAL_SCHEME = "mandate.sealed-call.v1"
@@ -49,14 +50,17 @@ def render_brief(brief: GateBrief, call: DecidingRoleCall | None) -> str:
         "",
         "### Recommendation",
         f"Recommended: **{brief.recommendation}**. {brief.recommendation_reason}",
+        *derived_note(brief.untrusted),
         "",
         "### Evidence",
         *_evidence_lines(brief),
+        *render_untrusted_section(brief.untrusted),
     ]
     if call is not None and shows_deciding_role_call(brief.gate_class):
         lines += [
             "",
             "### Deciding role's recommendation",
+            *derived_note(brief.untrusted),
             f"Option: **{call.option}**",
             *[f"- {reason}" for reason in call.reasons],
             "Evidence cited:",
