@@ -3,6 +3,7 @@ an agent tries to do in a programme."""
 
 import hashlib
 from enum import StrEnum
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -91,6 +92,10 @@ class HiringProposal(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    proposal_id: UUID = Field(
+        default_factory=uuid4,
+        description="Unique per proposal, so a re-proposal is a new question and a new gate",
+    )
     programme: str = Field(pattern=_SLUG)
     agent_id: str = Field(min_length=1, pattern=_NON_BLANK, description="The Paperclip agent")
     agent_name: str = Field(min_length=1, pattern=_NON_BLANK)

@@ -2,7 +2,6 @@
 
 import os
 import subprocess
-import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -93,10 +92,10 @@ async def hire(
 ) -> str | None:
     """Ask the hiring question for real, have the board user answer it, and record the answer."""
     opened, question = await service.open_hiring(
-        uuid.uuid4(), proposal, roles, ScriptedRole(desk), paperclip, STAMP
+        proposal, roles, ScriptedRole(desk), paperclip, STAMP
     )
     board_user.answer(question.issue_id, question.id, hiring_question_id(proposal), answer)
-    answered = (await paperclip.list_questions(question.issue_id))[0]
+    answered = await service.read_question(paperclip, question)
     return await service.record_hiring(
         proposal,
         opened.gate_id,

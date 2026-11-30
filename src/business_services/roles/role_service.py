@@ -148,9 +148,9 @@ def hiring_brief(proposal: HiringProposal) -> GateBrief:
 
 def hiring_question_id(proposal: HiringProposal) -> str:
     """The id of the question asked for this proposal: an answer carries it, so an answer to one
-    hire cannot be recorded for another agent, role, programme or card."""
+    hire cannot be recorded for another proposal, agent, role, programme or card."""
     card = proposal.card
-    bound = f"{proposal.programme}|{proposal.agent_id}|{card.role}|{card.digest()}"
+    bound = f"{proposal.proposal_id}|{proposal.programme}|{proposal.agent_id}|{card.role}|{card.digest()}"
     return f"{HIRING_QUESTION_ID}-{hashlib.sha256(bound.encode()).hexdigest()[:24]}"
 
 
@@ -277,7 +277,6 @@ class RoleService(BaseBusinessService):
 
     async def open_hiring(
         self,
-        work_item_id: UUID,
         proposal: HiringProposal,
         roles: ContractRoles,
         source: DecidingRoleCallSource,
@@ -287,13 +286,23 @@ class RoleService(BaseBusinessService):
         """Seal the deciding role's call, then ask the hiring question in Paperclip. Not awaited."""
         check_proposal(proposal, roles)
         brief = hiring_brief(proposal)
+        work_item_id = proposal.proposal_id
         run = await paperclip.open_run(str(work_item_id), "hire-issue")
         issue = await paperclip.create_issue(
-            run, str(work_item_id), "hire-issue", NewIssue(title=brief.title)
+            run, str(work_item_id), "hire-issue", NewIssue(title=f"{brief.title} ({work_item_id})")
         )
         return await self._non_merge.ask_in_paperclip(
             work_item_id, brief, issue.id, hiring_question_id(proposal), source, paperclip, stamp
         )
+
+    async def read_question(
+        self, paperclip: PaperclipService, asked: PaperclipQuestion
+    ) -> PaperclipQuestion:
+        """The question as Paperclip holds it now, picked by its id and never by position."""
+        for question in await paperclip.list_questions(asked.issue_id):
+            if question.id == asked.id:
+                return question
+        raise RoleCardInvalidError(f"question {asked.id} is not on its issue")
 
     async def record_hiring(
         self,
