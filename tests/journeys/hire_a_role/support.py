@@ -58,11 +58,14 @@ def card_for(role: str, version: int = 1, gates: tuple[GateClassType, ...] = ())
     )
 
 
-def proposal_for(agent_id: str, card: RoleCard, programme: str = "alpha") -> HiringProposal:
+def proposal_for(
+    agent_id: str, card: RoleCard, programme: str = "alpha", proposer: str = "lead-agent"
+) -> HiringProposal:
     return HiringProposal(
         programme=programme,
         agent_id=agent_id,
         agent_name="Candidate",
+        proposer=proposer,
         card=card,
         card_commit=CARD_COMMIT,
         reason="The programme needs this role filled",

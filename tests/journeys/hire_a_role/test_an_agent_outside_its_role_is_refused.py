@@ -44,11 +44,13 @@ async def test_an_agent_acting_outside_its_role_or_programme_is_refused_and_reco
     unhired = candidate_agent(desk, "Never hired")
     proposal = proposal_for(hired, card_for("security-engineer"))
     assert await hire(service, proposal, contract_roles(), desk, paperclip, board_user, "hire")
+    holders = frozenset({board_user.user_id})
     before = len(await services.entry_types())
 
     # In its own role and programme the agent proceeds, and nothing is recorded.
     await service.require_in_role(
         AgentAction(agent_id=hired, programme="alpha", role="security-engineer", activity="review"),
+        holders,
         STAMP,
     )
     assert len(await services.entry_types()) == before
@@ -61,7 +63,7 @@ async def test_an_agent_acting_outside_its_role_or_programme_is_refused_and_reco
     for number, (agent, programme, role, reason) in enumerate(cases, start=1):
         action = AgentAction(agent_id=agent, programme=programme, role=role, activity="merge")
         with pytest.raises(RefusedError) as refused:
-            await service.require_in_role(action, STAMP)
+            await service.require_in_role(action, holders, STAMP)
         assert refused.value.reason is reason
         assert len(await services.entry_types()) == before + number
         assert await services.decisions_by(_MANDATE) == number
@@ -88,14 +90,18 @@ async def test_only_people_and_role_agents_hold_gates(
         service, proposal_for(decider, decider_card), roles, desk, paperclip, board_user, "hire"
     )
 
+    holders = frozenset({board_user.user_id})
+
     def claim(holder: str, kind: HolderType) -> GateHolderClaim:
         return GateHolderClaim(
             holder_id=holder, holder_type=kind, programme="alpha", gate_class=GateClassType.DESIGN
         )
 
     # A person, and a role agent hired as a decider, hold the gate.
-    await service.require_may_hold_gate(claim("kd", HolderType.PERSON), roles, STAMP)
-    await service.require_may_hold_gate(claim(decider, HolderType.ROLE_AGENT), roles, STAMP)
+    await service.require_may_hold_gate(claim("kd", HolderType.PERSON), roles, holders, STAMP)
+    await service.require_may_hold_gate(
+        claim(decider, HolderType.ROLE_AGENT), roles, holders, STAMP
+    )
     assert await services.decisions_by(_MANDATE) == 0
 
     refused = (
@@ -105,7 +111,7 @@ async def test_only_people_and_role_agents_hold_gates(
     )  # fmt: skip
     for number, (attempt, reason) in enumerate(refused, start=1):
         with pytest.raises(RefusedError) as error:
-            await service.require_may_hold_gate(attempt, roles, STAMP)
+            await service.require_may_hold_gate(attempt, roles, holders, STAMP)
         assert error.value.reason is reason
         assert await services.decisions_by(_MANDATE) == number
     assert (await services.ledger.verify()).is_intact

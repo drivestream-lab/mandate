@@ -80,6 +80,7 @@ class RefusalReasonType(StrEnum):
     OUTSIDE_PROGRAMME = "outside_programme"
     CHECK_CANNOT_DECIDE = "check_cannot_decide"
     ROLE_HOLDS_NO_GATES = "role_holds_no_gates"
+    SELF_DECISION = "self_decision"
 
 
 class HiringProposal(BaseModel):
@@ -90,6 +91,9 @@ class HiringProposal(BaseModel):
     programme: str = Field(pattern=_SLUG)
     agent_id: str = Field(min_length=1, pattern=_NON_BLANK, description="The Paperclip agent")
     agent_name: str = Field(min_length=1, pattern=_NON_BLANK)
+    proposer: str = Field(
+        min_length=1, pattern=_NON_BLANK, description="Who proposed the hire; never its decider"
+    )
     card: RoleCard
     card_commit: str = Field(pattern=r"^[0-9a-f]{40}$", description="Commit the card is kept at")
     reason: str = Field(min_length=1, pattern=_NON_BLANK, description="Why this agent, this role")

@@ -11,13 +11,13 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from src.business_services.roles.role_service import RoleCardInvalidError
+from src.business_services.roles.role_service import RefusedError, RoleCardInvalidError
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import GateClassType
 from src.models.ledger_models import DecisionRecord, LedgerEntryType, RungType
 from src.models.paperclip_models import InteractionStatusType
-from src.models.role_models import RoleAssignment
+from src.models.role_models import RefusalReasonType, RoleAssignment
 from tests.journeys.hire_a_role.support import (
     candidate_agent,
     card_for,
@@ -85,7 +85,7 @@ async def test_hiring_is_sealed_first_decided_by_a_person_and_recorded(
     assert (
         await service.record_hiring(proposal, opened.gate_id, question, holders, now, STAMP) is None
     )
-    assert await service.assignments() == ()
+    assert await service.assignments(holders) == ()
 
     # An answer from someone who does not hold the decision records nothing.
     board_user.answer(question.issue_id, question.id, "hiring", "hire")
@@ -110,7 +110,7 @@ async def test_hiring_is_sealed_first_decided_by_a_person_and_recorded(
     assert record.actor == board_user.user_id and record.rung is RungType.L0
     assert record.evidence[0].digest == card.digest()
     assert record.target_version == proposal.agent_id
-    assert await service.assignments() == (
+    assert await service.assignments(holders) == (
         RoleAssignment(agent_id=proposal.agent_id, programme="alpha", role="security-engineer"),
     )
     assert (await services.ledger.verify()).is_intact
@@ -131,4 +131,33 @@ async def test_a_declined_hire_is_recorded_and_places_nobody(
 
     assert choice == "decline"
     assert await services.entry_types() == [LedgerEntryType.SEALED_CALL, LedgerEntryType.DECISION]
-    assert await service.assignments() == ()
+    assert await service.assignments(frozenset({board_user.user_id})) == ()
+
+
+@pytest.mark.req("REQ-06")
+async def test_the_proposer_cannot_decide_its_own_hire(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    desk: AgentDesk,
+    board_user: BoardUser,
+) -> None:
+    services = Services(postgres)
+    service = role_service(services)
+    agent = candidate_agent(desk, "Security candidate")
+    proposal = proposal_for(agent, card_for("quality-engineer"), proposer=board_user.user_id)
+    opened, question = await service.open_hiring(
+        uuid.uuid4(), proposal, contract_roles(), ScriptedRole(desk), paperclip, STAMP
+    )
+    board_user.answer(question.issue_id, question.id, "hiring", "hire")
+    answered = (await paperclip.list_questions(question.issue_id))[0]
+    holders = frozenset({board_user.user_id})
+
+    with pytest.raises(RefusedError) as refused:
+        await service.record_hiring(
+            proposal, opened.gate_id, answered, holders, datetime.now(UTC), STAMP
+        )
+
+    assert refused.value.reason is RefusalReasonType.SELF_DECISION
+    assert await service.assignments(holders) == ()
+    assert await services.entry_types() == [LedgerEntryType.SEALED_CALL, LedgerEntryType.DECISION]
+    assert await services.decisions_by("mandate[app]") == 1

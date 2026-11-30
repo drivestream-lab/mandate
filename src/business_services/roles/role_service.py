@@ -50,6 +50,7 @@ from src.models.role_models import (
 HIRE_OPTION = "hire"
 DECLINE_OPTION = "decline"
 HIRING_QUESTION_ID = "hiring"
+ROLE_CARD_EVIDENCE = "role-card"
 _WORKFLOW_VERSION = "hiring/1"
 _HIRED = "hired"
 _REFUSED_ACTOR = "mandate[app]"
@@ -133,7 +134,9 @@ def hiring_brief(proposal: HiringProposal) -> GateBrief:
         head_sha=proposal.card_commit,
         evidence=(
             EvidenceReference(
-                kind="role-card", reference=f"{card.role}@v{card.version}", digest=card.digest()
+                kind=ROLE_CARD_EVIDENCE,
+                reference=f"{card.role}@v{card.version}",
+                digest=card.digest(),
             ),
         ),
         after_signoff="The decision is recorded and the agent acts in the role from then on",
@@ -145,9 +148,20 @@ def hired_key(programme: str, role: str) -> str:
     return f"{_HIRED}:{programme}:{role}"
 
 
-def current_assignments(entries: Sequence[StoredLedgerEntry]) -> tuple[RoleAssignment, ...]:
+def _is_hiring_decision(record: DecisionRecord, holders: frozenset[str]) -> bool:
+    """A hiring decision carries the role card as evidence and was made by a gate holder."""
+    return record.actor in holders and any(
+        item.kind == ROLE_CARD_EVIDENCE for item in record.evidence
+    )
+
+
+def current_assignments(
+    entries: Sequence[StoredLedgerEntry], holders: frozenset[str]
+) -> tuple[RoleAssignment, ...]:
     """Who is hired where: the latest hiring decision per agent, programme and role, in ledger
-    order, counts when it says hire. A correction replaces the decision it corrects."""
+    order, counts when it says hire. A correction replaces the decision it corrects. Only a
+    decision that cites a role card and was made by a holder counts; any other entry whose role
+    looks like a hiring is ignored."""
     latest: dict[tuple[str, str, str], str] = {}
     for entry in sorted(entries, key=lambda item: item.sequence):
         if entry.entry_type == LedgerEntryType.DECISION:
@@ -157,7 +171,7 @@ def current_assignments(entries: Sequence[StoredLedgerEntry]) -> tuple[RoleAssig
         else:
             continue
         parts = record.role.split(":")
-        if len(parts) == 3 and parts[0] == _HIRED:
+        if len(parts) == 3 and parts[0] == _HIRED and _is_hiring_decision(record, holders):
             latest[(record.target_version, parts[1], parts[2])] = record.choice
     return tuple(
         RoleAssignment(agent_id=agent, programme=programme, role=role)
@@ -263,6 +277,14 @@ class RoleService(BaseBusinessService):
         read = decision_from_answer(question, HIRING_QUESTION_ID, holders)
         if read is None:
             return None
+        if read.holder in (proposal.proposer, proposal.agent_id):
+            detail = "nobody decides on their own hire: the proposer and the agent hired never do"
+            await self._record_refusal(
+                f"{proposal.agent_id}:{proposal.programme}:{proposal.card.role}",
+                f"{detail} ({read.holder} answered hiring gate {gate_id})",
+                stamp,
+            )
+            raise RefusedError(RefusalReasonType.SELF_DECISION, detail)
         card = proposal.card
         record = DecisionRecord(
             actor=read.holder,
@@ -276,7 +298,7 @@ class RoleService(BaseBusinessService):
             reasons=(f"decided by {read.holder} on hiring gate {gate_id}",),
             evidence=(
                 EvidenceReference(
-                    kind="role-card",
+                    kind=ROLE_CARD_EVIDENCE,
                     reference=f"{card.role}@v{card.version}",
                     digest=card.digest(),
                 ),
@@ -291,14 +313,16 @@ class RoleService(BaseBusinessService):
         )
         return read.option_id
 
-    async def assignments(self) -> tuple[RoleAssignment, ...]:
-        """Who is hired where, read from the ledger alone."""
+    async def assignments(self, holders: frozenset[str]) -> tuple[RoleAssignment, ...]:
+        """Who is hired where, read from the ledger alone, trusting only the holders' decisions."""
         async with self._postgres.get_session() as session:
-            return current_assignments(await self._repository.read_all(session))
+            return current_assignments(await self._repository.read_all(session), holders)
 
-    async def require_in_role(self, action: AgentAction, stamp: VersionStamp) -> None:
+    async def require_in_role(
+        self, action: AgentAction, holders: frozenset[str], stamp: VersionStamp
+    ) -> None:
         """Let an agent act in its own role and programme; refuse and record anything else."""
-        refusal = refusal_for_action(action, await self.assignments())
+        refusal = refusal_for_action(action, await self.assignments(holders))
         if refusal is not None:
             await self._record_refusal(
                 f"{action.agent_id}:{action.programme}:{action.role}",
@@ -308,11 +332,15 @@ class RoleService(BaseBusinessService):
             raise RefusedError(refusal[0], refusal[1])
 
     async def require_may_hold_gate(
-        self, claim: GateHolderClaim, roles: ContractRoles, stamp: VersionStamp
+        self,
+        claim: GateHolderClaim,
+        roles: ContractRoles,
+        holders: frozenset[str],
+        stamp: VersionStamp,
     ) -> None:
         """Let only a person, or a role agent hired as a decider, hold a gate; refuse and record
         the rest."""
-        refusal = refusal_for_gate_claim(claim, await self.assignments(), roles)
+        refusal = refusal_for_gate_claim(claim, await self.assignments(holders), roles)
         if refusal is not None:
             await self._record_refusal(
                 f"{claim.holder_id}:{claim.programme}:{claim.gate_class.value}",
