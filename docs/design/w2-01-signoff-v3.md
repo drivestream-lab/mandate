@@ -88,3 +88,12 @@ Other:
 16. Tests named by the reviewers are in the PR: binary content, owner/name repo, int contract-version, trailing-slash path, void under the old role, `prd/stale` without `prd/approved`, duplicate upstream, empty upstream at spec, release without evidence, and a wrong digest refused at the check (live, in the sign-a-gate journeys).
 
 Protected paths touched, as the journeys and the verify flow construct gates and attestations: `tests/journeys/**` (v3 gates, labels, roles, real digests, a new `tests/journeys/v3_signoff.py`) and `tests/verify/verify_walking_skeleton.py`.
+
+## 11. Fix round 1 (after the code reviews on 87eb811)
+
+- Digests are recomputed for whichever signoff is about to be recorded, at the top of the signoff loop, so a replacement holder's Approve after a stale void is verified too (live journey: holder A stale, holder B with a wrong digest, no success).
+- A body that cannot be read is refused for that one Approve and never raises: a non-text key (`? [a]`) is a refusal and every parse failure is caught, so a stray Approve from any account cannot block a valid holder's signoff (unit tests, including a junk Approve from a non-holder next to a valid one).
+- A directory written without a trailing slash is read as a folder when the commit holds a tree there (the contract's own worked example writes it so); a trailing slash on something that is not a directory is refused; a file is never read as a folder (`digest_rules.directory_problem`, tested). The attested paths must still equal the gate's paths exactly.
+- Evidence repositories compare as owner/name without case. The L0 refusal probe stamp claims role `l0-refusal-probe`, not the deciding role.
+- The v2 label names W1 used (impact-map-lgtm, spec-lgtm, wave-accepted) are spelled whole in one constant, `voiding_rules.LEGACY_LABELS`, and only for reading old void and edit records; the other gates never had a v2 label. A test allows exactly those three names, only inside that constant.
+- Decision 8 is tested: `merge_rules.attestation_stamp` gives the reason when a call has no stamp (the runner stops on it), and the digest of an unstamped call equals its value before the stamp existed.

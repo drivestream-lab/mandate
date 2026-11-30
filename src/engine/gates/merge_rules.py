@@ -16,7 +16,14 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from src.engine.gates.signoff_rules import attestation_from_json, attestation_problem
 from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
-from src.models.signoff_models import Attestation, GateRule, PullRequestSnapshot
+from src.models.role_output_models import CallStamp
+from src.models.signoff_models import (
+    CONTRACT_VERSION,
+    Attestation,
+    AttestationStamp,
+    GateRule,
+    PullRequestSnapshot,
+)
 
 _JSON_DOCUMENT = TypeAdapter(dict[str, JsonValue])
 
@@ -34,6 +41,26 @@ LEFT_TO_MERGER = (
     "at this rung a person signs and the merger the workflow names merges once the check "
     "passes; Mandate does not merge"
 )
+
+
+NO_CALL_STAMP = "the deciding role's call carries no stamp, and Mandate does not write one"
+
+
+def attestation_stamp(call_stamp: CallStamp | None, repo: str) -> AttestationStamp | str:
+    """The stamp of the attestation Mandate applies at L2 and L3: the deciding role's own, or
+    the reason there is none. Only the contract version and the repository are Mandate's."""
+    if call_stamp is None:
+        return NO_CALL_STAMP
+    return AttestationStamp(
+        contract_version=CONTRACT_VERSION,
+        skill=call_stamp.skill,
+        skill_version=call_stamp.skill_version,
+        profile=call_stamp.profile,
+        kind=call_stamp.kind,
+        repo=repo,
+        role=call_stamp.role,
+        model=call_stamp.model,
+    )
 
 
 def mandate_merges(rung: RungType) -> bool:

@@ -133,12 +133,18 @@ def test_roles_follow_the_gate_id_and_cannot_equal_a_decisions_role() -> None:
 @pytest.mark.req("REQ-42")
 def test_a_void_or_an_edit_recorded_under_the_old_label_role_is_still_read() -> None:
     spec = rule(GateIdType.SPEC)
-    assert revised_roles(spec) == ("void:spec:revised", "spec" + "-lgtm revised")
-    assert stale_roles(spec) == ("void:spec:stale", "spec" + "-lgtm stale")
-    assert edited_roles(spec)[1] == "spec" + "-lgtm attestation edited"
-    assert "wave" + "-accepted revised" in revised_roles(rule(GateIdType.WAVE))
-    assert "impact-map" + "-lgtm stale" in stale_roles(rule(GateIdType.PRD))
-    assert legacy_labels(rule(GateIdType.CLOSURE)) == ("closure" + "-lgtm",)
+    assert revised_roles(spec) == ("void:spec:revised", "spec-lgtm revised")
+    assert stale_roles(spec) == ("void:spec:stale", "spec-lgtm stale")
+    assert edited_roles(spec)[1] == "spec-lgtm attestation edited"
+    assert "wave-accepted revised" in revised_roles(rule(GateIdType.WAVE))
+    assert "impact-map-lgtm stale" in stale_roles(rule(GateIdType.PRD))
+
+
+@pytest.mark.req("REQ-42")
+@pytest.mark.parametrize("gate", [GateIdType.RELEASE, GateIdType.ROLLOUT, GateIdType.CLOSURE])
+def test_a_gate_that_never_had_a_v2_label_has_no_old_role_to_read(gate: GateIdType) -> None:
+    assert legacy_labels(rule(gate)) == ()
+    assert len(revised_roles(rule(gate))) == len(stale_roles(rule(gate))) == 1
 
 
 @pytest.mark.req("REQ-42")

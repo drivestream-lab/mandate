@@ -306,16 +306,20 @@ class SandboxPullRequest:
         """Mandate's own App approving: it holds no gate, so this must not count."""
         self.review(self._mandate, "APPROVE", self.attestation())
 
-    def gate_decision(self) -> _Status | None:
-        """The mandate/gate-decision status on the current head, read back from GitHub."""
+    def gate_decision(self, expected: str | None = None) -> _Status | None:
+        """The mandate/gate-decision status on the current head, read back from GitHub. With an
+        expected state it polls until that state shows (a status written a moment ago can still
+        read as the older one), and returns whatever it last read when the time is up."""
         deadline = time.monotonic() + STATUS_VISIBLE_SECONDS
         while True:
             with _client(self._mandate) as client:
                 reply = client.get(f"/commits/{self.head_sha()}/status").raise_for_status()
             found = [s for s in _Combined.model_validate_json(reply.content).statuses
                      if s.context == "mandate/gate-decision"]  # fmt: skip
-            if found or time.monotonic() >= deadline:
-                return found[0] if found else None
+            current = found[0] if found else None
+            matches = current is not None and (expected is None or current.state == expected)
+            if matches or time.monotonic() >= deadline:
+                return current
             time.sleep(1)
 
     def close(self) -> None:

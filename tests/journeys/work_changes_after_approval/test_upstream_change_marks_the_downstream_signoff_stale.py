@@ -10,8 +10,10 @@ import pytest
 
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.postgres_service import PostgresService
-from src.models.signoff_models import ArtifactLink, GateDecisionStateType
-from tests.journeys.sign_a_gate.conftest import GATE_RULE, REPO, SIGNER_LOGIN, SandboxDesk
+from src.models.ledger_models import RungType
+from src.models.signoff_models import ArtifactLink, GateDecisionStateType, GateRule
+from tests.journeys.sign_a_gate.conftest import GATE, GATE_RULE, REPO, SIGNER_LOGIN, SandboxDesk
+from tests.journeys.v3_signoff import ARTIFACT_PATH, file_digest_at
 from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.work_changes_after_approval.support import (
     edit_review_body,
@@ -208,3 +210,41 @@ async def test_an_approve_edited_before_the_first_check_is_never_pinned_and_a_fr
     assert again.state is GateDecisionStateType.SUCCESS
     assert len(await voids_recorded(services, "pin:closure")) == 1
     assert await services.decisions_by(SIGNER_LOGIN) == 1
+
+
+@pytest.mark.req("REQ-42")
+async def test_a_second_holders_approve_with_a_wrong_digest_does_not_pass_when_the_first_goes_stale(
+    postgres: PostgresService,
+    github_app: GitHubAppService,
+    sandbox_desk: SandboxDesk,
+    signer_token: str,
+    mandate_token: str,
+) -> None:
+    services = Services(postgres)
+    app_login = await github_app.app_login()
+    rule = GateRule(
+        gate=GATE,
+        branch="develop",
+        rung=RungType.L2,
+        holders=frozenset({SIGNER_LOGIN, app_login}),
+        artifact_paths=(ARTIFACT_PATH,),
+    )
+    upstream = sandbox_desk.open_pull_request("prd-for-a-second-holder")
+    downstream = sandbox_desk.open_pull_request("spec-second-holder-wrong-digest")
+    links = (ArtifactLink(upstream=upstream.ref, downstream=downstream.ref),)
+    # The first holder signs against the upstream head as it is, then the upstream moves.
+    downstream.signer_signs(upstream=[(upstream.ref, upstream.head_sha())])
+    moved = upstream.author_pushes("prd-moves-for-a-second-holder")
+    # The second holder attests the new upstream head, but a digest that is not README.md's.
+    real = file_digest_at(REPO, signer_token, ARTIFACT_PATH, downstream.head_sha())
+    wrong = downstream.attestation(upstream=[(upstream.ref, moved)]).replace(real, "f" * 64)
+    downstream.review(mandate_token, "APPROVE", wrong)
+
+    outcome = await services.check.evaluate_and_post(
+        github_app, downstream.ref, rule, STAMP, links=links
+    )
+
+    assert outcome.state is GateDecisionStateType.FAILURE
+    assert "digests do not hold" in outcome.reason, outcome.reason
+    posted = downstream.gate_decision("failure")
+    assert posted is not None and posted.state == "failure"

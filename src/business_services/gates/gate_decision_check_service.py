@@ -70,6 +70,7 @@ from src.models.signoff_models import (
     GateRule,
     OpenPull,
     RecheckReport,
+    SignoffReading,
     UpstreamHead,
 )
 
@@ -284,16 +285,12 @@ class GateDecisionCheckService(BaseBusinessService):
         ]
         if rule.upstream is not None and not upstream_now:
             return upstream_not_linked(head, rule)
-        recomputed = await recompute_digests(
-            github, ref.repo, signoff.attestation.head, signoff.attestation.artifact_paths
-        )
-        if isinstance(recomputed, str):
-            return digests_failure(head, recomputed)
-        mismatch = digest_mismatch(signoff.attestation.digests, recomputed)
-        if mismatch is not None:
-            return digests_failure(head, mismatch)
         stale: str | None = None
         for _ in range(len(snapshot.reviews) + 1):
+            # Whichever signoff is about to be recorded has its digests recomputed first.
+            unverified = await self._digest_failure(github, ref, head, signoff)
+            if unverified is not None:
+                return unverified
             if may_record:
                 await self._signoffs.record_signoff(signoff, rule, stamp)
             elif not await self._signoffs.is_recorded(signoff, rule):
@@ -326,6 +323,20 @@ class GateDecisionCheckService(BaseBusinessService):
         if verified is None:
             return passed
         return with_evidence(passed, verified.tests, verified.run_id, verified.run_attempt)
+
+    async def _digest_failure(
+        self, github: GitHubGateClient, ref: PullRequestRef, head: str, signoff: SignoffReading
+    ) -> GateDecisionOutcome | None:
+        """Failure unless every digest the signoff attests is the digest of its content at the
+        attested head, read from the commit's tree."""
+        attestation = signoff.attestation
+        recomputed = await recompute_digests(
+            github, ref.repo, attestation.head, attestation.artifact_paths
+        )
+        if isinstance(recomputed, str):
+            return digests_failure(head, recomputed)
+        mismatch = digest_mismatch(attestation.digests, recomputed)
+        return None if mismatch is None else digests_failure(head, mismatch)
 
     async def _wave_evidence(
         self, scope: _Scope, ref: PullRequestRef, rule: GateRule, head: str

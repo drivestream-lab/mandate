@@ -1,10 +1,23 @@
 """The v3 attestation is read from the Approve body exactly as the contract's record defines it."""
 
+from datetime import UTC, datetime
+
 import pytest
 
-from src.engine.gates.signoff_rules import read_attestation
-from src.models.signoff_models import Attestation, AttestedUpstream
-from tests._helpers.gate_factories import OWNER, UPSTREAM_HEAD, attestation, body_of
+from src.engine.gates.signoff_rules import assess_signoff, read_attestation
+from src.engine.gates.voiding_rules import stale_approves_on_head
+from src.models.gate_models import PullRequestRef
+from src.models.ledger_models import RungType
+from src.models.signoff_models import (
+    Attestation,
+    AttestedUpstream,
+    GateIdType,
+    PullRequestSnapshot,
+    PullReview,
+    ReviewerKindType,
+    ReviewStateType,
+)
+from tests._helpers.gate_factories import OWNER, UPSTREAM_HEAD, attestation, body_of, rule
 
 _HEAD = "a" * 40
 _OLD = "b" * 40
@@ -107,3 +120,63 @@ def test_the_attestation_round_trips_through_its_hyphenated_form() -> None:
     dumped = built.model_dump(mode="json", by_alias=True)
     assert list(dumped)[:4] == ["initiative", "gate", "repo", "pull-request"]
     assert "contract-version" in dumped["stamp"]
+
+
+@pytest.mark.req("REQ-40")
+@pytest.mark.parametrize(
+    "refused",
+    [
+        "attestation:\n  ? [a]\n  : b\n",
+        "? [a]\n: b\n",
+        "attestation:\n  ? {a: b}\n  : c\n",
+        "attestation: [unclosed\n",
+        "attestation: {a: b\n",
+        "\t\tattestation:\n",
+        "attestation: \x00\n",
+        "[" * 5000,
+        "",
+        "   ",
+        "- attestation\n",
+        "attestation: x\n",
+        "attestation:\n  - a\n",
+    ],
+)
+def test_a_malformed_body_is_refused_and_never_raises(refused: str) -> None:
+    assert isinstance(read_attestation(refused), str)
+
+
+@pytest.mark.req("REQ-40")
+def test_a_junk_approve_from_a_non_holder_does_not_block_a_valid_holders_signoff() -> None:
+    junk = _review_by("stranger", 2, "attestation:\n  ? [a]\n  : b\n")
+    valid = _review_by("holder", 1, _body())
+    snapshot = _snapshot_of((junk, valid))
+    result = assess_signoff(
+        snapshot, rule(GateIdType.CLOSURE, RungType.L0, ("holder",), ("spec.md",))
+    )
+    assert result.signoff is not None and result.signoff.signer == "holder"
+    assert stale_approves_on_head(snapshot, []) == (2,)
+
+
+def _review_by(who: str, review_id: int, text: str) -> PullReview:
+    return PullReview(
+        review_id=review_id,
+        reviewer=who,
+        reviewer_kind=ReviewerKindType.USER,
+        state=ReviewStateType.APPROVED,
+        commit_id=_HEAD,
+        body=text,
+        submitted_at=datetime(2026, 11, 27, 12, review_id, tzinfo=UTC),
+        edited=False,
+    )
+
+
+def _snapshot_of(reviews: tuple[PullReview, ...]) -> PullRequestSnapshot:
+    return PullRequestSnapshot(
+        owner=OWNER,
+        ref=PullRequestRef(repo="r", number=1),
+        base_ref="develop",
+        head_sha=_HEAD,
+        labels=("closure/approved",),
+        is_draft=False,
+        reviews=reviews,
+    )

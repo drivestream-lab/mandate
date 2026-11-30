@@ -24,6 +24,7 @@ def test_a_refusal_is_a_failure_on_that_head_with_its_reason() -> None:
 @pytest.mark.req("REQ-63")
 def test_evidence_for_another_repository_fails_and_the_right_one_passes_on() -> None:
     assert evidence_repository_failure(_HEAD, "o/svc", "o/svc") is None
+    assert evidence_repository_failure(_HEAD, "Drivestream-Lab/Svc", "drivestream-lab/svc") is None
     other = evidence_repository_failure(_HEAD, "o/svc", "o/meta")
     assert evidence_repository_failure(_HEAD, "o/svc", "x/svc") is not None
     assert other is not None and other.state is GateDecisionStateType.FAILURE

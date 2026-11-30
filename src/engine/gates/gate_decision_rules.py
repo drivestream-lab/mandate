@@ -165,7 +165,7 @@ def evidence_repository_failure(
 ) -> GateDecisionOutcome | None:
     """Failure when the evidence the caller named is for another repository (owner/name) than
     the pull request's."""
-    if repository == pull_repository:
+    if repository.casefold() == pull_repository.casefold():
         return None
     return failure(head_sha, f"the evidence is configured for {repository}, not {pull_repository}")
 

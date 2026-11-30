@@ -71,3 +71,14 @@ def digest_mismatch(attested: Mapping[str, str], recomputed: Mapping[str, str]) 
         if attested[path] != recomputed[path]:
             return f"the digest attested for {path} is not the digest of its content at the head"
     return None
+
+
+def directory_problem(path: str, is_tree: bool) -> str | None:
+    """Why the path and what the commit holds there disagree, or None.
+
+    A trailing slash promises a directory. A directory written without one is read as a folder
+    all the same, as the contract's own worked example writes it; a file is never read as one.
+    """
+    if path.endswith("/") and not is_tree:
+        return f"{path} names a directory but is not one"
+    return None

@@ -6,6 +6,7 @@ from src.engine.gates.digest_rules import (
     NON_FILE_REASON,
     artifact_path_problem,
     digest_mismatch,
+    directory_problem,
     file_digest,
     folder_digest,
     lookup_path,
@@ -94,3 +95,12 @@ def test_a_wrong_digest_or_an_unrecomputed_path_is_refused_naming_the_path() -> 
     assert wrong is not None and "a.md" in wrong
     missing = digest_mismatch(right, {"a.md": "1" * 64})
     assert missing is not None and "b/" in missing
+
+
+@pytest.mark.req("REQ-42")
+def test_a_directory_written_without_a_slash_is_read_as_a_folder_and_a_file_never_is() -> None:
+    assert directory_problem("tests/acceptance/X/", True) is None
+    assert directory_problem("tests/acceptance/X", True) is None
+    assert directory_problem("docs/spec.md", False) is None
+    problem = directory_problem("docs/spec.md/", False)
+    assert problem is not None and "names a directory but is not one" in problem

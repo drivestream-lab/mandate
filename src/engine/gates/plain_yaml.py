@@ -21,6 +21,10 @@ class _TextLoader(yaml.BaseLoader):
         found: dict[Hashable, object] = {}
         for key_node, value_node in node.value:
             key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, str):
+                raise yaml.constructor.ConstructorError(
+                    None, None, "a key must be text", key_node.start_mark
+                )
             if key in found:
                 raise yaml.constructor.ConstructorError(
                     None, None, f"the key {key} appears twice", key_node.start_mark
@@ -57,7 +61,7 @@ def read_plain_yaml(text: str) -> PlainDocument:
         if problem is not None:
             return PlainDocument(None, problem)
         document: object = yaml.load(text, Loader=_TextLoader)
-    except yaml.YAMLError:
+    except Exception:  # any parse failure refuses this one body and never raises past it
         return PlainDocument(None, "the Approve body is not readable as an attestation")
     return PlainDocument(document, None)
 

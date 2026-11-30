@@ -28,21 +28,20 @@ UPSTREAM_EVIDENCE_KIND = "upstream-head"
 VOIDED_REVIEW_EVIDENCE_KIND = "voided-review"
 ATTESTATION_EVIDENCE_KIND = "attestation-body"
 
-_LEGACY_PRD = "impact-map" + "-lgtm"
-_LEGACY_WAVE = "wave" + "-accepted"
+LEGACY_LABELS: dict[GateIdType, tuple[str, ...]] = {
+    GateIdType.PRD: ("impact-map-lgtm",),
+    GateIdType.SPEC: ("spec-lgtm",),
+    GateIdType.WAVE: ("wave-accepted",),
+}
+"""The only v2 gate labels W1 used (the sandboxes carried these and their revised and stale
+partners): they keyed void and edit records. Read only, so that a void or an edit recorded then
+still keeps its Approve dead; nothing is ever written under, or decided by, these names. The
+other gates never had a v2 label, so they have no old role to read."""
 
 
 def legacy_labels(rule: GateRule) -> tuple[str, ...]:
-    """The label names that keyed this gate's void and edit records before contract v3.
-
-    Read only, so that a void or an edit recorded then still keeps its Approve dead. Nothing
-    is ever written under, or decided by, these names.
-    """
-    if rule.gate is GateIdType.PRD:
-        return (_LEGACY_PRD, "prd" + "-lgtm")
-    if rule.gate is GateIdType.WAVE:
-        return (_LEGACY_WAVE,)
-    return (f"{rule.gate.value}" + "-lgtm",)
+    """The v2 label names that keyed this gate's void and edit records, if it had any."""
+    return LEGACY_LABELS.get(rule.gate, ())
 
 
 def signoff_role(rule: GateRule) -> str:

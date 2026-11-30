@@ -56,6 +56,7 @@ from src.engine.gates.merge_rules import (
     REQUEST_CHANGES_CHOICE,
     attestation_body,
     decided_attestation,
+    attestation_stamp,
     merge_decision_record,
     merge_decision_role,
 )
@@ -319,10 +320,10 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
                     head=upstream_heads[f"{item.prd_pull.repo}#{item.prd_pull.number}"],
                 ),
             )
-        if call.stamp is None:
-            raise SkeletonError(
-                "the deciding role's call carries no stamp, and Mandate does not write one"
-            )
+        qualified = f"{self._wiring.owner}/{ref.repo}"
+        signed_with = attestation_stamp(call.stamp, qualified)
+        if isinstance(signed_with, str):
+            raise SkeletonError(signed_with)
         return Attestation(
             initiative=item.initiative,
             gate=rule.gate.value,
@@ -332,16 +333,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             digests=digests,
             artifact_paths=paths,
             upstream_heads=upstream,
-            stamp=AttestationStamp(
-                contract_version=CONTRACT_VERSION,
-                skill=call.stamp.skill,
-                skill_version=call.stamp.skill_version,
-                profile=call.stamp.profile,
-                kind=call.stamp.kind,
-                repo=f"{self._wiring.owner}/{ref.repo}",
-                role=call.stamp.role,
-                model=call.stamp.model,
-            ),
+            stamp=signed_with,
         )
 
     async def _wave_spec(self, item: SkeletonWorkItem) -> WaveEvidenceSpec | None:
@@ -646,7 +638,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
                 profile="mandate",
                 kind="initiative",
                 repo=qualified,
-                role=item.deciding_role,
+                role="l0-refusal-probe",
                 model="none",
             ),
         )

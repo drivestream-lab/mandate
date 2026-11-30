@@ -13,6 +13,7 @@ from src.engine.gates.digest_rules import (
     SUBMODULE_MODE,
     SYMLINK_MODE,
     artifact_path_problem,
+    directory_problem,
     file_digest,
     folder_digest,
     lookup_path,
@@ -45,6 +46,9 @@ async def recompute_digests(
         entry = await _find(reader, repo, root, lookup_path(path).split("/"))
         if entry is None:
             return f"{path} is not in the commit {commit}"
+        shape = directory_problem(path, entry.type == "tree")
+        if shape is not None:
+            return shape
         if entry.type == "tree":
             files = await _files(reader, repo, entry.sha, lookup_path(path) + "/")
             if isinstance(files, str):
@@ -52,8 +56,6 @@ async def recompute_digests(
             if not files:
                 return f"{path} holds no file"
             found[path] = folder_digest(files)
-        elif path.endswith("/"):
-            return f"{path} names a directory but is not one"
         else:
             kind = _unsupported(entry, path)
             if kind is not None:
