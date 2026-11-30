@@ -207,6 +207,7 @@ class FinishStepInput(ActivityInput):
 
     work_item_id: UUID
     programme: Programme
+    visit: int = Field(ge=1)
     result: StepResultInput
 
 

@@ -27,6 +27,7 @@ from src.business_services.programmes.programme_from_meta_service import (
     RepositoryAccessError,
 )
 from src.business_services.programmes.programme_readiness_service import (
+    ProgrammeNotReadyError,
     ProgrammeReadinessService,
 )
 from src.business_services.roles.role_service import RoleService
@@ -126,7 +127,16 @@ class StepRunnerService(BaseBusinessService):
         self, programme: Programme, work_item_id: UUID, entrypoint: str
     ) -> WorkItemStarted:
         """Pin the work item to the contract's tag and the commit it resolves to now, and name its
-        first node. Starting twice is one start; a moved tag is refused."""
+        first node. Nothing starts unless the programme is ready (every readiness check, including
+        Mandate's agent limits) and the refusal says why in the ledger. Starting twice is one start;
+        a moved tag is refused."""
+        report = await self._readiness.check(programme)
+        if not report.ready:
+            failure = ProgrammeNotReadyError(report)
+            await self._record_decision(
+                f"{work_item_id}:start", REFUSE_OPTION, failure.message, (), REFUSE_OPTION
+            )
+            raise failure
         pinned = await self._readiness.pinned_contract(programme)
         current = WorkItemPin(tag=pinned.ref, commit=pinned.commit)
         async with self._postgres.transaction() as session:
@@ -179,11 +189,13 @@ class StepRunnerService(BaseBusinessService):
             str(work_item_id),
             step,
             NewIssue(
-                title=f"{node} for work item {work_item_id}"[:240],
-                description=_step_description(pinned, work_item_id, node, assignment.holder),
+                title=f"{node} visit {visit} for work item {work_item_id}"[:240],
+                description=_step_description(pinned, work_item_id, node, visit, assignment.holder),
             ),
         )
-        await self._paperclip.assign_issue(run, str(work_item_id), step, issue.id, agent_id)
+        await self._paperclip.assign_issue(
+            run, str(work_item_id), f"{step}@{agent_id}", issue.id, agent_id
+        )
         return StepOpened(
             node=node,
             handler=assignment.handler,
@@ -194,15 +206,27 @@ class StepRunnerService(BaseBusinessService):
         )
 
     async def finish_step(
-        self, programme: Programme, work_item_id: UUID, result: StepResultInput
+        self, programme: Programme, work_item_id: UUID, visit: int, result: StepResultInput
     ) -> StepFinished:
         """Check a step's result and move along its outcome.
 
         An outcome the node does not define is refused. Artifacts that are absent or fail their
         schema count as missing and keep the item where it is; the ones that are there are
-        attached to the work item with their author and the contract version.
+        attached to the work item with their author and the contract version. A result is taken
+        only from the agent the ledger shows this step was assigned to, on that step's own issue;
+        anyone else's is refused and the refusal recorded.
         """
         pinned = await self._running(programme, work_item_id)
+        refusal = await self._author_refusal(work_item_id, visit, result)
+        if refusal is not None:
+            await self._record_decision(
+                f"{work_item_id}:{step_key(result.node, visit)}:result",
+                REFUSE_OPTION,
+                refusal,
+                (),
+                REFUSE_OPTION,
+            )
+            return StepFinished(missing=(), refused=refusal, next_node=None)
         try:
             target = next_node(pinned.workflow, result.node, result.outcome)
             report = check_produced(
@@ -236,6 +260,28 @@ class StepRunnerService(BaseBusinessService):
         )
 
     # Reads and checks.
+
+    async def _author_refusal(
+        self, work_item_id: UUID, visit: int, result: StepResultInput
+    ) -> str | None:
+        """Why this result is not from the step's assigned agent on the step's own issue, or None."""
+        step = step_key(result.node, visit)
+        record = await self._ledger.latest_decision_record(
+            MANDATE_ACTOR, ASSIGNMENT_ROLE, f"{work_item_id}:{step}"
+        )
+        agents = (
+            [e.reference for e in record.evidence if e.kind == _AGENT_EVIDENCE] if record else []
+        )
+        if len(agents) != 1:
+            return f"{step} was never assigned to an agent"
+        issue = await self._paperclip.get_issue(result.issue_id)
+        if f"Work item: {work_item_id}" not in (issue.description or "") or (
+            f"Step: {result.node} visit {visit} " not in (issue.description or "")
+        ):
+            return f"issue {result.issue_id} is not the issue of {step}"
+        if result.author != agents[0] or issue.assignee_agent_id != agents[0]:
+            return f"{step} was assigned to {agents[0]}, not to {result.author}"
+        return None
 
     async def _running(self, programme: Programme, work_item_id: UUID) -> PinnedContract:
         """The contract the item is pinned to, once the item is known, running and unmoved."""
@@ -300,20 +346,14 @@ class StepRunnerService(BaseBusinessService):
                 if not hired
                 else f"more than one agent is hired as {role} on {slug}: {', '.join(sorted(hired))}"
             )
-            await self._record(target, REFUSE_OPTION, cause, card, None)
+            await self._record(target, cause, card, None)
             raise StepRefusedError(cause)
         await self._record(
-            target,
-            ASSIGN_OPTION,
-            f"{assignment.node} goes to {hired[0]} hired as {role}",
-            card,
-            hired[0],
+            target, f"{assignment.node} goes to {hired[0]} hired as {role}", card, hired[0]
         )
         return hired[0]
 
-    async def _record(
-        self, target: str, choice: str, reason: str, card: RoleCard, agent_id: str | None
-    ) -> None:
+    async def _record(self, target: str, reason: str, card: RoleCard, agent_id: str | None) -> None:
         evidence = [
             EvidenceReference(
                 kind=_ROLE_CARD_EVIDENCE,
@@ -327,25 +367,38 @@ class StepRunnerService(BaseBusinessService):
                     kind=_AGENT_EVIDENCE, reference=agent_id, digest=_sha256(agent_id)
                 )
             )
+        chosen = REFUSE_OPTION if agent_id is None else f"{ASSIGN_OPTION}:{agent_id}"
+        await self._record_decision(target, chosen, reason, tuple(evidence), chosen)
+
+    async def _record_decision(
+        self,
+        target: str,
+        choice: str,
+        reason: str,
+        evidence: tuple[EvidenceReference, ...],
+        offered: str,
+    ) -> None:
+        """Record a typed rule's decision once; a changed choice for the target is a correction."""
+        options = {REFUSE_OPTION, offered, choice}
         await self._ledger.record_decision_once(
             DecisionRecord(
                 actor=MANDATE_ACTOR,
                 role=ASSIGNMENT_ROLE,
                 rung=RungType.L0,
-                options_offered=(
-                    DecisionOption(option_id=ASSIGN_OPTION, description="Assign the step"),
-                    DecisionOption(option_id=REFUSE_OPTION, description="Refuse to assign it"),
+                options_offered=tuple(
+                    DecisionOption(option_id=option, description="A step decision")
+                    for option in sorted(options)
                 ),
                 choice=choice,
                 reasons=(reason,),
-                evidence=tuple(evidence),
+                evidence=evidence,
                 target_version=target,
                 workflow_version=_WORKFLOW_VERSION,
                 model_version="typed-rule",
                 decided_at=datetime.now(UTC),
             ),
             self._wiring.stamp,
-            f"the assignment of {target} changed",
+            f"the decision on {target} changed",
         )
 
     async def _attach(
@@ -388,11 +441,13 @@ def _require_running(record: WorkItemRecord) -> None:
         )
 
 
-def _step_description(pinned: PinnedContract, work_item_id: UUID, node: str, role: str) -> str:
+def _step_description(
+    pinned: PinnedContract, work_item_id: UUID, node: str, visit: int, role: str
+) -> str:
     produces = pinned.workflow.nodes[node].produces
     lines = [
         f"Work item: {work_item_id}",
-        f"Step: {node} (role {role})",
+        f"Step: {node} visit {visit} (role {role})",
         f"Contract: {pinned.ref} at {pinned.commit}",
     ]
     for artifact in produces:

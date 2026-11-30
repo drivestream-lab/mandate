@@ -19,6 +19,7 @@ from tests.journeys.hire_a_role.conftest import (
     paperclip,
     throwaway_database,
 )
+from tests.journeys.onboard_a_programme.conftest import role_agents
 from tests.journeys.journey_support import (
     AppCredentials,
     RunNamespace,
@@ -34,6 +35,7 @@ __all__ = [
     "desk",
     "mandate_identity",
     "paperclip",
+    "role_agents",
     "throwaway_database",
 ]
 
@@ -61,7 +63,10 @@ async def repository_access(
 
 @pytest.fixture
 async def programme(
-    paperclip: PaperclipService, repository_access: GitHubRepositoryAccessService, meta_commit: str
+    paperclip: PaperclipService,
+    repository_access: GitHubRepositoryAccessService,
+    meta_commit: str,
+    role_agents: tuple[str, ...],
 ) -> Programme:
     return await ProgrammeFromMetaService(paperclip, repository_access).create_programme(
         META_REPO, meta_commit

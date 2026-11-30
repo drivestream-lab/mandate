@@ -93,7 +93,9 @@ async def open_step(payload: OpenStepInput) -> StepOpened:
 
 
 async def finish_step(payload: FinishStepInput) -> StepFinished:
-    return await _steps().finish_step(payload.programme, payload.work_item_id, payload.result)
+    return await _steps().finish_step(
+        payload.programme, payload.work_item_id, payload.visit, payload.result
+    )
 
 
 async def stop_work_item(payload: StopWorkItemInput) -> WorkItemStopped:

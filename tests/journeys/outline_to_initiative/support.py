@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import yaml
-from temporalio.client import Client, WorkflowHandle
+from temporalio.client import Client, WorkflowExecutionStatus, WorkflowHandle
 from temporalio.contrib.pydantic import pydantic_data_converter
 
 from src.business_services.programmes.programme_readiness_service import (
@@ -121,21 +121,38 @@ async def hire_into(
     desk: AgentDesk,
     paperclip: PaperclipService,
     board_user: BoardUser,
+    candidate: str = "",
 ) -> str:
     """Hire a real Paperclip agent into the role on the programme, decided by the board user."""
-    agent = candidate_agent(desk, f"Step {role}")
+    agent = candidate_agent(desk, f"Step {role}{candidate}")
+    chosen = await decide_hire(
+        services, programme, role, agent, desk, paperclip, board_user, HIRE_OPTION
+    )
+    assert chosen == HIRE_OPTION
+    return agent
+
+
+async def decide_hire(
+    services: Services,
+    programme: Programme,
+    role: str,
+    agent: str,
+    desk: AgentDesk,
+    paperclip: PaperclipService,
+    board_user: BoardUser,
+    answer: str,
+) -> str | None:
+    """Put the agent to the board user for the role and record the answer (hire or decline)."""
     proposal = proposal_for(agent, role_cards()[role], programme=programme.config.programme_slug)
-    chosen = await hire(
+    return await hire(
         role_service(services),
         proposal,
         contract_roles(),
         desk,
         paperclip,
         board_user,
-        HIRE_OPTION,
+        answer,
     )
-    assert chosen == HIRE_OPTION
-    return agent
 
 
 def step_runner(
@@ -193,21 +210,26 @@ async def until(
     ready: Callable[[StepProgress], bool],
 ) -> StepProgress:
     """The work item's progress as soon as it satisfies the condition."""
+    progress = StepProgress()
     deadline = time.monotonic() + WAIT_SECONDS
     while time.monotonic() < deadline:
         try:
             progress = await handle.query(StepWorkflow.progress)
         except Exception:
+            if (await handle.describe()).status is WorkflowExecutionStatus.FAILED:
+                await handle.result()
             progress = StepProgress()
         if ready(progress):
             return progress
         await asyncio.sleep(0.5)
-    raise AssertionError("the work item did not reach the expected point in time")
+    raise AssertionError(f"the work item did not reach the expected point in time: {progress}")
 
 
-def result(node: str, outcome: str = "pass", **facts: object) -> StepResultInput:
+def result(
+    node: str, issue_id: str | None, author: str, outcome: str = "pass", **facts: object
+) -> StepResultInput:
     return StepResultInput.model_validate(
-        {"node": node, "outcome": outcome, "author": "role-agent", **facts}
+        {"node": node, "issue_id": issue_id, "outcome": outcome, "author": author, **facts}
     )
 
 

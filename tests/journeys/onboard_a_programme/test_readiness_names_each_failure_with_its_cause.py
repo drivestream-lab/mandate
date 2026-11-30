@@ -20,7 +20,7 @@ from src.models.programme_models import (
     WorkflowPin,
 )
 from tests.contract.paperclip.conftest import settings_for
-from tests.contract.paperclip.paperclip_stack import MandateIdentity
+from tests.contract.paperclip.paperclip_stack import MandateIdentity, provision_agent
 from tests.journeys.onboard_a_programme.conftest import META_REPO
 
 pytestmark = pytest.mark.req("REQ-02")
@@ -203,3 +203,27 @@ async def test_a_default_deny_policy_does_not_stop_an_agent_that_holds_a_skill_g
         f.cause for f in report.failures if f.check is ReadinessCheckType.MANDATE_AGENT_LIMITS
     ]
     assert any("Paperclip allows it skills.create (legacy_compatibility)" in c for c in causes)
+
+
+@pytest.mark.req("REQ-40")
+async def test_an_agent_that_may_not_assign_tasks_fails_readiness(
+    programme: Programme,
+    mandate_identity: MandateIdentity,
+    repository_access: GitHubRepositoryAccessService,
+    tmp_path: Path,
+) -> None:
+    token_file = tmp_path / "cannot-assign-token"
+    agent = provision_agent(mandate_identity, "Cannot assign", False, token_file)
+    restricted = PaperclipService(
+        settings_for(mandate_identity, agent_id=agent, token_file=token_file)
+    )
+    await restricted.initialize()
+    try:
+        report = await ProgrammeReadinessService(restricted, repository_access).check(programme)
+    finally:
+        await restricted.close()
+
+    causes = [
+        f.cause for f in report.failures if f.check is ReadinessCheckType.MANDATE_AGENT_LIMITS
+    ]
+    assert any("may not assign tasks to agents" in cause for cause in causes)

@@ -74,7 +74,8 @@ class StepWorkflow:
 
     @workflow.signal
     def stop(self, request: StopRequest) -> None:
-        self._stop = request
+        if self._stop is None:
+            self._stop = request
 
     @workflow.query
     def progress(self) -> StepProgress:
@@ -95,6 +96,9 @@ class StepWorkflow:
         trail = [node]
         visits: dict[str, int] = {}
         while True:
+            if self._stop is not None:
+                await self._stop_item(start)
+                return self._result(start, StepRunStateType.STOPPED, node, None, trail)
             visits[node] = visits.get(node, 0) + 1
             opened = await _call(
                 ActivityNameType.OPEN_STEP,
@@ -116,36 +120,52 @@ class StepWorkflow:
                     else StepRunStateType.AWAITING_HOLDER
                 )
                 return self._result(start, state, node, opened.holder, trail)
-            moved_to = await self._wait_for_the_step(start, node)
+            moved_to = await self._wait_for_the_step(start, node, visits[node], opened.issue_id)
             if moved_to is None:
                 return self._result(start, StepRunStateType.STOPPED, node, None, trail)
             node = moved_to
             trail.append(node)
 
-    async def _wait_for_the_step(self, start: StepWorkflowInput, node: str) -> str | None:
-        """Wait until a result takes the step on (its node), or the lead stops the item (None)."""
+    async def _stop_item(self, start: StepWorkflowInput) -> None:
+        if self._stop is not None:
+            await _call(
+                ActivityNameType.STOP_WORK_ITEM,
+                StopWorkItemInput(work_item_id=start.work_item_id, request=self._stop),
+                WorkItemStopped,
+            )
+
+    async def _wait_for_the_step(
+        self, start: StepWorkflowInput, node: str, visit: int, issue_id: str | None
+    ) -> str | None:
+        """Wait until a result for this very step takes it on, or the lead stops the item (None).
+
+        A stop that arrives while a result is being taken wins: the next step is never opened."""
         while True:
             await workflow.wait_condition(lambda: bool(self._results) or self._stop is not None)
             if self._stop is not None:
-                await _call(
-                    ActivityNameType.STOP_WORK_ITEM,
-                    StopWorkItemInput(work_item_id=start.work_item_id, request=self._stop),
-                    WorkItemStopped,
-                )
+                await self._stop_item(start)
                 return None
             result = self._results.pop(0)
             if result.node != node:
                 self._refuse(f"a result for {result.node} arrived while the item is at {node}")
                 continue
+            if result.issue_id != issue_id:
+                self._refuse(f"a result for issue {result.issue_id} is not for the open step")
+                continue
             finished = await _call(
                 ActivityNameType.FINISH_STEP,
                 FinishStepInput(
-                    work_item_id=start.work_item_id, programme=start.programme, result=result
+                    work_item_id=start.work_item_id,
+                    programme=start.programme,
+                    visit=visit,
+                    result=result,
                 ),
                 StepFinished,
             )
             if finished.next_node is not None:
                 return finished.next_node
+            if self._stop is not None:
+                continue
             self._progress = self._progress.model_copy(
                 update={"missing": finished.missing, "last_refusal": finished.refused}
             )

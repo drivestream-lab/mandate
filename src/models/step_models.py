@@ -123,7 +123,8 @@ class StepResultInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     node: str = Field(min_length=1)
-    author: str = Field(min_length=1, pattern=r"\S")
+    issue_id: str = Field(min_length=1, description="The issue of the step this answers")
+    author: str = Field(min_length=1, pattern=r"\S", description="The agent that did the step")
     outcome: str = Field(min_length=1)
     paths_found: tuple[str, ...] = ()
     paths_failing_schema: tuple[str, ...] = ()
