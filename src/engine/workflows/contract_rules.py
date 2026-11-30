@@ -11,7 +11,12 @@ from collections.abc import Iterator
 import yaml
 from pydantic import ValidationError
 
-from src.models.contract_models import DeliveryContract, GraphBlock, WorkflowDefinition
+from src.models.contract_models import (
+    DeliveryContract,
+    GraphBlock,
+    WorkflowDefinition,
+    WorkflowNodeType,
+)
 
 SUPPORTED_BLOCKS = frozenset({"step", "review", "gate", "parallel", "loop", "stop"})
 """The block types Mandate's step engine can run; a contract that needs another is refused."""
@@ -60,10 +65,37 @@ def contract_refusals(
             )
         if gate.upstream is not None and gate.upstream not in contract.merge_gates:
             causes.append(f"merge gate {gate_id} has upstream {gate.upstream}, which is not a gate")
+    causes.extend(_node_refusals(contract, workflow))
     cycle = _upstream_cycle(contract)
     if cycle:
         causes.append(f"merge gates follow each other in a cycle: {' -> '.join(cycle)}")
     return tuple(causes)
+
+
+def _node_refusals(contract: DeliveryContract, workflow: WorkflowDefinition) -> Iterator[str]:
+    """Every node that points nowhere, names an unknown artifact or decider, or lacks its part."""
+    for entry, node_id in sorted(workflow.entrypoints.items()):
+        if node_id not in workflow.nodes:
+            yield f"entrypoint {entry} starts at {node_id}, which is not a node"
+    for node_id, node in sorted(workflow.nodes.items()):
+        if node.type is WorkflowNodeType.STOP:
+            if node.outcomes:
+                yield f"stop node {node_id} has outcomes"
+            if not node.reason:
+                yield f"stop node {node_id} has no reason"
+            continue
+        if not node.outcomes:
+            yield f"node {node_id} has no outcomes"
+        for outcome, target in sorted(node.outcomes.items()):
+            if target not in workflow.nodes:
+                yield f"node {node_id} outcome {outcome} leads to {target}, which is not a node"
+        for artifact in node.produces:
+            if artifact not in contract.artifacts:
+                yield f"node {node_id} produces {artifact}, which the contract does not define"
+        if node.type is WorkflowNodeType.GATE and node.decider not in contract.roles.deciders:
+            yield f"gate node {node_id} has decider {node.decider}, which is not a decider"
+        if node.type is WorkflowNodeType.EXTERNAL_ACTION and not node.owner:
+            yield f"external action {node_id} has no owner"
 
 
 def _upstream_cycle(contract: DeliveryContract) -> tuple[str, ...]:

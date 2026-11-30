@@ -4,6 +4,8 @@ Everything here is read from delivery-contract.yaml and workflow.yaml at the pin
 code names no gate, kind, role, label, artifact or attestation key; it holds what the files say.
 """
 
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -103,11 +105,37 @@ class KindGraph(_Pinned):
     graph: tuple[GraphBlock, ...]
 
 
+class WorkflowNodeType(StrEnum):
+    """The node types the pinned workflow defines; any other type is refused when it loads."""
+
+    SKILL = "skill"
+    GATE = "gate"
+    EXTERNAL_ACTION = "external-action"
+    STOP = "stop"
+
+
+class WorkflowNode(_Pinned):
+    """One node of workflow.yaml: where each outcome leads and what the node needs.
+
+    A skill node names the artifacts it produces; a gate names its decider; an external action
+    names its owner; a stop names its reason. Outcomes map an outcome name to the next node id.
+    """
+
+    type: WorkflowNodeType
+    outcomes: dict[str, str] = Field(default_factory=dict)
+    produces: tuple[str, ...] = ()
+    decider: str | None = None
+    owner: str | None = None
+    reason: str | None = None
+
+
 class WorkflowDefinition(_Pinned):
-    """workflow.yaml: the contract it is for and the graph of each kind it defines."""
+    """workflow.yaml: the contract it is for, its entrypoints, nodes and the graph of each kind."""
 
     id: str = Field(min_length=1)
     contract: str = Field(min_length=1)
+    entrypoints: dict[str, str]
+    nodes: dict[str, WorkflowNode]
     kinds: dict[str, KindGraph]
 
 
