@@ -29,6 +29,10 @@ class RepositoryAccess(Protocol):
         """The file's text at the ref; raise RepositoryAccessError when it cannot be read."""
         ...
 
+    async def resolve_commit(self, repo: str, ref: str) -> str:
+        """The commit sha the ref (a tag, branch or sha) names now; raise RepositoryAccessError."""
+        ...
+
     async def check_access(self, repo: str) -> None:
         """Return when the repo can be read; raise RepositoryAccessError with the cause."""
         ...
@@ -67,6 +71,10 @@ class ProgrammeFromMetaService(BaseBusinessService):
             NewProject(name=config.programme_slug, description=description),
         )
         return Programme(project_id=project.id, meta_commit=commit, config=config)
+
+    async def read_role_logins(self, meta_repo: str, commit: str) -> tuple[str, ...]:
+        """The role accounts' logins in the config at `commit`; none listed means none."""
+        return (await self._read_config(meta_repo, commit)).role_logins
 
     async def _read_config(self, meta_repo: str, commit: str) -> ProgrammeConfig:
         try:

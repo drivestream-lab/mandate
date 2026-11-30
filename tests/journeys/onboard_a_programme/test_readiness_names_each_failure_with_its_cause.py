@@ -10,6 +10,7 @@ from src.business_services.programmes.programme_readiness_service import (
     ProgrammeNotReadyError,
     ProgrammeReadinessService,
 )
+from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.programme_models import (
     Programme,
@@ -20,7 +21,7 @@ from src.models.programme_models import (
 )
 from tests.contract.paperclip.conftest import settings_for
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
-from tests.journeys.onboard_a_programme.conftest import META_REPO, GitHubRepositoryAccess
+from tests.journeys.onboard_a_programme.conftest import META_REPO
 
 pytestmark = pytest.mark.req("REQ-02")
 
@@ -74,7 +75,7 @@ async def test_each_failure_is_shown_with_its_cause_and_nothing_starts(
     assert by_check[ReadinessCheckType.REPOSITORY_ACCESS].subject == "mandate-no-such-repo"
     assert "404" in by_check[ReadinessCheckType.REPOSITORY_ACCESS].cause
     assert (
-        "at v0.5.6, the programme pins sdd-delivery/v2 from drivestream-lab/prayog-skills at v9.9.9"
+        "at v3.0.0-rc.1, the programme pins sdd-delivery/v2 from drivestream-lab/prayog-skills at v9.9.9"
         in by_check[ReadinessCheckType.WORKFLOW].cause
     )
     with pytest.raises(ProgrammeNotReadyError) as stopped:
@@ -96,14 +97,14 @@ async def test_a_pin_to_a_tag_that_does_not_exist_fails_with_its_cause(
 
     assert [f.check for f in report.failures] == [ReadinessCheckType.WORKFLOW]
     assert "drivestream-lab/prayog-skills@v9.9.9 workflow does not load" in report.failures[0].cause
-    assert "404" in report.failures[0].cause
+    assert "cannot be resolved: GitHub answered 422" in report.failures[0].cause
 
 
 @pytest.mark.req("REQ-40")
 async def test_an_agent_that_can_create_agents_or_assign_tasks_fails_readiness(
     programme: Programme,
     mandate_identity: MandateIdentity,
-    repository_access: GitHubRepositoryAccess,
+    repository_access: GitHubRepositoryAccessService,
 ) -> None:
     unrestricted = PaperclipService(
         settings_for(
@@ -128,7 +129,7 @@ async def test_an_agent_that_can_create_agents_or_assign_tasks_fails_readiness(
 async def test_a_token_that_is_not_the_configured_agents_fails_readiness(
     programme: Programme,
     mandate_identity: MandateIdentity,
-    repository_access: GitHubRepositoryAccess,
+    repository_access: GitHubRepositoryAccessService,
 ) -> None:
     mismatched = PaperclipService(
         settings_for(mandate_identity, agent_id=mandate_identity.other_agent_id)
@@ -149,7 +150,7 @@ async def test_a_token_that_is_not_the_configured_agents_fails_readiness(
 async def test_a_default_deny_policy_does_not_stop_an_agent_that_holds_a_skill_grant(
     programme: Programme,
     mandate_identity: MandateIdentity,
-    repository_access: GitHubRepositoryAccess,
+    repository_access: GitHubRepositoryAccessService,
     tmp_path: Path,
 ) -> None:
     """A new agent holds a direct skills:create grant; under default-deny Paperclip still allows it."""

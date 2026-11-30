@@ -9,7 +9,8 @@ import hashlib
 import json
 from uuid import UUID
 
-from src.models.gate_models import BLIND_FIRST_GATES, GateBrief, GateClassType
+from src.models.gate_models import BLIND_FIRST_GATES, GateBrief, GateClassType, RoleBrief
+from src.engine.gates.untrusted_rules import derived_note, render_untrusted_section
 from src.models.role_output_models import DecidingRoleCall
 
 _SEAL_SCHEME = "mandate.sealed-call.v1"
@@ -49,14 +50,17 @@ def render_brief(brief: GateBrief, call: DecidingRoleCall | None) -> str:
         "",
         "### Recommendation",
         f"Recommended: **{brief.recommendation}**. {brief.recommendation_reason}",
+        *derived_note(brief.untrusted),
         "",
         "### Evidence",
         *_evidence_lines(brief),
+        *render_untrusted_section(brief.untrusted),
     ]
     if call is not None and shows_deciding_role_call(brief.gate_class):
         lines += [
             "",
             "### Deciding role's recommendation",
+            *derived_note(brief.untrusted),
             f"Option: **{call.option}**",
             *[f"- {reason}" for reason in call.reasons],
             "Evidence cited:",
@@ -73,3 +77,23 @@ def _evidence_lines(brief: GateBrief) -> list[str]:
         f"- {item.kind}: {item.reference} (sha256 `{item.digest}`, head `{brief.head_sha}`)"
         for item in brief.evidence
     ]
+
+
+def render_role_brief(brief: RoleBrief) -> str:
+    """The text a deciding role is sent: the gate's content, then any marked outside content.
+
+    No recommendation is in it, and outside content is always marked and fenced.
+    """
+    lines = [
+        f"## {brief.title}",
+        "",
+        "### What is decided",
+        brief.what_is_decided,
+        "",
+        "### Options",
+    ]
+    for option in brief.options:
+        lines.append(f"- **{option.option_id}**: {option.description}")
+        lines.append(f"  - Impact: {option.impact}")
+    lines += render_untrusted_section(brief.untrusted)
+    return "\n".join(lines) + "\n"
