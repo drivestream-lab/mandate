@@ -22,6 +22,8 @@ from src.models.sweep_models import ProtectionBaseline, RepoBaseline, RulesetBas
 OWNER = "drivestream-lab"
 GOVERNED = ("develop", "main")
 AUTHOR_LOGIN = "mandate-builder[bot]"
+LAB_LOGIN = "mandate-lab[bot]"
+"""The bypass actor of the sandbox rulesets, who plays the admin override in the sweep journey."""
 VISIBLE_SECONDS = 240
 
 
@@ -164,9 +166,11 @@ class SandboxPull:
                 raise RuntimeError("the signer could not mark the pull request ready")
         return head
 
-    def author_merges(self, sha: str) -> str:
-        """The author merges with the sha pinned, as a person's merger would; returns the commit."""
-        with client(self.repo, self._author) as http:
+    def author_merges(self, sha: str, token: str | None = None) -> str:
+        """The author merges with the sha pinned, as a person's merger would; returns the commit.
+        With a token the merge is made as that account instead (only the sweep journey passes
+        mandate-lab's, the bypass actor)."""
+        with client(self.repo, token or self._author) as http:
             reply = http.put(
                 f"/pulls/{self.ref.number}/merge", json={"sha": sha, "merge_method": "merge"}
             ).raise_for_status()

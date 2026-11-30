@@ -97,3 +97,7 @@ Protected paths touched, as the journeys and the verify flow construct gates and
 - Evidence repositories compare as owner/name without case. The L0 refusal probe stamp claims role `l0-refusal-probe`, not the deciding role.
 - The v2 label names W1 used (impact-map-lgtm, spec-lgtm, wave-accepted) are spelled whole in one constant, `voiding_rules.LEGACY_LABELS`, and only for reading old void and edit records; the other gates never had a v2 label. A test allows exactly those three names, only inside that constant.
 - Decision 8 is tested: `merge_rules.attestation_stamp` gives the reason when a call has no stamp (the runner stops on it), and the digest of an unstamped call equals its value before the stamp existed.
+
+## 12. The sweep journey merges as mandate-lab
+
+The sandbox rulesets (`sdd-governed`) now have mandate-lab (App 5832212) as their only bypass actor, so the sweep journey can play the admin override the sweep exists to catch. `scripts/swarm/app_token.sh lab` mints its token from `~/.mandate/secrets/lab/` only (never `build/`), finds the drivestream-lab installation through the App JWT (it must be exactly one), and scopes the token to the two sandbox repositories. The token goes to `MANDATE_JOURNEY_BYPASS_TOKEN`, read by one fixture (`bypass_token`, release_a_wave) that fails the run when it is missing, and used only by the sweep journey's unguarded merges through `SandboxPull.author_merges(sha, token)`. The named emergency login in that journey is `mandate-lab[bot]`. Every other journey keeps proving merges are blocked.
