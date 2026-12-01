@@ -176,7 +176,12 @@ class ReviewersService(BaseBusinessService):
                 unread.get(line.team_slug or ""),
             )
             if reason is not None:
-                return f"REVIEWERS (develop {source.develop_sha[:12]}, file {source.blob_sha[:12]}): {reason}"
+                return (
+                    f"REVIEWERS (develop {source.develop_sha[:12]}, file {source.blob_sha[:12]}, "
+                    f"{len(roster)} hired agent(s) of a bound role hold this gate, "
+                    f"{0 if scope is None else len(scope.cards)} role card(s) read, "
+                    f"{await self._hires(scope)} hire(s) on the programme): {reason}"
+                )
         return await self._holds(
             github,
             snapshot,
@@ -243,6 +248,13 @@ class ReviewersService(BaseBusinessService):
             except GitHubError as error:
                 unread[slug] = str(error)
         return found, unread
+
+    async def _hires(self, scope: ReviewersScope | None) -> str:
+        """The programme's current hires as role names, to name what the roster was built from."""
+        if scope is None:
+            return "no"
+        found = await self._roles.assignments(scope.holders)
+        return ",".join(f"{item.programme}/{item.role}" for item in found) or "no"
 
     async def _roster(
         self, scope: ReviewersScope | None, rule: GateRule

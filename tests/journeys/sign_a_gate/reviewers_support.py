@@ -51,9 +51,18 @@ def reviewers_services(postgres: PostgresService, github: GitHubAppService) -> S
 
 def pinned_meta_commit(token: str, branch: str, cards: list[RoleCard]) -> str:
     """Commit the role cards to config/roles/{role}.yaml on a branch of the sandbox meta
-    repository cut from develop, and return the commit: the programme's pin."""
+    repository moved to develop's tip first (the repository's default branch is not develop), and return the commit: the programme's pin.
+    """
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
     base = f"https://api.github.com/repos/{OWNER}/{REPO}"
+    develop = httpx.get(f"{base}/git/ref/heads/develop", headers=headers, timeout=30)
+    develop.raise_for_status()
+    httpx.patch(
+        f"{base}/git/refs/heads/{branch}",
+        headers=headers,
+        json={"sha": develop.json()["object"]["sha"], "force": True},
+        timeout=30,
+    ).raise_for_status()
     commit = ""
     for card in cards:
         body = yaml.safe_dump(card.model_dump(mode="json"))
