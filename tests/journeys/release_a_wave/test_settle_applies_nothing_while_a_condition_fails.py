@@ -77,3 +77,64 @@ async def test_settle_with_readiness_open_leaves_no_label_no_approve_and_the_pul
         assert pull_state(META, mandate_token, pull.ref.number) == "open"
     finally:
         pull.close()
+
+
+@pytest.mark.req("REQ-63")
+async def test_a_failure_only_the_full_check_sees_takes_back_label_approve_and_ready(
+    postgres: PostgresService,
+    github_app: GitHubAppService,
+    sandbox_github: SandboxGitHub,
+    author_token: str,
+    signer_token: str,
+    mandate_token: str,
+) -> None:
+    services = Services(postgres)
+    app_login = await github_app.app_login()
+    rule = GateRule(
+        gate=GateIdType.CLOSURE,
+        branch="develop",
+        rung=RungType.L2,
+        holders=frozenset({app_login}),
+        artifact_paths=(ARTIFACT_PATH,),
+        deciding_role="journey-deciding-role",
+    )
+    branch = sandbox_github.create_branch(META, "settle-signer-dependent")
+    pull = open_pull(
+        META,
+        branch,
+        author_token,
+        signer_token,
+        mandate_token,
+        "[journey] settle with a failure only the full check sees",
+        True,
+        "settle-signer-dependent",
+    )
+    try:
+        head = pull.head_sha()
+        attested = journey_attestation(META, pull.ref.number, head, rule.gate.value, mandate_token)
+        # The digest the deciding role attested is not the file's digest at the head: only the
+        # full check, which recomputes it after signing, can see that.
+        wrong = attested.model_copy(update={"digests": {ARTIFACT_PATH: "0" * 64}})
+        await services.ledger.record_decision_once(
+            merge_decision_record(rule, pull.ref, wrong, APPROVE_CHOICE, datetime.now(UTC)),
+            STAMP,
+            "the deciding role changed its decision",
+        )
+        merges = MergeService(services.check, services.ledger)
+        outcome = await merges.settle(github_app, pull.ref, rule, STAMP)
+        assert outcome.state is MergeStateType.CHECK_FAILED
+        assert "digest" in outcome.reason, outcome.reason
+        assert "taking back" not in outcome.reason, outcome.reason
+
+        after = await github_app.read_pull_request(pull.ref)
+        assert rule.approved_label not in after.labels
+        assert not [
+            r for r in after.reviews if r.reviewer == app_login and r.state.value == "APPROVED"
+        ]
+        assert [
+            r for r in after.reviews if r.reviewer == app_login and r.state.value == "DISMISSED"
+        ]
+        assert after.is_draft
+        assert pull_state(META, mandate_token, pull.ref.number) == "open"
+    finally:
+        pull.close()

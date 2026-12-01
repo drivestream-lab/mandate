@@ -4,14 +4,15 @@ merger everywhere else.
 At L0 and L1 Mandate never signs or merges: it only runs the check, and the merger the workflow
 names merges once the check passes. At L2 and L3 the deciding role has signed in the ledger. Mandate first asks the conditions that
 do not depend on the signoff (readiness, REVIEWERS, unresolved decisions, wave evidence); if one
-fails it applies nothing. Otherwise Mandate's App applies the three signoff artifacts (the gate's label, an Approve carrying the
+fails it applies nothing and posts the failure on the head. If the full check fails after signing
+(what depends on the signer), it takes back what it applied. Otherwise Mandate's App applies the three signoff artifacts (the gate's label, an Approve carrying the
 attestation, the pull request ready), runs the check, and only when it passes merges through the
 merge API with the sha pinned to the head the check passed on. GitHub then refuses the merge
 unless the head is still exactly that commit and its required check passes. A merge GitHub
 refuses is reported, never retried or worked around.
 """
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from enum import StrEnum
 from typing import Protocol
 
@@ -32,6 +33,7 @@ from src.engine.gates.merge_rules import (
     attestation_body,
     decided_attestation,
     mandate_merges,
+    own_new_approves,
     merge_decision_role,
     signoff_problem,
     void_after_decision,
@@ -48,6 +50,7 @@ from src.models.signoff_models import (
     GateDecisionStateType,
     MANDATE_ACTOR,
     GateRule,
+    PullRequestSnapshot,
 )
 
 
@@ -59,6 +62,12 @@ class MergeClient(GitHubGateClient, Protocol):
     async def mark_pull_ready(self, ref: PullRequestRef) -> None: ...
 
     async def merge_pull(self, ref: PullRequestRef, sha: str) -> str: ...
+
+    async def app_login(self) -> str: ...
+
+    async def convert_pull_to_draft(self, ref: PullRequestRef) -> None: ...
+
+    async def dismiss_review(self, ref: PullRequestRef, review_id: int, message: str) -> None: ...
 
 
 class MergeStateType(StrEnum):
@@ -154,12 +163,24 @@ class MergeService(BaseBusinessService):
         if problem is not None:
             return MergeOutcome(state=MergeStateType.NOT_SIGNED, reason=problem)
         unmet = await self._checks.preflight_failure(
-            github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
+            github,
+            ref,
+            rule,
+            stamp,
+            all_rules,
+            links,
+            decision_links,
+            wave,
+            readiness,
+            reviewers,
+            attestation,
         )
         if unmet is not None:
-            return MergeOutcome(state=MergeStateType.CHECK_FAILED, reason=unmet)
-        if rule.approved_label not in snapshot.labels:
+            return await self._refused_before_signing(github, ref, snapshot.head_sha, unmet)
+        added_label = rule.approved_label not in snapshot.labels
+        if added_label:
             await github.add_label(ref, rule.approved_label)
+        before = frozenset(review.review_id for review in snapshot.reviews)
         await github.approve_pull(ref, snapshot.head_sha, attestation_body(attestation))
         if snapshot.is_draft:
             await github.mark_pull_ready(ref)
@@ -167,9 +188,13 @@ class MergeService(BaseBusinessService):
             github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
         )
         if checked.state is not GateDecisionStateType.SUCCESS:
-            return MergeOutcome(
-                state=MergeStateType.CHECK_FAILED, reason=checked.reason, check=checked
+            problems = await self._take_back(
+                github, ref, rule, checked.head_sha, checked.reason, before, added_label, snapshot
             )
+            reason = checked.reason
+            if problems:
+                reason = f"{reason}; taking back what was applied failed: {'; '.join(problems)}"
+            return MergeOutcome(state=MergeStateType.CHECK_FAILED, reason=reason, check=checked)
         try:
             merged = await github.merge_pull(ref, checked.head_sha)
         except GitHubError as error:
@@ -185,6 +210,58 @@ class MergeService(BaseBusinessService):
             check=checked,
             merge_commit=merged,
         )
+
+    async def _refused_before_signing(
+        self, github: MergeClient, ref: PullRequestRef, head: str, reason: str
+    ) -> MergeOutcome:
+        """Nothing was applied; post the failure on the head so an earlier success is downgraded."""
+        try:
+            await self._checks.post_refusal(github, ref, head, reason)
+        except Exception as error:  # the outcome stays check_failed; the fault is returned
+            self.logger.error("refusal not posted", repo=ref.repo, number=ref.number)
+            reason = f"{reason}; the failure could not be posted ({type(error).__name__})"
+        return MergeOutcome(state=MergeStateType.CHECK_FAILED, reason=reason)
+
+    async def _take_back(
+        self,
+        github: MergeClient,
+        ref: PullRequestRef,
+        rule: GateRule,
+        head: str,
+        reason: str,
+        before: frozenset[int],
+        added_label: bool,
+        snapshot: PullRequestSnapshot,
+    ) -> list[str]:
+        """Undo what this attempt applied when the full check failed: the approved label it added,
+        its own new Approve (dismissed, with the reason) and the ready state it set. Other
+        reviewers' reviews and other gates' labels are never touched. Each step that fails is
+        logged and returned; none changes the outcome."""
+        problems: list[str] = []
+
+        async def attempt(step: str, action: Awaitable[None]) -> None:
+            try:
+                await action
+            except Exception as error:
+                self.logger.error("rollback step failed", repo=ref.repo, step=step)
+                problems.append(f"{step} ({type(error).__name__})")
+
+        if added_label:
+            await attempt("remove label", github.remove_label(ref, rule.approved_label))
+        try:
+            now = await github.read_pull_request(ref)
+            own = own_new_approves(now, await github.app_login(), before)
+        except Exception as error:
+            self.logger.error("rollback step failed", repo=ref.repo, step="read reviews")
+            problems.append(f"read reviews ({type(error).__name__})")
+            own = ()
+        for review_id in own:
+            await attempt(
+                "dismiss approve", github.dismiss_review(ref, review_id, f"Mandate: {reason}")
+            )
+        if snapshot.is_draft:
+            await attempt("convert to draft", github.convert_pull_to_draft(ref))
+        return problems
 
     async def _check(
         self,

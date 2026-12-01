@@ -32,6 +32,11 @@ from src.business_services.gates.signoff_voiding_service import (
     SignoffVoidingService,
 )
 from src.engine.gates.digest_rules import digest_mismatch
+from src.engine.gates.voiding_rules import (
+    attested_upstream_heads,
+    changed_upstreams,
+    stale_failure_reason,
+)
 from src.engine.gates.reviewers_rules import unwired_failure
 from src.engine.gates.gate_decision_rules import (
     digests_failure,
@@ -50,6 +55,7 @@ from src.engine.gates.gate_decision_rules import (
     outcome_after_recording,
     refusal_for,
     sharing_pulls,
+    sharing_reason,
     withdrawal_after_fault,
     withdrawal_for,
 )
@@ -70,6 +76,7 @@ from src.models.signoff_models import (
     GateDecisionOutcome,
     GateDecisionStateType,
     ArtifactLink,
+    Attestation,
     DecisionLink,
     GateRule,
     OpenPull,
@@ -215,12 +222,19 @@ class GateDecisionCheckService(BaseBusinessService):
         wave: WaveEvidence | None = None,
         readiness: ReadinessRequirement | SkeletonExemption | None = None,
         reviewers: ReviewersProgramme | None = None,
+        attestation: Attestation | None = None,
     ) -> str | None:
         """The reason a condition that does not depend on the signoff fails, or None.
 
         Asked by Mandate before it signs, so a gate that cannot pass is not labelled, approved
-        or marked ready. It reads and judges only: it posts nothing and records nothing, and it
-        never replaces the full check, which runs after the signoff. Any fault is a failure.
+        or marked ready. It covers: more than one gate label, a commit shared with another open
+        pull request, a missing upstream link, a linked upstream changed since the attestation
+        Mandate is about to sign (when given), a recorded no on a linked artifact, readiness,
+        REVIEWERS as far as it can be judged without the signer, and wave evidence. It reads and
+        judges only: it posts and records nothing, and it never replaces the full check. What
+        depends on the signer (authorship, digests, an edited attestation, a REVIEWERS no only the
+        full check records) is left to the full check; MergeService takes back what it applied
+        when that fails. Any fault is a failure.
         """
         scope = _Scope(
             all_rules or (rule,), tuple(links), tuple(decision_links), wave, readiness, reviewers
@@ -232,6 +246,24 @@ class GateDecisionCheckService(BaseBusinessService):
                 return ambiguous_gate(head).reason
             if rule.upstream is not None and not any(link.downstream == ref for link in links):
                 return upstream_not_linked(head, rule).reason
+            candidates: list[OpenPull] = []
+            for branch in sorted(GOVERNED_BRANCHES):
+                candidates += await github.list_open_pulls(ref.repo, branch)
+            sharing = sharing_pulls(candidates, head, ref)
+            if sharing:
+                return sharing_reason(sharing)
+            if attestation is not None:
+                now = [
+                    UpstreamHead(
+                        owner=snapshot.owner,
+                        upstream=link.upstream,
+                        head_sha=await github.read_head_sha(link.upstream),
+                    )
+                    for link in links
+                    if link.downstream == ref
+                ]
+                if changed_upstreams(attested_upstream_heads(attestation), now):
+                    return stale_failure_reason(rule.stale_label)
             unresolved = await self._voiding.unresolved_no_failure(github, ref, decision_links)
             if unresolved is not None:
                 return unresolved
@@ -254,6 +286,12 @@ class GateDecisionCheckService(BaseBusinessService):
             return None if refusal is None else refusal.reason
         except Exception as error:  # fail closed: an unreadable condition is not a pass
             return f"the gate's conditions could not be checked before signing ({type(error).__name__})"
+
+    async def post_refusal(
+        self, github: GitHubGateClient, ref: PullRequestRef, head_sha: str, reason: str
+    ) -> None:
+        """Post failure with the reason on the head, so an earlier success on it is downgraded."""
+        await self._post(github, ref, failure(head_sha, reason))
 
     async def _evaluate(
         self,

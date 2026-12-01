@@ -95,7 +95,7 @@ class SignoffVoidingService(BaseBusinessService):
                 review_evidence(review_ids),
                 stamp,
             )
-            await self._label(github, snapshot, rule, rule.revised_label)
+            await self._label(github, snapshot, rule, rule.revised_label, True)
             return True
         return False
 
@@ -126,7 +126,7 @@ class SignoffVoidingService(BaseBusinessService):
             + upstream_evidence(changed),
             stamp,
         )
-        await self._label(github, snapshot, rule, rule.stale_label)
+        await self._label(github, snapshot, rule, rule.stale_label, False)
         return stale_failure_reason(rule.stale_label)
 
     async def clear_labels(
@@ -188,12 +188,19 @@ class SignoffVoidingService(BaseBusinessService):
         await self._ledger.record_decision_once(record, stamp, "another cause voided it")
 
     async def _label(
-        self, github: LabelClient, snapshot: PullRequestSnapshot, rule: GateRule, label: str
+        self,
+        github: LabelClient,
+        snapshot: PullRequestSnapshot,
+        rule: GateRule,
+        label: str,
+        signoff_voided: bool,
     ) -> None:
-        """Show the void and take the approved label off: the labels never show a signoff that
-        no longer stands. Both steps are idempotent."""
+        """Show the void and, when it voids every Approve on the head (a new commit), take the
+        approved label off: the labels never show a signoff that no longer stands. A stale void
+        names one holder's Approve only, so another holder's may still stand with the label.
+        Both steps are idempotent."""
         if label not in snapshot.labels:
             await github.add_label(snapshot.ref, label)
-        approved = approved_label_to_remove(snapshot.labels, rule)
+        approved = approved_label_to_remove(snapshot.labels, rule) if signoff_voided else None
         if approved is not None:
             await github.remove_label(snapshot.ref, approved)
