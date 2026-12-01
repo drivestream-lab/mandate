@@ -5,7 +5,9 @@ from importlib.metadata import PackageNotFoundError, version
 from injector import Injector, Module, provider, singleton
 
 from src.business_services.gates.sealed_call_service import DecidingRoleCallSource
+from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.intake.outline_intake_service import IntakeWiring
+from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.business_services.runner.walking_skeleton_runner_service import (
     SkeletonWiring,
@@ -15,6 +17,7 @@ from src.configs.github_app_settings import GitHubAppSettings
 from src.configs.runner_settings import RunnerSettings
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import RoleBrief
 from src.models.kernel_models import VersionStamp
 
@@ -85,4 +88,14 @@ class RunnerModule(Module):
     @singleton
     @provider
     def step_runner(self, injector: Injector) -> StepRunnerService:
-        return injector.create_object(StepRunnerService)
+        return injector.create_object(
+            StepRunnerService,
+            additional_kwargs={"issue_copies": injector.get(IssueCopyService)},
+        )
+
+    @singleton
+    @provider
+    def issue_copies(
+        self, github: GitHubAppService, ledger: LedgerAppendService, postgres: PostgresService
+    ) -> IssueCopyService:
+        return IssueCopyService(github, ledger, postgres, runner_stamp())

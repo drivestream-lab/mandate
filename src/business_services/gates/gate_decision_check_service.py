@@ -7,7 +7,7 @@ is in the ledger. Anything else posts failure with the reason. Once the head is 
 error of any kind posts failure on that head rather than leaving an earlier answer standing.
 For a wave gate the check also needs run-signed evidence for that exact head (the caller
 supplies what the evidence must match). A head that moved after signoff, or an upstream pull request that changed after it, voids the
-signoff in the ledger (the -revised and -stale labels only show it), and a recorded no on a linked
+signoff in the ledger (the revised and stale labels only show it), and a recorded no on a linked
 artifact fails the next merge downstream of it. After success the signoff is read again, and a signoff that no longer holds is answered with
 failure. What to post is decided by the pure rules in src/engine/gates; this service reads
 and posts. A pull request that cannot be read at all is logged and raised.
@@ -24,12 +24,16 @@ from typing import NamedTuple, Protocol
 from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.artifact_digest_reading import TreeReader, recompute_digests
 from src.business_services.gates.signoff_service import PullRequestReader, SignoffService
 from src.business_services.gates.signoff_voiding_service import (
     LabelClient,
     SignoffVoidingService,
 )
+from src.engine.gates.digest_rules import digest_mismatch
 from src.engine.gates.gate_decision_rules import (
+    digests_failure,
+    upstream_not_linked,
     failure,
     failure_after_fault,
     ambiguous_gate,
@@ -66,6 +70,7 @@ from src.models.signoff_models import (
     GateRule,
     OpenPull,
     RecheckReport,
+    SignoffReading,
     UpstreamHead,
 )
 
@@ -79,7 +84,7 @@ class EvidenceChecker(Protocol):
 
 
 class WaveEvidence(NamedTuple):
-    """The gates that are waves, by label, with what the caller fixed about each one's evidence
+    """The gates that need evidence, by gate id, with what the caller fixed about each one's evidence
     (from the recorded spec signoff, never from the commit under test), and who checks it."""
 
     checker: EvidenceChecker
@@ -96,7 +101,7 @@ class _Scope(NamedTuple):
     wave: WaveEvidence | None = None
 
 
-class GitHubGateClient(PullRequestReader, LabelClient, Protocol):
+class GitHubGateClient(PullRequestReader, LabelClient, TreeReader, Protocol):
     """What the check needs from GitHub."""
 
     async def read_head_sha(self, ref: PullRequestRef) -> str: ...
@@ -270,12 +275,22 @@ class GateDecisionCheckService(BaseBusinessService):
         if refusal is not None or signoff is None:
             return refusal or failure_after_fault(head, "NoSignoff")
         upstream_now = [
-            UpstreamHead(upstream=link.upstream, head_sha=await github.read_head_sha(link.upstream))
+            UpstreamHead(
+                owner=snapshot.owner,
+                upstream=link.upstream,
+                head_sha=await github.read_head_sha(link.upstream),
+            )
             for link in scope.links
             if link.downstream == ref
         ]
+        if rule.upstream is not None and not upstream_now:
+            return upstream_not_linked(head, rule)
         stale: str | None = None
         for _ in range(len(snapshot.reviews) + 1):
+            # Whichever signoff is about to be recorded has its digests recomputed first.
+            unverified = await self._digest_failure(github, ref, head, signoff)
+            if unverified is not None:
+                return unverified
             if may_record:
                 await self._signoffs.record_signoff(signoff, rule, stamp)
             elif not await self._signoffs.is_recorded(signoff, rule):
@@ -309,6 +324,20 @@ class GateDecisionCheckService(BaseBusinessService):
             return passed
         return with_evidence(passed, verified.tests, verified.run_id, verified.run_attempt)
 
+    async def _digest_failure(
+        self, github: GitHubGateClient, ref: PullRequestRef, head: str, signoff: SignoffReading
+    ) -> GateDecisionOutcome | None:
+        """Failure unless every digest the signoff attests is the digest of its content at the
+        attested head, read from the commit's tree."""
+        attestation = signoff.attestation
+        recomputed = await recompute_digests(
+            github, ref.repo, attestation.head, attestation.artifact_paths
+        )
+        if isinstance(recomputed, str):
+            return digests_failure(head, recomputed)
+        mismatch = digest_mismatch(attestation.digests, recomputed)
+        return None if mismatch is None else digests_failure(head, mismatch)
+
     async def _wave_evidence(
         self, scope: _Scope, ref: PullRequestRef, rule: GateRule, head: str
     ) -> tuple[GateDecisionOutcome | None, VerifiedEvidence | None]:
@@ -316,11 +345,11 @@ class GateDecisionCheckService(BaseBusinessService):
 
         A refusal names its reason; any other fault propagates and fails the check on the head.
         """
-        if scope.wave is None or rule.label not in scope.wave.specs:
-            if rule.is_wave:
+        if scope.wave is None or rule.gate.value not in scope.wave.specs:
+            if rule.needs_evidence:
                 return wave_without_evidence(head, rule), None
             return None, None
-        spec = scope.wave.specs[rule.label]
+        spec = scope.wave.specs[rule.gate.value]
         elsewhere = evidence_repository_failure(
             head, spec.repository, f"{scope.wave.owner}/{ref.repo}"
         )

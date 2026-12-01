@@ -3,33 +3,33 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import ValidationError
 
-from src.engine.gates.signoff_rules import assess_signoff, read_attestation
+from src.engine.gates.signoff_rules import assess_signoff
 from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import RungType
 from src.models.signoff_models import (
-    Attestation,
-    GateRule,
+    AttestedUpstream,
+    GateIdType,
     PullRequestSnapshot,
     PullReview,
     ReviewerKindType,
     ReviewStateType,
 )
+from tests._helpers.gate_factories import OWNER, UPSTREAM_HEAD, attestation, body_of, rule
 
 _HEAD = "a" * 40
 _OLD = "b" * 40
 _T0 = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
 _PERSON = "holder"
 _BOT = "holder[bot]"
-_L0 = GateRule(label="spec-lgtm", branch="develop", rung=RungType.L0, holders=frozenset({_PERSON}))
-_L2 = GateRule(label="spec-lgtm", branch="develop", rung=RungType.L2, holders=frozenset({_BOT}))
+_L0 = rule(GateIdType.CLOSURE, RungType.L0, (_PERSON,), ("spec.md",))
+_L2 = rule(GateIdType.CLOSURE, RungType.L2, (_BOT,), ("spec.md",))
 
 
-def _body(head: str = _HEAD, gate: str = "spec-lgtm", number: int = 1, repo: str = "r") -> str:
-    return (
-        "attestation:\n"
-        f"  initiative: INIT-X\n  head: {head}\n  gate: {gate}\n  repo: {repo}\n"
-        f"  pull_request: {number}\n  digests: ['{'c' * 64}']\n  artifact_paths: [spec.md]\n"
+def _body(head: str = _HEAD, gate: str = "closure", number: int = 1, repo: str = "r") -> str:
+    return body_of(
+        attestation(head=head, gate=gate, number=number, repo=f"{OWNER}/{repo}", paths=("spec.md",))
     )
 
 
@@ -55,11 +55,12 @@ def _review(
 
 def _snapshot(
     reviews: tuple[PullReview, ...] = (),
-    labels: tuple[str, ...] = ("spec-lgtm",),
+    labels: tuple[str, ...] = ("closure/approved",),
     draft: bool = False,
     base: str = "develop",
 ) -> PullRequestSnapshot:
     return PullRequestSnapshot(
+        owner=OWNER,
         ref=PullRequestRef(repo="r", number=1),
         base_ref=base,
         head_sha=_HEAD,
@@ -81,15 +82,24 @@ def test_label_attested_approve_and_ready_from_the_holder_is_a_signoff() -> None
     ("snapshot", "fragment"),
     [
         (_snapshot((_review(),), labels=()), "label"),
+        (
+            _snapshot((_review(),), labels=("closure-lgtm", "closure/revised", "closure/stale")),
+            "label",
+        ),
         (_snapshot((_review(),), draft=True), "not marked ready"),
         (_snapshot((_review(),), base="main"), "merges into main"),
         (_snapshot(()), "no Approve"),
         (_snapshot((_review(commit=_OLD),)), "no Approve"),
         (_snapshot((_review(body="looks good"),)), "no attestation"),
         (_snapshot((_review(body=_body(_OLD)),)), "another head"),
-        (_snapshot((_review(body=_body(gate="design-lgtm")),)), "another head, gate"),
+        (_snapshot((_review(body=_body(gate="wave")),)), "for gate wave, not closure"),
+        (
+            _snapshot((_review(body=_body().replace("gate: closure", "gate: outline")),)),
+            "outline is advisory",
+        ),
         (_snapshot((_review(body=_body(number=2)),)), "pull request"),
         (_snapshot((_review(body=_body(repo="other")),)), "repository"),
+        (_snapshot((_review(body=body_of(attestation(paths=("other.md",)))),)), "covers"),
         (_snapshot((_review(who="someone"),)), "does not hold"),
     ],
 )
@@ -102,27 +112,48 @@ def test_any_missing_or_mismatched_part_is_refused_with_its_reason(
 
 
 @pytest.mark.req("REQ-40")
-def test_an_attestation_missing_a_field_names_it() -> None:
-    body = "attestation:\n  initiative: INIT-X\n  head: " + _HEAD + "\n  gate: spec-lgtm\n"
-    reason = read_attestation(body)
-    assert isinstance(reason, str)
-    for name in ("digests", "artifact_paths", "repo", "pull_request"):
-        assert name in reason
+def test_repositories_compare_as_owner_and_name_without_case() -> None:
+    upper = body_of(attestation(repo=f"{OWNER.upper()}/R", paths=("spec.md",)))
+    assert assess_signoff(_snapshot((_review(body=upper),)), _L0).signoff is not None
+    assert assess_signoff(_snapshot((_review(body=_body(repo="r")),)), _L0).signoff is not None
+    elsewhere = body_of(attestation(repo="someone-else/r"))
+    refused = assess_signoff(_snapshot((_review(body=elsewhere),)), _L0)
+    assert refused.signoff is None and "another repository" in (refused.reason or "")
 
 
 @pytest.mark.req("REQ-40")
-def test_an_attestation_with_an_extra_field_is_refused() -> None:
-    reason = read_attestation(_body() + "  note: extra\n")
-    assert isinstance(reason, str) and "note" in reason
-    assert isinstance(read_attestation(_body()), Attestation)
+def test_a_gate_with_an_upstream_needs_attested_upstream_heads_and_no_duplicates() -> None:
+    spec = rule(GateIdType.SPEC, RungType.L0, (_PERSON,), ("spec.md",))
+    empty = body_of(attestation(gate="spec", paths=("spec.md",)))
+    refused = assess_signoff(_snapshot((_review(body=empty),), labels=("spec/approved",)), spec)
+    assert refused.signoff is None and "upstream-heads must not be empty" in (refused.reason or "")
+    upstream = AttestedUpstream(repo=f"{OWNER}/meta", pull_request=4, head=UPSTREAM_HEAD)
+    full = body_of(attestation(gate="spec", paths=("spec.md",), upstream=(upstream,)))
+    assert (
+        assess_signoff(_snapshot((_review(body=full),), labels=("spec/approved",)), spec).signoff
+        is not None
+    )
+    with pytest.raises(ValidationError, match="twice"):
+        attestation(
+            gate="spec",
+            upstream=(
+                upstream,
+                AttestedUpstream(repo=f"{OWNER.upper()}/META", pull_request=4, head=_OLD),
+            ),
+        )
+
+
+@pytest.mark.req("REQ-40")
+def test_the_stamp_repo_must_be_the_attested_repo() -> None:
+    skewed = _body().replace("    repo: drivestream-lab/r", "    repo: drivestream-lab/elsewhere")
+    result = assess_signoff(_snapshot((_review(body=skewed),)), _L0)
+    assert result.signoff is None and "stamp" in (result.reason or "")
 
 
 @pytest.mark.req("REQ-40")
 def test_an_app_cannot_decide_an_l0_gate_but_can_at_l2() -> None:
     app_review = _review(who=_BOT, kind=ReviewerKindType.BOT)
-    l0_rule = GateRule(
-        label="spec-lgtm", branch="develop", rung=RungType.L0, holders=frozenset({_BOT})
-    )
+    l0_rule = rule(GateIdType.CLOSURE, RungType.L0, (_BOT,), ("spec.md",))
     refused = assess_signoff(_snapshot((app_review,)), l0_rule)
     assert refused.signoff is None
     assert refused.reason is not None and "decided by a person" in refused.reason

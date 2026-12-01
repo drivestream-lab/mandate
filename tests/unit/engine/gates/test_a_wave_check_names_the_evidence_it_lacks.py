@@ -8,8 +8,8 @@ from src.engine.gates.gate_decision_rules import (
     wave_without_evidence,
     with_evidence,
 )
-from src.models.ledger_models import RungType
-from src.models.signoff_models import GateDecisionOutcome, GateDecisionStateType, GateRule
+from src.models.signoff_models import GateDecisionOutcome, GateDecisionStateType, GateIdType
+from tests._helpers.gate_factories import rule
 
 _HEAD = "a" * 40
 
@@ -24,6 +24,7 @@ def test_a_refusal_is_a_failure_on_that_head_with_its_reason() -> None:
 @pytest.mark.req("REQ-63")
 def test_evidence_for_another_repository_fails_and_the_right_one_passes_on() -> None:
     assert evidence_repository_failure(_HEAD, "o/svc", "o/svc") is None
+    assert evidence_repository_failure(_HEAD, "Drivestream-Lab/Svc", "drivestream-lab/svc") is None
     other = evidence_repository_failure(_HEAD, "o/svc", "o/meta")
     assert evidence_repository_failure(_HEAD, "o/svc", "x/svc") is not None
     assert other is not None and other.state is GateDecisionStateType.FAILURE
@@ -40,25 +41,16 @@ def test_a_pass_names_the_run_of_the_evidence() -> None:
 
 
 @pytest.mark.req("REQ-63")
-def test_a_wave_gate_checked_without_evidence_settings_fails() -> None:
-    rule = GateRule(
-        label="wave-accepted",
-        branch="develop",
-        rung=RungType.L2,
-        holders=frozenset({"h"}),
-        wave=True,
-    )
-    outcome = wave_without_evidence(_HEAD, rule)
+@pytest.mark.parametrize("gate", [GateIdType.WAVE, GateIdType.RELEASE])
+def test_a_gate_the_contract_requires_evidence_for_fails_without_evidence_settings(
+    gate: GateIdType,
+) -> None:
+    outcome = wave_without_evidence(_HEAD, rule(gate))
     assert outcome.state is GateDecisionStateType.FAILURE
-    assert "wave gate" in outcome.reason and "none is configured" in outcome.reason
+    assert gate.value in outcome.reason and "none is configured" in outcome.reason
 
 
 @pytest.mark.req("REQ-63")
-def test_the_wave_accepted_label_makes_a_wave_gate_whatever_the_rule_says() -> None:
-    plain = GateRule(
-        label="wave-accepted", branch="develop", rung=RungType.L2, holders=frozenset({"h"})
-    )
-    other = GateRule(
-        label="spec-lgtm", branch="develop", rung=RungType.L2, holders=frozenset({"h"})
-    )
-    assert plain.is_wave is True and other.is_wave is False
+def test_wave_and_release_need_evidence_and_the_other_gates_do_not() -> None:
+    needing = {gate for gate in GateIdType if rule(gate).needs_evidence}
+    assert needing == {GateIdType.WAVE, GateIdType.RELEASE}

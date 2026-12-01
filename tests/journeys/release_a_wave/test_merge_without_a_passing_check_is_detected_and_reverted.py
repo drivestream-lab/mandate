@@ -27,7 +27,7 @@ from src.models.signoff_models import GateDecisionStateType
 from src.models.sweep_models import BreachKindType, SweepConfig
 from tests.journeys.journey_support import RunNamespace, SandboxGitHub
 from tests.journeys.release_a_wave.support import (
-    AUTHOR_LOGIN,
+    LAB_LOGIN,
     SandboxPull,
     file_exists,
     live_baseline,
@@ -38,6 +38,8 @@ from tests.journeys.sign_a_gate.conftest import GATE_RULE
 from tests.journeys.sign_a_gate.support import STAMP, Services
 
 META = "mandate-sandbox-meta"
+
+pytestmark = pytest.mark.gate_app_only
 
 
 async def _wait_until_listed(github: GitHubAppService, merge_commit: str) -> None:
@@ -59,6 +61,7 @@ async def test_a_merge_without_a_passing_check_is_recorded_escalated_and_reverte
     author_token: str,
     signer_token: str,
     mandate_token: str,
+    bypass_token: str,
     run_namespace: RunNamespace,
 ) -> None:
     services = Services(postgres)
@@ -93,7 +96,7 @@ async def test_a_merge_without_a_passing_check_is_recorded_escalated_and_reverte
             False,
             file_name,
         )
-        merge_commit = pull.author_merges(pull.head_sha())
+        merge_commit = pull.author_merges(pull.head_sha(), bypass_token)
         await _wait_until_listed(github_app, merge_commit)
         return pull, merge_commit
 
@@ -101,7 +104,7 @@ async def test_a_merge_without_a_passing_check_is_recorded_escalated_and_reverte
         revert = SandboxPull(META, revert_number, "", author_token, signer_token, mandate_token)
         try:
             assert pull_state(META, mandate_token, revert_number) == "open"
-            signed_head = revert.signer_signs(GATE_RULE.label)
+            signed_head = revert.signer_signs(GATE_RULE.gate.value)
             outcome = await services.check.evaluate_and_post(
                 github_app, revert.ref, GATE_RULE, STAMP
             )
@@ -112,13 +115,13 @@ async def test_a_merge_without_a_passing_check_is_recorded_escalated_and_reverte
         finally:
             revert.close()
 
-    # A named emergency human on Mandate's own repo, merging a pull request: the recorded
+    # A named emergency human (mandate-lab, the bypass actor) on Mandate's own repo, merging a pull request: the recorded
     # exception, escalated, not reverted.
     _, first_commit = await merge_without_a_check("emergency")
-    exception = await sweeper.sweep(github_app, config(frozenset({AUTHOR_LOGIN})), STAMP)
+    exception = await sweeper.sweep(github_app, config(frozenset({LAB_LOGIN})), STAMP)
     seen = [f for f in exception.findings if f.subject == first_commit]
     assert [f.kind for f in seen] == [BreachKindType.EMERGENCY_MERGE]
-    assert AUTHOR_LOGIN in seen[0].detail and first_commit in seen[0].detail
+    assert LAB_LOGIN in seen[0].detail and first_commit in seen[0].detail
     assert any(e.subject == first_commit for e in exception.escalations)
     assert not exception.reverts
     assert len(exception.limits) == 1
