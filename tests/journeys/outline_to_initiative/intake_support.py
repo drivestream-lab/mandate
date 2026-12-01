@@ -9,13 +9,16 @@ from src.business_services.intake.outline_intake_service import (
 from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
+from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
+from src.business_services.github.issue_copy_service import IssueCopyService
+from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.engine.intake.outline_rules import outline_digest
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.intake_models import OutlineIntakeResult, OutlineSubmission
 from src.models.ledger_models import DecisionRecord, LedgerEntryType
-from tests.journeys.outline_to_initiative.support import step_runner
+from tests.journeys.hire_a_role.support import role_service
 from tests.journeys.sign_a_gate.conftest import BoardUser
 from tests.journeys.sign_a_gate.support import STAMP, Services
 
@@ -45,6 +48,27 @@ def submission(text: str, submitter: str = LEAD) -> OutlineSubmission:
     return OutlineSubmission(submitter=submitter, text=text)
 
 
+def _runner(
+    services: Services,
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    access: GitHubRepositoryAccessService,
+    holders: frozenset[str],
+    issue_copies: IssueCopyService | None,
+) -> StepRunnerService:
+    return StepRunnerService(
+        paperclip,
+        postgres,
+        WorkItemRepository(),
+        ProgrammeReadinessService(paperclip, access),
+        access,
+        role_service(services),
+        services.ledger,
+        StepWiring(stamp=STAMP, holders=holders),
+        issue_copies,
+    )
+
+
 def intake_service(
     services: Services,
     postgres: PostgresService,
@@ -53,6 +77,7 @@ def intake_service(
     board_user: BoardUser,
     leads: frozenset[str] = frozenset({LEAD}),
     holders: frozenset[str] | None = None,
+    issue_copies: IssueCopyService | None = None,
 ) -> OutlineIntakeService:
     """The intake service; the decision owners default to the board user, who answers questions."""
     holders = frozenset({board_user.user_id}) if holders is None else holders
@@ -63,8 +88,9 @@ def intake_service(
         services.non_merge,
         ProgrammeReadinessService(paperclip, access),
         access,
-        step_runner(services, postgres, paperclip, access, holders),
+        _runner(services, postgres, paperclip, access, holders, issue_copies),
         paperclip,
+        WorkItemRepository(),
         IntakeWiring(leads=leads, holders=holders, stamp=STAMP),
     )
 

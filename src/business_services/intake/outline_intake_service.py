@@ -35,6 +35,7 @@ from src.business_services.programmes.programme_readiness_service import (
 )
 from src.business_services.runner.step_runner_service import StepRunnerService
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
+from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.engine.gates.non_merge_rules import decision_from_answer
 from src.engine.intake.outline_rules import (
     ACCEPT_OPTION,
@@ -139,6 +140,7 @@ class OutlineIntakeService(BaseBusinessService):
         repositories: RepositoryAccess,
         runner: StepRunnerService,
         paperclip: PaperclipService,
+        items: WorkItemRepository,
         wiring: IntakeWiring,
     ) -> None:
         super().__init__()
@@ -150,6 +152,7 @@ class OutlineIntakeService(BaseBusinessService):
         self._repositories = repositories
         self._runner = runner
         self._paperclip = paperclip
+        self._items = items
         self._wiring = wiring
 
     async def submit(
@@ -318,7 +321,7 @@ class OutlineIntakeService(BaseBusinessService):
         item = work_item_for(slug, status.initiative_id)
         async with self._exclusive(slug):
             await self._require_unchanged(programme, digest)
-            await self._require_may_start(programme, pinned.workflow, digest)
+            await self._require_may_start(programme, pinned.workflow, digest, status.initiative_id)
             await self._runner.start_work_item(
                 programme, item, initiative_entrypoint(pinned.workflow)
             )
@@ -430,10 +433,14 @@ class OutlineIntakeService(BaseBusinessService):
             ) from error
 
     async def _require_may_start(
-        self, programme: Programme, workflow: WorkflowDefinition, digest: str
+        self,
+        programme: Programme,
+        workflow: WorkflowDefinition,
+        digest: str,
+        own_initiative: str | None = None,
     ) -> None:
         slug = programme.config.programme_slug
-        created = await self._created(slug)
+        created = await self._created(slug, own_initiative)
         released = bool(created) and bool(
             [
                 r
@@ -513,13 +520,30 @@ class OutlineIntakeService(BaseBusinessService):
             question_id=question_id,
         )
 
-    async def _created(self, slug: str) -> tuple[str, ...]:
-        """The initiatives the programme has started, first one first."""
-        return tuple(
+    async def _created(self, slug: str, exclude: str | None = None) -> tuple[str, ...]:
+        """The initiatives the programme has started, first one first: those with a created
+        record, then any asked initiative whose work item exists with no created record (a start
+        whose record did not get written), so a started item always blocks the others. `exclude`
+        leaves one initiative out, for the one being settled again."""
+        records = await self._records(_section(slug, _INTAKE_ROLE))
+        recorded = [
             next(e.reference for e in r.evidence if e.kind == _INITIATIVE_EVIDENCE)
-            for r in await self._records(_section(slug, _INTAKE_ROLE))
+            for r in records
             if r.choice == _CREATED
-        )
+        ]
+        found = list(recorded)
+        for record in records:
+            if record.choice != _ASKED:
+                continue
+            initiative = next(
+                e.reference for e in record.evidence if e.kind == _INITIATIVE_EVIDENCE
+            )
+            if initiative in found:
+                continue
+            async with self._postgres.get_session() as session:
+                if await self._items.get(session, work_item_for(slug, initiative)) is not None:
+                    found.append(initiative)
+        return tuple(i for i in found if i != exclude)
 
     async def _question(
         self, slug: str, digest: str, issue_id: str, question_id: str
