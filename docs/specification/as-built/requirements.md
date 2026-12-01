@@ -64,7 +64,7 @@ Requirement text lives in `mandate-meta/prd/INIT-MANDATE-001.md`; this table tra
 | REQ-15 | W4 | not started | |
 | REQ-16 | W4 | not started | |
 | REQ-20 | W4 | not started | |
-| REQ-68 | W4 | not started | |
+| REQ-68 | W2 | live-verified | Issue copies (TASK-W2-10, brought forward from W4 by KD): IssueCopyService keeps one GitHub issue per work item in the programme meta repo, identified by a hidden first-line marker carrying {initiative}/{id} and never matched by title. Only an issue Mandate's App wrote counts, and more than one match stops the sync. The ledger holds the idempotency record (pending before a create, then the issue number), so a retry reads that issue and never creates a second, even when the marker was edited out; without a number the marker is searched for first, and after a pending record every issue is read. Title, body with the derived state, labels (the contract's v3 kind, attr, gate and hold labels only; anything else is refused) and open or closed are set from the work item and put back on the next sync; nothing is read from GitHub into Mandate. GitHub's issue listing and search lag writes by seconds, which is why the recorded number, not a listing, decides a retry. Not built: the call from the step engine when a work item moves, and REQ-69 and REQ-70. tests/journeys/outline_to_initiative/test_one_issue_per_work_item.py on mandate-sandbox-meta, tests/unit/engine/issue_copies. |
 | REQ-99 | W4 | not started | |
 | REQ-100 | W4 | not started | |
 | REQ-101 | W4 | not started | |
