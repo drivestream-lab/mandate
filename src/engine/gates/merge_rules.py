@@ -23,6 +23,7 @@ from src.models.signoff_models import (
     AttestationStamp,
     GateRule,
     PullRequestSnapshot,
+    ReviewStateType,
 )
 
 _JSON_DOCUMENT = TypeAdapter(dict[str, JsonValue])
@@ -90,6 +91,24 @@ def signoff_problem(
     if snapshot.base_ref != rule.branch:
         return f"the pull request merges into {snapshot.base_ref}, not {rule.branch}"
     return attestation_problem(snapshot, rule, attestation)
+
+
+def own_new_approves(
+    snapshot: PullRequestSnapshot, app_login: str, before: frozenset[int]
+) -> tuple[int, ...]:
+    """The Approves of Mandate's own App on the current head that were not there before it signed.
+
+    Only these are taken back when the check fails after signing: never another reviewer's review,
+    and never an Approve of the App's that stood before this attempt.
+    """
+    return tuple(
+        review.review_id
+        for review in snapshot.reviews
+        if review.reviewer == app_login
+        and review.state is ReviewStateType.APPROVED
+        and review.commit_id == snapshot.head_sha
+        and review.review_id not in before
+    )
 
 
 def merge_decision_role(rule: GateRule, ref: PullRequestRef) -> str:

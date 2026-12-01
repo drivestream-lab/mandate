@@ -24,6 +24,38 @@ from src.models.signoff_models import (
     UpstreamHead,
 )
 
+
+def approved_label_to_remove(labels: Sequence[str], rule: GateRule) -> str | None:
+    """The gate's approved label when the pull request still carries it, else None.
+
+    A void takes it off, so the label set never shows a signoff that no longer stands.
+    """
+    return rule.approved_label if rule.approved_label in labels else None
+
+
+def other_holder_approve_stands(
+    snapshot: PullRequestSnapshot, rule: GateRule, voided_review_id: int
+) -> bool:
+    """True when a holder other than the voided Approve's still has an Approve standing on the head.
+
+    A stale void names one Approve; the approved label stays only while another holder's Approve
+    (that reviewer's latest review, on this head) still counts, so the label never shows a signoff
+    that no longer stands.
+    """
+    latest: dict[str, PullReview] = {}
+    for review in sorted(snapshot.reviews, key=lambda item: item.submitted_at):
+        if review.state in (ReviewStateType.COMMENTED, ReviewStateType.PENDING):
+            continue
+        latest[review.reviewer] = review
+    return any(
+        review.state is ReviewStateType.APPROVED
+        and review.commit_id == snapshot.head_sha
+        and review.reviewer in rule.holders
+        and review.review_id != voided_review_id
+        for review in latest.values()
+    )
+
+
 UPSTREAM_EVIDENCE_KIND = "upstream-head"
 VOIDED_REVIEW_EVIDENCE_KIND = "voided-review"
 ATTESTATION_EVIDENCE_KIND = "attestation-body"

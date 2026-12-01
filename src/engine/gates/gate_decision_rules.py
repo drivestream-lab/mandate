@@ -115,12 +115,14 @@ def refusal_for(
     if assessment.signoff is None:
         return failure(head_sha, assessment.reason or "no signoff")
     if sharing:
-        numbers = ", ".join(f"#{pull.ref.number}" for pull in sharing)
-        return failure(
-            head_sha,
-            f"this commit is also the head of {numbers}, so one signoff cannot cover both",
-        )
+        return failure(head_sha, sharing_reason(sharing))
     return None
+
+
+def sharing_reason(sharing: Sequence[OpenPull]) -> str:
+    """Why a commit that heads several pull requests cannot be signed once."""
+    numbers = ", ".join(f"#{pull.ref.number}" for pull in sharing)
+    return f"this commit is also the head of {numbers}, so one signoff cannot cover both"
 
 
 def outcome_after_recording(
