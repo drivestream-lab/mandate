@@ -64,8 +64,21 @@ class Attestation(_Pinned):
     digest: AttestationDigest
 
 
+class QuestionRecord(_Pinned):
+    """The fields a product question record has."""
+
+    fields: tuple[str, ...]
+
+
 class ContractRecords(_Pinned):
     attestation: Attestation
+    question: QuestionRecord | None = None
+
+
+class ContractDefaults(_Pinned):
+    """Limits the contract sets; a rule that needs one and finds none stops."""
+
+    max_rounds: int | None = Field(default=None, alias="max-rounds", ge=1)
 
 
 class Stamp(_Pinned):
@@ -93,6 +106,7 @@ class DeliveryContract(_Pinned):
     artifacts: dict[str, Artifact]
     derived_labels: DerivedLabels
     records: ContractRecords
+    defaults: ContractDefaults = ContractDefaults()
     stamp: Stamp
 
     @property
