@@ -43,6 +43,9 @@ import pytest  # noqa: E402
 import yaml  # noqa: E402
 from temporalio.client import Client  # noqa: E402
 
+from src.business_services.gates.gate_decision_check_service import (  # noqa: E402
+    ReadinessRequirement,
+)
 from src.business_services.gates.gate_opening_service import GateOpeningService  # noqa: E402
 from src.business_services.gates.outside_content_service import (  # noqa: E402
     OutsideContentService,
@@ -87,6 +90,7 @@ from src.database.postgres.repository.runner.work_item_repository import (  # no
 from src.engine.gates.brief import render_role_brief  # noqa: E402
 from src.engine.gates.reviewers_rules import agent_decision_key  # noqa: E402
 from src.engine.gates.untrusted_rules import UNTRUSTED_MARK  # noqa: E402
+from src.engine.gates.readiness_rules import readiness_key  # noqa: E402
 from src.engine.intake.outline_rules import outline_gate  # noqa: E402
 from src.engine.issue_copies.issue_copy_rules import marker  # noqa: E402
 from src.infra_services.attestation_service import AttestationService  # noqa: E402
@@ -118,7 +122,8 @@ from src.models.programme_models import Programme  # noqa: E402
 from src.models.readiness_models import Difference  # noqa: E402
 from src.models.reviewers_models import ReviewersProgramme  # noqa: E402
 from src.models.role_models import RoleCard  # noqa: E402
-from src.models.signoff_models import GateDecisionStateType  # noqa: E402
+from src.models.ledger_models import RungType  # noqa: E402
+from src.models.signoff_models import GateDecisionStateType, GateIdType, GateRule  # noqa: E402
 from src.models.step_models import StepRunStateType, StepWorkflowResult  # noqa: E402
 from src.models.workflow_activity_models import (  # noqa: E402
     SkeletonStageType,
@@ -184,6 +189,7 @@ from tests.journeys.release_a_wave.conftest import (  # noqa: E402,F401
     evidence_service,
     evidence_settings,
 )
+from tests.journeys.v3_signoff import ARTIFACT_PATH  # noqa: E402
 from tests.journeys.release_a_wave.support import (  # noqa: E402
     SandboxPull,
     client,
@@ -194,6 +200,7 @@ from tests.journeys.release_a_wave.support import (  # noqa: E402
 )
 from tests.journeys.sign_a_gate.conftest import (  # noqa: E402,F401
     GATE_RULE,
+    SIGNER_LOGIN,
     BoardUser,
     github_app,
     mandate_token,
@@ -248,6 +255,15 @@ HOUSEKEEPING_ROLE = "housekeeping-decider"
 INTENT_ROLE = "intent-decider"
 CLOSURE = "closure"
 PRD_GATE = "prd"
+PRD_SIGNED_BY_CHALLENGER = GateRule(
+    gate=GateIdType.PRD,
+    branch="develop",
+    rung=RungType.L2,
+    holders=frozenset({SIGNER_LOGIN}),
+    artifact_paths=(ARTIFACT_PATH,),
+)
+"""The PRD gate with the challenger as its holder, as the sandbox's own test gate configuration
+has it: its signoff is on GitHub and the check records it, which the push below then voids."""
 _GATES: dict[str, tuple[GateClassType, ...]] = {
     "intent-decider": (GateClassType.INTENT,),
     "design-decider": (GateClassType.DESIGN,),
@@ -382,7 +398,7 @@ def _gate_states(repo: str, token: str, sha: str) -> list[str]:
     return [str(s["state"]) for s in listing.json() if s["context"] == "mandate/gate-decision"]
 
 
-def _copies(token: str, key: str) -> list[dict[str, object]]:
+def _listed_copies(token: str, key: str) -> list[dict[str, object]]:
     """The issues of the meta repository whose body opens with this work item's copy marker."""
     found: list[dict[str, object]] = []
     with client(META, token) as http:
@@ -397,6 +413,17 @@ def _copies(token: str, key: str) -> list[dict[str, object]]:
                 for i in batch
                 if "pull_request" not in i and str(i.get("body") or "").startswith(marker(key))
             ]
+    return found
+
+
+def _copies(token: str, key: str, expected: int = 1) -> list[dict[str, object]]:
+    """The copies GitHub lists, once its listing (which lags writes by seconds) shows the expected
+    number or 40 seconds have passed."""
+    deadline = time.monotonic() + 40
+    found = _listed_copies(token, key)
+    while len(found) != expected and time.monotonic() < deadline:
+        time.sleep(2)
+        found = _listed_copies(token, key)
     return found
 
 
@@ -696,7 +723,15 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
             ),
         )
         issue_id = await gate_runner.file_work_item(work_item)
+        # The engineer's outputs are committed with the PRD; this is the first head the gate sees.
+        files = {p: c for p, c in readiness_files(item).items() if p != prd_path}
+        files[f"docs/readiness/{item}/report.md"] = f"report {item}".encode()
+        files[f"docs/readiness/{item}/questions.md"] = f"questions {item}".encode()
         first_head = pull.head_sha()
+        for path, content in files.items():
+            first_head = _put(META, author_token, branch, path, content.decode())
+            cleanup_paths.append(path)
+        _wait_for_head(pull, first_head)
         opened = await gate_runner.open_gate(issue_id, SkeletonStageType.PRD)
         unsigned = await gate_runner.check_unsigned_gate(issue_id, SkeletonStageType.PRD, None)
         assert unsigned.state is GateDecisionStateType.FAILURE
@@ -710,61 +745,85 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
         )
         assert blocked.state == "check_failed" and "readiness" in blocked.reason, blocked.reason
         assert pull_state(META, mandate_token, pull.ref.number) == "open"
-        assert "prd/approved" in _labels(META, mandate_token, pull.ref.number)
 
-        # J-04: the engineer's outputs are pushed after the signoff. The push relabels the pull
-        # request prd/revised and the gate is open again.
-        files = {p: c for p, c in readiness_files(item).items() if p != prd_path}
-        files[f"docs/readiness/{item}/report.md"] = f"report {item}".encode()
-        files[f"docs/readiness/{item}/questions.md"] = f"questions {item}".encode()
-        pushed = first_head
-        for path, content in files.items():
-            pushed = _put(META, author_token, branch, path, content.decode())
-            cleanup_paths.append(path)
+        async def run_readiness(head: str, tag: str) -> None:
+            """Grounded claims, a question only the PM answers, a difference the PM confirms and
+            the outputs bound to this PRD version."""
+            await readiness.begin(item, head, pinned, META)
+            claims = await real_claims(repository_access)
+            await readiness.ground(item, head, claims, PROGRAMME_REPOS)
+            question_issue = await _issue(paperclip, item, f"readiness-question-{tag}")
+            asked_pm = await readiness.raise_question(
+                item, head, pinned, slug, question_issue, question("fan-out", engineer), OPTIONS
+            )
+            await readiness.propose_blocking(item, head, slug, engineer, "fan-out", True)
+            await readiness.confirm_blocking(item, head, slug, board_user.user_id, "fan-out", True)
+            difference_issue = await _issue(paperclip, item, f"readiness-difference-{tag}")
+            confirmation = await readiness.list_difference(
+                item,
+                head,
+                slug,
+                engineer,
+                difference_issue,
+                Difference(
+                    difference_id="fan-out-scope",
+                    intent="notify all followers",
+                    engineering_ready="notify active followers",
+                ),
+            )
+            assert await readiness.unfinished_reason(item, head) is not None
+            board_user.answer(question_issue, asked_pm.id, "fan-out", "active")
+            stranger = build_service(
+                postgres, paperclip, repository_access, frozenset({"someone-else"}), holders
+            )
+            with pytest.raises(ReadinessRefusedError):
+                await stranger.record_answer(item, head, slug, "fan-out", asked_pm)
+            assert await readiness.record_answer(item, head, slug, "fan-out", asked_pm) is True
+            board_user.answer(difference_issue, confirmation.id, "fan-out-scope", "confirm")
+            assert await readiness.record_difference_answer(
+                item, head, slug, "fan-out-scope", confirmation
+            )
+            await readiness.bind_outputs(item, head, META, outputs_of(files, head))
+            await readiness.finish(item, head)
+            assert await readiness.unfinished_reason(item, head) is None
+
+        # Readiness finishes on the first head and the challenger signs the PRD gate there: the
+        # check passes and records the signoff (no merge is made).
+        await run_readiness(first_head, "a")
+        needed = ReadinessRequirement(readiness, {readiness_key(pull.ref): item})
+        pull.signer_signs(PRD_GATE)
+        signed = await services.check.evaluate_and_post(
+            github_app,
+            pull.ref,
+            PRD_SIGNED_BY_CHALLENGER,
+            STAMP,
+            reviewers=work_item.programme,
+            readiness=needed,
+        )
+        assert signed.state is GateDecisionStateType.SUCCESS, signed.reason
+
+        # A push after the signoff voids it: the pull request is labelled prd/revised and the gate
+        # is open again.
+        late = f"docs/readiness/{item}/after-signoff.md"
+        pushed = _put(META, author_token, branch, late, f"after the signoff {item}")
+        cleanup_paths.append(late)
         _wait_for_head(pull, pushed)
-        moved = await gate_runner.check_unsigned_gate(issue_id, SkeletonStageType.PRD, None)
-        assert moved.state is GateDecisionStateType.FAILURE and moved.head_sha == pushed
+        voided = await services.check.evaluate_and_post(
+            github_app,
+            pull.ref,
+            PRD_SIGNED_BY_CHALLENGER,
+            STAMP,
+            reviewers=work_item.programme,
+            readiness=needed,
+        )
+        assert voided.state is GateDecisionStateType.FAILURE and voided.head_sha == pushed
         labels = _labels(META, mandate_token, pull.ref.number)
         assert "prd/revised" in labels and "prd/approved" not in labels
 
-        # Readiness for the new head: grounded claims, a question only the PM answers, a difference
-        # the PM confirms, and the outputs bound to this PRD version.
-        await readiness.begin(item, pushed, pinned, META)
-        await readiness.ground(item, pushed, await real_claims(repository_access), PROGRAMME_REPOS)
-        question_issue = await _issue(paperclip, item, "readiness-question")
-        asked_pm = await readiness.raise_question(
-            item, pushed, pinned, slug, question_issue, question("fan-out", engineer), OPTIONS
-        )
-        await readiness.propose_blocking(item, pushed, slug, engineer, "fan-out", True)
-        await readiness.confirm_blocking(item, pushed, slug, board_user.user_id, "fan-out", True)
-        difference_issue = await _issue(paperclip, item, "readiness-difference")
-        confirmation = await readiness.list_difference(
-            item,
-            pushed,
-            slug,
-            engineer,
-            difference_issue,
-            Difference(
-                difference_id="fan-out-scope",
-                intent="notify all followers",
-                engineering_ready="notify active followers",
-            ),
-        )
-        assert await readiness.unfinished_reason(item, pushed) is not None
-        board_user.answer(question_issue, asked_pm.id, "fan-out", "active")
-        stranger = build_service(
-            postgres, paperclip, repository_access, frozenset({"someone-else"}), holders
-        )
-        with pytest.raises(ReadinessRefusedError):
-            await stranger.record_answer(item, pushed, slug, "fan-out", asked_pm)
-        assert await readiness.record_answer(item, pushed, slug, "fan-out", asked_pm) is True
-        board_user.answer(difference_issue, confirmation.id, "fan-out-scope", "confirm")
-        assert await readiness.record_difference_answer(
-            item, pushed, slug, "fan-out-scope", confirmation
-        )
-        await readiness.bind_outputs(item, pushed, META, outputs_of(files, pushed))
-        await readiness.finish(item, pushed)
-        assert await readiness.unfinished_reason(item, pushed) is None
+        # The new head needs its own readiness, and the engine's run ends at the next step that
+        # waits for a person.
+        files[late] = f"after the signoff {item}".encode()
+        await run_readiness(pushed, "b")
         await signal_result(
             flow,
             result(

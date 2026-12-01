@@ -407,7 +407,7 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
 
         # A push between open and settle: the role called on another head, so nothing is signed.
         moved_issue = await runner.file_work_item(
-            item.model_copy(update={**probe, "prd_pull": moved.ref})
+            item.model_copy(update={**probe, "work_item_id": uuid.uuid4(), "prd_pull": moved.ref})
         )
         opened = await runner.open_gate(moved_issue, SkeletonStageType.PRD)
         pushed = moved.author_pushes("after-the-call")
