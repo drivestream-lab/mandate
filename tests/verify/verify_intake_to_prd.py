@@ -122,7 +122,6 @@ from src.models.paperclip_models import NewIssue  # noqa: E402
 from src.models.programme_models import Programme  # noqa: E402
 from src.models.readiness_models import Difference  # noqa: E402
 from src.models.reviewers_models import ReviewersProgramme  # noqa: E402
-from src.models.role_models import RoleCard  # noqa: E402
 from src.models.ledger_models import RungType  # noqa: E402
 from src.models.signoff_models import GateDecisionStateType, GateIdType, GateRule  # noqa: E402
 from src.models.step_models import StepRunStateType, StepWorkflowResult  # noqa: E402
@@ -151,7 +150,6 @@ from tests.journeys.hire_a_role.conftest import (  # noqa: E402,F401
 from tests.journeys.hire_a_role.support import role_service  # noqa: E402
 from tests.journeys.journey_support import (  # noqa: E402
     StackAddresses,
-    SANDBOX_REPOS,
     AppCredentials,
     RunNamespace,
     SandboxGitHub,
@@ -179,7 +177,6 @@ from tests.journeys.outline_to_initiative.support import (  # noqa: E402
     META_REPO,
     OWNER,
     result,
-    role_cards,
     running_worker,
     signal_result,
     until,
@@ -215,6 +212,7 @@ from tests.journeys.sign_a_gate.reviewers_support import (  # noqa: E402
 )
 from tests.journeys.sign_a_gate.support import STAMP, ScriptedRole, Services  # noqa: E402
 from tests.journeys.test_agents.conftest import AgentDesk  # noqa: E402
+from tests.verify.programme_pin import cards as programme_cards, commit_programme  # noqa: E402
 from tests.verify.sandbox_cleanup import (  # noqa: E402
     META,
     SVC,
@@ -287,47 +285,13 @@ class _GateMarker:
 # Fixtures and helpers.
 
 
-def _cards() -> dict[str, RoleCard]:
-    """The programme's role cards: the journeys' cards, with each decider holding its gate class."""
-    return {
-        role: card.model_copy(update={"gates_held": _GATES.get(role, ())})
-        for role, card in role_cards().items()
-    }
-
-
-def _commit_programme(credentials: AppCredentials, namespace: RunNamespace) -> str:
-    """Commit the programme configuration and every role card to a run branch of the meta
-    repository and return the commit that holds them: the programme's pin."""
-    token = credentials.installation_token(SANDBOX_REPOS)
-    files = {"config/programme.yaml": PROGRAMME_CONFIG.read_bytes()}
-    for role, card in _cards().items():
-        files[f"config/roles/{role}.yaml"] = yaml.safe_dump(card.model_dump(mode="json")).encode()
-    with client(META, token) as http:
-        base = http.get("/git/ref/heads/develop").raise_for_status().json()["object"]["sha"]
-        branch = namespace.branch("programme-pin")
-        http.post("/git/refs", json={"ref": f"refs/heads/{branch}", "sha": base}).raise_for_status()
-        commit = str(base)
-        for path, content in files.items():
-            body: dict[str, str] = {
-                "message": f"{namespace.prefix} {path}",
-                "content": base64.b64encode(content).decode(),
-                "branch": branch,
-            }
-            current = http.get(f"/contents/{path}", params={"ref": branch})
-            if current.status_code == 200:
-                body["sha"] = current.json()["sha"]
-            put = http.put(f"/contents/{path}", json=body).raise_for_status()
-            commit = str(put.json()["commit"]["sha"])
-    return commit
-
-
 @pytest.fixture(scope="session")
 def pinned_commit(
     test_app_credentials: AppCredentials,
     run_namespace: RunNamespace,
     sandbox_github: SandboxGitHub,
 ) -> str:
-    return _commit_programme(test_app_credentials, run_namespace)
+    return commit_programme(test_app_credentials, run_namespace)
 
 
 @pytest.fixture
@@ -505,7 +469,7 @@ async def test_the_leftovers_of_earlier_waves_are_removed_through_the_closure_ga
         work_item_id=UUID(int=1),
         holders=frozenset({board_user.user_id}),
     )
-    card = _cards()[HOUSEKEEPING_ROLE]
+    card = programme_cards()[HOUSEKEEPING_ROLE]
     reviewer = await hired_agent(services, desk, paperclip, board_user, "Cleanup reviewer", card)
     for repo, blocking in ((SVC, (".github/workflows/",)), (META, ())):
         plan = plan_cleanup(repo, author_token)
@@ -609,7 +573,7 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
     slug = programme.config.programme_slug
     holders = frozenset({board_user.user_id})
     services = reviewers_services(postgres, github_app)
-    cards = _cards()
+    cards = programme_cards()
 
     # The agents of the programme, hired by the person who decides (a recorded decision each).
     pm = await hired_agent(services, desk, paperclip, board_user, "PM", cards["product-manager"])

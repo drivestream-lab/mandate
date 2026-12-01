@@ -78,6 +78,7 @@ from src.infra_services.postgres_service import PostgresService  # noqa: E402
 from src.models.gate_models import PullRequestRef, RoleBrief  # noqa: E402
 from src.models.reviewers_models import ReviewersProgramme  # noqa: E402
 from src.models.skeleton_models import TrustedSkeleton  # noqa: E402
+from tests.verify.programme_pin import commit_programme  # noqa: E402
 from src.models.ledger_models import (  # noqa: E402
     DecisionRecord,
     LedgerEntryType,
@@ -107,6 +108,7 @@ from tests.journeys.decide_blind_first.test_call_sealed_before_the_holder_sees_t
     throwaway_database,
 )
 from tests.journeys.journey_support import (  # noqa: E402
+    AppCredentials,
     SANDBOX_REPOS,
     RunNamespace,
     SandboxGitHub,
@@ -278,6 +280,16 @@ def _decisions(entries: list[StoredLedgerEntry], actor: str, role: str) -> list[
     ]
 
 
+@pytest.fixture(scope="session")
+def pinned_commit(
+    test_app_credentials: AppCredentials,
+    run_namespace: RunNamespace,
+    sandbox_github: SandboxGitHub,
+) -> str:
+    """A real pinned meta commit holding config/programme.yaml and the role cards."""
+    return commit_programme(test_app_credentials, run_namespace)
+
+
 @pytest.fixture
 def skeleton_config() -> list[TrustedSkeleton]:
     """The deployment's trusted walking skeleton configuration, which this run fills in once its
@@ -347,6 +359,7 @@ async def runner(
 @pytest.mark.req("REQ-121")
 @pytest.mark.req("REQ-122")
 async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_end(
+    pinned_commit: str,
     skeleton_config: list[TrustedSkeleton],
     runner: WalkingSkeletonRunnerService,
     mandate_identity: MandateIdentity,
@@ -413,7 +426,7 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
         baselines=(await live_baseline(github_app, META), await live_baseline(github_app, SVC)),
         programme=ReviewersProgramme(
             meta_repo=META,
-            meta_commit="0" * 40,
+            meta_commit=pinned_commit,
             programme="walking-skeleton-verify",
             work_item_id=skeleton_id,
             holders=frozenset({"verify"}),
