@@ -5,6 +5,7 @@ from typing import ClassVar
 from pydantic import Field
 
 from src.configs.base_settings import BaseSettings
+from src.models.assignment_watch_models import MIN_STALL_SECONDS
 
 
 class RunnerSettings(BaseSettings):
@@ -35,3 +36,9 @@ class RunnerSettings(BaseSettings):
         default=(), description="Work item issues whose gates and branches are polled"
     )
     poll_interval_seconds: int = Field(default=300, ge=10)
+    stall_after_seconds: int = Field(
+        default=1800,
+        ge=MIN_STALL_SECONDS,
+        description="How long an assigned step may go without a run before it is escalated",
+    )
+    assignment_watch_interval_seconds: int = Field(default=300, ge=10)
