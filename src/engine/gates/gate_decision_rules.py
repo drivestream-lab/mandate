@@ -170,6 +170,14 @@ def evidence_repository_failure(
     return failure(head_sha, f"the evidence is configured for {repository}, not {pull_repository}")
 
 
+def readiness_not_wired(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
+    """Failure for the PRD gate evaluated with neither a readiness requirement nor the walking
+    skeleton's named exemption: readiness cannot be left out."""
+    return failure(
+        head_sha, f"readiness not wired: {rule.gate.value} needs a finished readiness stage"
+    )
+
+
 def wave_without_evidence(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
     """Failure for a gate the contract requires evidence for (wave, release) checked with no
     evidence settings: the evidence cannot be omitted."""

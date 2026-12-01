@@ -10,6 +10,7 @@ from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.intake.outline_intake_service import IntakeWiring
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.runner.gate_resume_service import StepStarter
+from src.business_services.readiness.readiness_service import ReadinessWiring
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.business_services.runner.walking_skeleton_runner_service import (
@@ -71,6 +72,16 @@ class RunnerModule(Module):
         return IntakeWiring(
             leads=frozenset(settings.outline_leads),
             holders=frozenset(settings.outline_holders),
+            stamp=runner_stamp(),
+        )
+
+    @singleton
+    @provider
+    def readiness_wiring(self) -> ReadinessWiring:
+        settings = RunnerSettings.get_instance()
+        return ReadinessWiring(
+            product_managers=frozenset(settings.product_managers),
+            hiring_holders=frozenset(settings.hiring_holders),
             stamp=runner_stamp(),
         )
 

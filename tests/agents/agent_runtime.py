@@ -49,6 +49,11 @@ def _call(method: str, path: str, body: dict[str, object] | None = None) -> byte
         return response.read()
 
 
+def call_paperclip(method: str, path: str, body: dict[str, object] | None = None) -> bytes:
+    """One call to Paperclip as the agent this run belongs to."""
+    return _call(method, path, body)
+
+
 def run_scripted_step[B: BaseModel, M: RoleOutput](
     brief_model: type[B], model: type[M], work: Callable[[B], dict[str, object]]
 ) -> int:

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import pytest
 
 from src.engine.gates.gate_decision_rules import (
+    readiness_not_wired,
     PAGE_SIZE,
     failure_after_fault,
     next_page,
@@ -163,3 +164,11 @@ def test_only_the_approved_label_names_a_gate_never_revised_stale_hold_or_a_v2_l
 def test_the_recheck_fails_a_gate_with_no_recorded_decision() -> None:
     outcome = not_recorded_for_recheck(_HEAD, _RULE)
     assert outcome.state is GateDecisionStateType.FAILURE and "spec" in outcome.reason
+
+
+@pytest.mark.req("REQ-27")
+def test_only_the_prd_gate_needs_readiness_and_unwired_readiness_fails_naming_it() -> None:
+    assert _DESIGN.needs_readiness and not _RULE.needs_readiness
+    outcome = readiness_not_wired(_HEAD, _DESIGN)
+    assert outcome.state is GateDecisionStateType.FAILURE
+    assert "readiness not wired" in outcome.reason

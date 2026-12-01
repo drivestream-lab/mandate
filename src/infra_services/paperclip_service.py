@@ -241,6 +241,7 @@ class PaperclipService(BaseInfraService):
         key = derive_idempotency_key(work_item_id, f"{step}:question")
         body = QuestionRequest(
             idempotency_key=key.value,
+            resolver_policy=question.resolver_policy,
             payload=QuestionPayload(
                 title=question.title,
                 questions=(

@@ -20,6 +20,7 @@ that runs Mandate's polling; nothing schedules it yet.
 
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple, Protocol
+from uuid import UUID
 
 from injector import inject
 
@@ -36,6 +37,7 @@ from src.engine.gates.gate_decision_rules import (
     upstream_not_linked,
     failure,
     failure_after_fault,
+    readiness_not_wired,
     ambiguous_gate,
     choose_rule,
     evidence_failure,
@@ -92,6 +94,31 @@ class WaveEvidence(NamedTuple):
     owner: str
 
 
+class ReadinessChecker(Protocol):
+    """Says why a PRD version's readiness stage is not finished, or None when it is."""
+
+    async def unfinished_reason(self, work_item_id: UUID, prd_version: str) -> str | None: ...
+
+
+class ReadinessRequirement(NamedTuple):
+    """What the PRD gate needs: the work item of each pull request (keyed `repo#number`, fixed by
+    the caller from the ledger, never from the pull request) and the checker that says whether its
+    readiness stage finished. The PRD version is the head the gate decides on."""
+
+    checker: ReadinessChecker
+    work_items: Mapping[str, UUID]
+
+
+class SkeletonExemption(NamedTuple):
+    """The walking skeleton's named exemption from readiness (it has no readiness stage): for one
+    work item and its PRD pull request only. Using it is recorded in the ledger."""
+
+    work_item_id: UUID
+    pull: PullRequestRef
+    issue_id: str
+    work_item_digest: str
+
+
 class _Scope(NamedTuple):
     """What an evaluation knows beyond the pull request: the gates, the links and the evidence."""
 
@@ -99,6 +126,7 @@ class _Scope(NamedTuple):
     links: tuple[ArtifactLink, ...]
     decision_links: tuple[DecisionLink, ...]
     wave: WaveEvidence | None = None
+    readiness: ReadinessRequirement | SkeletonExemption | None = None
 
 
 class GitHubGateClient(PullRequestReader, LabelClient, TreeReader, Protocol):
@@ -143,6 +171,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
+        readiness: ReadinessRequirement | SkeletonExemption | None = None,
     ) -> GateDecisionOutcome:
         """Decide pass or fail by the rule, record the signoff, post on the head.
 
@@ -152,7 +181,7 @@ class GateDecisionCheckService(BaseBusinessService):
         gate named in `wave` the check also needs run-signed evidence for this exact head, read
         again on every evaluation, so a head that moved fails until its own evidence is there.
         """
-        scope = _Scope(all_rules or (rule,), tuple(links), tuple(decision_links), wave)
+        scope = _Scope(all_rules or (rule,), tuple(links), tuple(decision_links), wave, readiness)
         return await self._evaluate(github, ref, rule, stamp, scope, True)
 
     async def _evaluate(
@@ -187,6 +216,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
+        readiness: ReadinessRequirement | SkeletonExemption | None = None,
     ) -> RecheckReport:
         """Re-evaluate every open pull request into a governed branch of these repos.
 
@@ -213,7 +243,7 @@ class GateDecisionCheckService(BaseBusinessService):
                     await self._recheck_one(
                         github,
                         pull,
-                        _Scope(tuple(rules), tuple(links), tuple(decision_links), wave),
+                        _Scope(tuple(rules), tuple(links), tuple(decision_links), wave, readiness),
                         stamp,
                         outcomes,
                         escalations,
@@ -315,6 +345,11 @@ class GateDecisionCheckService(BaseBusinessService):
         unresolved = await self._voiding.unresolved_no_failure(github, ref, scope.decision_links)
         if unresolved is not None:
             return failure(head, unresolved)
+        unfinished = await self.readiness_failure(
+            scope.readiness, ref, rule, head, stamp, may_record
+        )
+        if unfinished is not None:
+            return unfinished
         passed = outcome_after_recording(head, rule, signoff, True)
         wave_refusal, verified = await self._wave_evidence(scope, ref, rule, head)
         if wave_refusal is not None:
@@ -337,6 +372,39 @@ class GateDecisionCheckService(BaseBusinessService):
             return digests_failure(head, recomputed)
         mismatch = digest_mismatch(attestation.digests, recomputed)
         return None if mismatch is None else digests_failure(head, mismatch)
+
+    async def readiness_failure(
+        self,
+        needed: ReadinessRequirement | SkeletonExemption | None,
+        ref: PullRequestRef,
+        rule: GateRule,
+        head: str,
+        stamp: VersionStamp,
+        may_record: bool = True,
+    ) -> GateDecisionOutcome | None:
+        """For the PRD gate: failure unless the item's readiness stage finished for this head, or
+        the walking skeleton's exemption names this very pull request (and is recorded). With
+        neither, or with a pull request that has no known work item, the gate fails: there is no
+        default."""
+        if not rule.needs_readiness:
+            return None
+        if isinstance(needed, SkeletonExemption):
+            if needed.pull != ref:
+                return readiness_not_wired(head, rule)
+            if not await self._signoffs.skeleton_pinned(needed.issue_id, needed.work_item_digest):
+                return failure(head, "the exemption is not for the pinned walking skeleton item")
+            if may_record:
+                await self._signoffs.record_readiness_exemption(needed.work_item_id, head, stamp)
+            elif not await self._signoffs.readiness_exemption_recorded(needed.work_item_id, head):
+                return failure(head, "the readiness exemption was not recorded for this head")
+            return None
+        if needed is None:
+            return readiness_not_wired(head, rule)
+        work_item = needed.work_items.get(f"{ref.repo}#{ref.number}")
+        if work_item is None:
+            return failure(head, f"{rule.gate.value} has no work item, so readiness is unknown")
+        reason = await needed.checker.unfinished_reason(work_item, head)
+        return None if reason is None else failure(head, reason)
 
     async def _wave_evidence(
         self, scope: _Scope, ref: PullRequestRef, rule: GateRule, head: str
