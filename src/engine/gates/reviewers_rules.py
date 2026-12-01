@@ -343,14 +343,20 @@ def missing_approvals(
     approvers: frozenset[int],
     agents: frozenset[str],
     authors: AuthorSet,
+    team_cause: str | None = None,
 ) -> str | None:
     """None when the blocking line is satisfied, else why not. People must be members of the
     owner and not authors; agents count only for a team owner and not when they produced the
-    work. A person and an agent never count as one decider."""
+    work. A person and an agent never count as one decider. A team whose membership could not be
+    read counts no person (the cause is named) but its agents still count: they are bound by the
+    programme's configuration, not by membership."""
+    unread = ""
     if entry.team_slug is not None:
         if team is None:
-            return f"line {entry.line}: team {entry.owner} could not be resolved"
-        members = approvers & team.member_ids
+            members = frozenset[int]()
+            unread = f"; no person counts because {team_cause or 'the team could not be read'}"
+        else:
+            members = approvers & team.member_ids
         bound = agents
     else:
         members = approvers & ({login_account} if login_account is not None else set())
@@ -361,7 +367,7 @@ def missing_approvals(
         return None
     return (
         f"line {entry.line} ({entry.path} {entry.owner}) needs {entry.needed} approval(s) of the "
-        f"current head from its owner, not an author; it has {deciders}"
+        f"current head from its owner, not an author; it has {deciders}{unread}"
     )
 
 

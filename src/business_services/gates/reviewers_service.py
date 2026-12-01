@@ -161,7 +161,7 @@ class ReviewersService(BaseBusinessService):
         if authored is not None:
             return authored
         recorded = advisory_matches(entries, changed)
-        teams = await self._teams(github, org, (*blocking(entries), *recorded))
+        teams, unread = await self._teams(github, org, (*blocking(entries), *recorded))
         roster = await self._roster(scope, rule)
         agents = await self._approving_agents(snapshot, rule, scope, roster, required)
         approvers = approving_people(snapshot.reviews, head)
@@ -173,6 +173,7 @@ class ReviewersService(BaseBusinessService):
                 approvers,
                 agents.get(line.line, frozenset()),
                 authors,
+                unread.get(line.team_slug or ""),
             )
             if reason is not None:
                 return f"REVIEWERS (develop {source.develop_sha[:12]}, file {source.blob_sha[:12]}): {reason}"
@@ -228,13 +229,20 @@ class ReviewersService(BaseBusinessService):
 
     async def _teams(
         self, github: ReviewersClient, org: str, lines: Sequence[ReviewerEntry]
-    ) -> dict[str, TeamMembers]:
+    ) -> tuple[dict[str, TeamMembers], dict[str, str]]:
+        """The teams the lines name, and for each team whose membership could not be read
+        GitHub's answer (people never count for it; its agents still can)."""
         found: dict[str, TeamMembers] = {}
+        unread: dict[str, str] = {}
         for line in lines:
             slug = line.team_slug
-            if slug is not None and slug not in found:
+            if slug is None or slug in found or slug in unread:
+                continue
+            try:
                 found[slug] = await github.read_team(org, slug)
-        return found
+            except GitHubError as error:
+                unread[slug] = str(error)
+        return found, unread
 
     async def _roster(
         self, scope: ReviewersScope | None, rule: GateRule

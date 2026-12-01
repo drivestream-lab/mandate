@@ -184,3 +184,19 @@ def test_only_reviews_after_the_last_recorded_one_are_recorded_so_a_withdrawal_s
     ]
     assert [(r.review_id, c) for r, c in decisions_to_record(reviews, {7: 2})] == [(3, "no")]
     assert decisions_to_record([review(1, 7, ReviewStateType.COMMENTED)], {}) == ()
+
+
+@pytest.mark.req("REQ-121")
+def test_unreadable_membership_counts_no_person_but_a_bound_agent_still_counts() -> None:
+    cause = "GitHub answered 404 for /orgs/o/teams/pe"
+    satisfied = missing_approvals(
+        _line(), None, None, frozenset({7}), frozenset({"agent"}), _NO_AUTHORS, cause
+    )
+    assert satisfied is None
+
+
+@pytest.mark.req("REQ-121")
+def test_unreadable_membership_and_no_agent_fails_naming_the_cause() -> None:
+    cause = "GitHub answered 404 for /orgs/o/teams/pe"
+    reason = missing_approvals(_line(), None, None, frozenset({7}), frozenset(), _NO_AUTHORS, cause)
+    assert reason is not None and "404" in reason and "no person counts" in reason
