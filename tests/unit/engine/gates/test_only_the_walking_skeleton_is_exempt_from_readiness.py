@@ -1,31 +1,32 @@
-"""Only the walking skeleton's initiative is exempt from readiness; every other initiative is a
-real one whose PRD gate needs a finished readiness stage, looked up by the pull request's key."""
+"""Only the work item the ledger shows intake created first for a programme is the walking
+skeleton and exempt from readiness; every other work item needs a finished readiness stage."""
 
 import pytest
 
 from src.engine.gates.readiness_rules import (
-    SKELETON_INITIATIVE,
-    is_skeleton_initiative,
+    intake_section,
+    is_walking_skeleton,
     readiness_key,
 )
 from src.models.gate_models import PullRequestRef
 
 
 @pytest.mark.req("REQ-27")
-@pytest.mark.parametrize(
-    "initiative", ["follow-feed", "INIT-SKELETON-2", "init-skeleton", "", " INIT-SKELETON"]
-)
-def test_any_other_initiative_is_not_exempt(initiative: str) -> None:
-    assert not is_skeleton_initiative(initiative)
+def test_the_first_created_work_item_is_the_skeleton_and_no_other() -> None:
+    assert is_walking_skeleton(["a", "b"], "a")
+    assert not is_walking_skeleton(["a", "b"], "b")
+    assert not is_walking_skeleton(["a"], "A")
 
 
 @pytest.mark.req("REQ-27")
-def test_the_skeleton_initiative_is_exempt_by_exact_name() -> None:
-    assert is_skeleton_initiative(SKELETON_INITIATIVE)
+def test_with_nothing_created_no_work_item_is_the_skeleton() -> None:
+    assert not is_walking_skeleton([], "a")
+    assert not is_walking_skeleton([], "")
 
 
 @pytest.mark.req("REQ-27")
-def test_a_pull_request_is_keyed_by_repository_and_number() -> None:
+def test_the_programmes_records_and_pull_requests_are_named_by_rule() -> None:
+    assert intake_section("mandate-sandbox") == "outline-intake mandate-sandbox"
     assert readiness_key(PullRequestRef(repo="mandate-sandbox-meta", number=12)) == (
         "mandate-sandbox-meta#12"
     )

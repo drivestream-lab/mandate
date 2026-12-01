@@ -64,7 +64,13 @@ from src.engine.gates.merge_rules import (
     merge_decision_role,
 )
 from src.engine.gates.non_merge_rules import decision_role
-from src.engine.gates.readiness_rules import is_skeleton_initiative, readiness_key
+from src.engine.gates.readiness_rules import (
+    CREATED_CHOICE,
+    WORK_ITEM_EVIDENCE,
+    intake_section,
+    is_walking_skeleton,
+    readiness_key,
+)
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
@@ -300,7 +306,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         exemption. Any other item needs its readiness stage finished for the head the gate decides
         on, asked of the readiness service for exactly this item's PRD pull request; where no
         readiness service is wired the gate gets nothing and so fails, never passes."""
-        if _is_skeleton(item):
+        if await self._is_skeleton(item):
             return await self._exemption(item, issue_id)
         if self._readiness is None:
             return None
@@ -308,13 +314,32 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             self._readiness, {readiness_key(item.prd_pull): item.work_item_id}
         )
 
+    async def _is_skeleton(self, item: SkeletonWorkItem) -> bool:
+        """True only if the ledger shows intake created this work item first for its programme.
+        An item with no programme, or one intake never created, is not the skeleton."""
+        if item.programme is None:
+            return False
+        role = intake_section(item.programme.programme)
+        async with self._postgres.get_session() as session:
+            entries = await self._ledger_repository.read_all(session)
+        created = [
+            evidence.reference
+            for entry in entries
+            if entry.entry_type == LedgerEntryType.DECISION
+            and (record := DecisionRecord.model_validate(entry.payload)).role == role
+            and record.choice == CREATED_CHOICE
+            for evidence in record.evidence
+            if evidence.kind == WORK_ITEM_EVIDENCE
+        ]
+        return is_walking_skeleton(created, str(item.work_item_id))
+
     @staticmethod
     def _links(
-        item: SkeletonWorkItem, prd_gate_id: UUID | None
+        item: SkeletonWorkItem, prd_gate_id: UUID | None, skeleton: bool
     ) -> tuple[tuple[ArtifactLink, ...], tuple[DecisionLink, ...]]:
         """The PRD is upstream of the wave; its decision is held by the deciding role. A real
         initiative's PRD has no wave of its own here, so it links nothing."""
-        if not _is_skeleton(item):
+        if not skeleton:
             return (), ()
         artifact = (ArtifactLink(upstream=item.prd_pull, downstream=item.wave_pull),)
         if prd_gate_id is None:
@@ -538,7 +563,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         """Run the check before any signoff exists; Mandate posts failure with its reason."""
         item = await self._item(issue_id)
         rule = await self._rule(item, stage)
-        links, decision_links = self._links(item, prd_gate_id)
+        links, decision_links = self._links(item, prd_gate_id, await self._is_skeleton(item))
         outcome = await self._checks.evaluate_and_post(
             self._github,
             self._pull(item, stage),
@@ -606,7 +631,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             )
             record = record.model_copy(update={"evidence": record.evidence + extra})
         await self._ledger.record_decision_once(record, stamp, "the deciding role decided again")
-        links, decision_links = self._links(item, prd_gate_id)
+        links, decision_links = self._links(item, prd_gate_id, await self._is_skeleton(item))
         rules = await self._rules(item)
         outcome = await self._merges.settle(
             self._github,
@@ -715,7 +740,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
     async def recheck_open_gates(self, issue_id: str, prd_gate_id: UUID | None) -> RecheckResult:
         """Re-evaluate every open pull request into a governed branch of the work item's repos."""
         item = await self._item(issue_id)
-        links, decision_links = self._links(item, prd_gate_id)
+        links, decision_links = self._links(item, prd_gate_id, await self._is_skeleton(item))
         report = await self._checks.recheck_open_gates(
             self._github,
             item.sweep_repos,
@@ -723,7 +748,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             self._wiring.stamp,
             links,
             decision_links,
-            await self._wave(item) if _is_skeleton(item) else None,
+            await self._wave(item) if await self._is_skeleton(item) else None,
             item.programme,
             await self._readiness_for(item, issue_id),
         )
@@ -740,10 +765,6 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         return SweepResult(
             report=await self._sweeps.sweep(self._github, config, self._wiring.stamp)
         )
-
-
-def _is_skeleton(item: SkeletonWorkItem) -> bool:
-    return is_skeleton_initiative(item.initiative)
 
 
 def _evidence(kind: str, reference: str) -> EvidenceReference:
