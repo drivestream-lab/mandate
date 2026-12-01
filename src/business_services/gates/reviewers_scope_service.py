@@ -27,7 +27,6 @@ from src.engine.gates.reviewers_rules import ReviewersRefusal
 from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import GateClassType
 from src.models.ledger_models import DecisionRecord, LedgerEntryType
-from src.models.programme_models import ProgrammeConfig
 from src.models.reviewers_models import ReviewersProgramme, ReviewersScope
 from src.models.role_models import RoleCard
 from src.models.signoff_models import MANDATE_ACTOR
@@ -78,8 +77,10 @@ class ReviewersScopeService(BaseBusinessService):
         text = await self._repositories.read_file(
             programme.meta_repo, PROGRAMME_CONFIG_PATH, programme.meta_commit
         )
-        config = ProgrammeConfig.model_validate(read_mapping(text, PROGRAMME_CONFIG_PATH))
-        path = f"config/harness-{config.org}.yaml"
+        org = read_mapping(text, PROGRAMME_CONFIG_PATH).get("org")
+        if not isinstance(org, str) or not org:
+            raise ReviewersRefusal(f"{PROGRAMME_CONFIG_PATH} names no org")
+        path = f"config/harness-{org}.yaml"
         harness = read_mapping(
             await self._repositories.read_file(programme.meta_repo, path, programme.meta_commit),
             path,

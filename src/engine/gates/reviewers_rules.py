@@ -47,6 +47,7 @@ _PROBES = (
 )
 """A root file, a dotfile, names with dots, and files at depths 1 to 6: a blocking pattern that
 matches all of them protects everything and is refused."""
+_HIDDEN = frozenset({"\u2028", "\u2029", "\ufeff"})
 _PROTECTED = frozenset({"reviewers", "codeowners", ".github/codeowners", "docs/codeowners"})
 _CO_AUTHOR = re.compile(r"^co-authored-by:\s*.*<([^>]*)>\s*$", re.IGNORECASE | re.MULTILINE)
 _NOREPLY = re.compile(r"^(\d+)\+[^@\s]+@users\.noreply\.github\.com$", re.IGNORECASE)
@@ -84,18 +85,22 @@ def parse_reviewers(content: bytes, org: str) -> tuple[ReviewerEntry, ...]:
     if len(content) == 0 or len(content) > MAX_BYTES:
         raise ReviewersRefusal("REVIEWERS is empty or larger than 64 KiB")
     try:
-        text = content.decode("ascii")
+        text = content.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise ReviewersRefusal("REVIEWERS has a byte outside ASCII (a BOM counts)") from error
+        raise ReviewersRefusal("REVIEWERS is not valid UTF-8") from error
     text = text.replace("\r\n", "\n")
-    if any(ord(c) < 0x20 and c != "\n" or ord(c) == 0x7F for c in text):
-        raise ReviewersRefusal("REVIEWERS has a control character (a bare CR, tab or NUL)")
+    if any(ord(c) < 0x20 and c != "\n" or 0x7F <= ord(c) <= 0x9F or c in _HIDDEN for c in text):
+        raise ReviewersRefusal(
+            "REVIEWERS has a BOM, a control character, a bare CR, a tab or a line separator"
+        )
     entries: list[ReviewerEntry] = []
     seen: set[tuple[str, str]] = set()
     for number, raw in enumerate(text.split("\n"), start=1):
         line = raw.strip()
         if not line or line.startswith("#"):
-            continue
+            continue  # a comment may hold any other text; only a line that decides is ASCII
+        if not line.isascii():
+            raise ReviewersRefusal(f"REVIEWERS line {number} has a character outside ASCII")
         match = _ENTRY.fullmatch(line)
         if match is None:
             raise ReviewersRefusal(

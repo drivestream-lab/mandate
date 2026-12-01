@@ -66,3 +66,9 @@ def test_a_crlf_file_and_an_advisory_threshold_of_any_size_are_accepted() -> Non
     content = content.replace(b"@a threshold=0 advisory", b"@a advisory threshold=0")
     entries = parse_reviewers(content, ORG)
     assert entries[0].needed == 2 and entries[1].threshold is None
+
+
+@pytest.mark.req("REQ-121")
+def test_a_comment_may_hold_text_outside_ascii_as_the_sandbox_header_does() -> None:
+    content = "# REVIEWERS \u2014 CODEOWNERS format\ndocs/ @drivestream-lab/t blocking\n".encode()
+    assert len(parse_reviewers(content, ORG)) == 1
