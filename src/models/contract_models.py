@@ -15,6 +15,13 @@ class _Pinned(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
 
 
+class Naming(_Pinned):
+    """The id convention every identifier of the contract, and every initiative id, follows."""
+
+    pattern: str = Field(min_length=1)
+    max_length: int = Field(gt=0)
+
+
 class MergeGate(_Pinned):
     """One merge gate: its class, the pull requests it governs, who decides, what it follows."""
 
@@ -77,6 +84,7 @@ class DeliveryContract(_Pinned):
     id: str = Field(min_length=1)
     version: int
     workflow: str = Field(min_length=1)
+    naming: Naming | None = None
     blocks: tuple[str, ...]
     roles: ContractRoles
     kinds: tuple[str, ...]
@@ -98,11 +106,13 @@ class GraphBlock(_Pinned):
 
     block: str = Field(min_length=1)
     id: str | None = None
+    skill: str | None = None
     body: tuple["GraphBlock", ...] = ()
 
 
 class KindGraph(_Pinned):
     graph: tuple[GraphBlock, ...]
+    first_of_programme: str | None = None
 
 
 class WorkflowNodeType(StrEnum):

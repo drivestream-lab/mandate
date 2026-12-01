@@ -5,6 +5,7 @@ from importlib.metadata import PackageNotFoundError, version
 from injector import Injector, Module, provider, singleton
 
 from src.business_services.gates.sealed_call_service import DecidingRoleCallSource
+from src.business_services.intake.outline_intake_service import IntakeWiring
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.business_services.runner.walking_skeleton_runner_service import (
     SkeletonWiring,
@@ -53,6 +54,16 @@ class RunnerModule(Module):
     def step_wiring(self) -> StepWiring:
         return StepWiring(
             stamp=runner_stamp(), holders=frozenset(RunnerSettings.get_instance().hiring_holders)
+        )
+
+    @singleton
+    @provider
+    def intake_wiring(self) -> IntakeWiring:
+        settings = RunnerSettings.get_instance()
+        return IntakeWiring(
+            leads=frozenset(settings.outline_leads),
+            holders=frozenset(settings.outline_holders),
+            stamp=runner_stamp(),
         )
 
     @singleton
