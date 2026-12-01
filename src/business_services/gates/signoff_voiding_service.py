@@ -3,7 +3,7 @@
 The ledger decides: a void is an entry Mandate writes (choice "voided"), once per gate, head and
 cause, and the check reads it back. The revised and stale labels are shown for people and are
 never read to decide anything; anyone may apply or remove them. Mandate applies one when it
-records the void, and removes both once the holder's signoff on the current head passes.
+records the void (and takes the approved label off), and removes both once the holder's signoff on the current head passes.
 This service reads GitHub and the ledger and writes the ledger and labels; it never signs.
 """
 
@@ -24,6 +24,7 @@ from src.engine.gates.voiding_rules import (
     revised_cause,
     revised_role,
     review_evidence,
+    approved_label_to_remove,
     approves_on_head,
     stale_approves_on_head,
     stale_cause,
@@ -94,7 +95,7 @@ class SignoffVoidingService(BaseBusinessService):
                 review_evidence(review_ids),
                 stamp,
             )
-            await self._label(github, snapshot, rule.revised_label)
+            await self._label(github, snapshot, rule, rule.revised_label)
             return True
         return False
 
@@ -125,7 +126,7 @@ class SignoffVoidingService(BaseBusinessService):
             + upstream_evidence(changed),
             stamp,
         )
-        await self._label(github, snapshot, rule.stale_label)
+        await self._label(github, snapshot, rule, rule.stale_label)
         return stale_failure_reason(rule.stale_label)
 
     async def clear_labels(
@@ -186,6 +187,13 @@ class SignoffVoidingService(BaseBusinessService):
         )
         await self._ledger.record_decision_once(record, stamp, "another cause voided it")
 
-    async def _label(self, github: LabelClient, snapshot: PullRequestSnapshot, label: str) -> None:
+    async def _label(
+        self, github: LabelClient, snapshot: PullRequestSnapshot, rule: GateRule, label: str
+    ) -> None:
+        """Show the void and take the approved label off: the labels never show a signoff that
+        no longer stands. Both steps are idempotent."""
         if label not in snapshot.labels:
             await github.add_label(snapshot.ref, label)
+        approved = approved_label_to_remove(snapshot.labels, rule)
+        if approved is not None:
+            await github.remove_label(snapshot.ref, approved)

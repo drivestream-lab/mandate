@@ -81,6 +81,8 @@ from src.models.signoff_models import (
 
 logger = get_logger()
 
+_NO_SIGNER_YET = ""
+
 
 class EvidenceChecker(Protocol):
     """Accepts run-signed evidence for a commit or refuses it."""
@@ -200,6 +202,58 @@ class GateDecisionCheckService(BaseBusinessService):
             all_rules or (rule,), tuple(links), tuple(decision_links), wave, readiness, reviewers
         )
         return await self._evaluate(github, ref, rule, stamp, scope, True)
+
+    async def preflight_failure(
+        self,
+        github: GitHubGateClient,
+        ref: PullRequestRef,
+        rule: GateRule,
+        stamp: VersionStamp,
+        all_rules: Sequence[GateRule] = (),
+        links: Sequence[ArtifactLink] = (),
+        decision_links: Sequence[DecisionLink] = (),
+        wave: WaveEvidence | None = None,
+        readiness: ReadinessRequirement | SkeletonExemption | None = None,
+        reviewers: ReviewersProgramme | None = None,
+    ) -> str | None:
+        """The reason a condition that does not depend on the signoff fails, or None.
+
+        Asked by Mandate before it signs, so a gate that cannot pass is not labelled, approved
+        or marked ready. It reads and judges only: it posts nothing and records nothing, and it
+        never replaces the full check, which runs after the signoff. Any fault is a failure.
+        """
+        scope = _Scope(
+            all_rules or (rule,), tuple(links), tuple(decision_links), wave, readiness, reviewers
+        )
+        try:
+            snapshot = await github.read_pull_request(ref)
+            head = snapshot.head_sha
+            if more_than_one_gate_label(snapshot.labels, snapshot.base_ref, scope.rules):
+                return ambiguous_gate(head).reason
+            if rule.upstream is not None and not any(link.downstream == ref for link in links):
+                return upstream_not_linked(head, rule).reason
+            unresolved = await self._voiding.unresolved_no_failure(github, ref, decision_links)
+            if unresolved is not None:
+                return unresolved
+            unfinished = await self.readiness_failure(
+                readiness, ref, rule, head, stamp, may_record=False, dry=True
+            )
+            if unfinished is not None:
+                return unfinished.reason
+            # The signer is not known yet, so no review is the signer's; the full check judges that.
+            held = (
+                unwired_failure(self._profile)
+                if self._reviewers is None
+                else await self._reviewers.failure(
+                    github, snapshot, rule, _NO_SIGNER_YET, reviewers, stamp, False
+                )
+            )
+            if held is not None:
+                return held
+            refusal, _ = await self._wave_evidence(scope, ref, rule, head)
+            return None if refusal is None else refusal.reason
+        except Exception as error:  # fail closed: an unreadable condition is not a pass
+            return f"the gate's conditions could not be checked before signing ({type(error).__name__})"
 
     async def _evaluate(
         self,
@@ -429,6 +483,7 @@ class GateDecisionCheckService(BaseBusinessService):
         head: str,
         stamp: VersionStamp,
         may_record: bool = True,
+        dry: bool = False,
     ) -> GateDecisionOutcome | None:
         """For the PRD gate: failure unless the item's readiness stage finished for this head, or
         the walking skeleton's exemption names this very pull request (and is recorded). With
@@ -441,7 +496,9 @@ class GateDecisionCheckService(BaseBusinessService):
                 return readiness_not_wired(head, rule)
             if not await self._signoffs.skeleton_pinned(needed.issue_id, needed.work_item_digest):
                 return failure(head, "the exemption is not for the pinned walking skeleton item")
-            if may_record:
+            if dry:
+                pass  # asked before signing: the exemption is judged, never recorded
+            elif may_record:
                 await self._signoffs.record_readiness_exemption(needed.work_item_id, head, stamp)
             elif not await self._signoffs.readiness_exemption_recorded(needed.work_item_id, head):
                 return failure(head, "the readiness exemption was not recorded for this head")

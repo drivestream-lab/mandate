@@ -2,8 +2,9 @@
 merger everywhere else.
 
 At L0 and L1 Mandate never signs or merges: it only runs the check, and the merger the workflow
-names merges once the check passes. At L2 and L3 the deciding role has signed in the ledger and
-Mandate's App applies the three signoff artifacts (the gate's label, an Approve carrying the
+names merges once the check passes. At L2 and L3 the deciding role has signed in the ledger. Mandate first asks the conditions that
+do not depend on the signoff (readiness, REVIEWERS, unresolved decisions, wave evidence); if one
+fails it applies nothing. Otherwise Mandate's App applies the three signoff artifacts (the gate's label, an Approve carrying the
 attestation, the pull request ready), runs the check, and only when it passes merges through the
 merge API with the sha pinned to the head the check passed on. GitHub then refuses the merge
 unless the head is still exactly that commit and its required check passes. A merge GitHub
@@ -152,6 +153,11 @@ class MergeService(BaseBusinessService):
         problem = signoff_problem(snapshot, rule, attestation)
         if problem is not None:
             return MergeOutcome(state=MergeStateType.NOT_SIGNED, reason=problem)
+        unmet = await self._checks.preflight_failure(
+            github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
+        )
+        if unmet is not None:
+            return MergeOutcome(state=MergeStateType.CHECK_FAILED, reason=unmet)
         if rule.approved_label not in snapshot.labels:
             await github.add_label(ref, rule.approved_label)
         await github.approve_pull(ref, snapshot.head_sha, attestation_body(attestation))

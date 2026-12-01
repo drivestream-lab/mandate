@@ -24,6 +24,15 @@ from src.models.signoff_models import (
     UpstreamHead,
 )
 
+
+def approved_label_to_remove(labels: Sequence[str], rule: GateRule) -> str | None:
+    """The gate's approved label when the pull request still carries it, else None.
+
+    A void takes it off, so the label set never shows a signoff that no longer stands.
+    """
+    return rule.approved_label if rule.approved_label in labels else None
+
+
 UPSTREAM_EVIDENCE_KIND = "upstream-head"
 VOIDED_REVIEW_EVIDENCE_KIND = "voided-review"
 ATTESTATION_EVIDENCE_KIND = "attestation-body"

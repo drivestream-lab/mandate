@@ -46,7 +46,10 @@ async def test_a_push_after_signoff_applies_revised_posts_failure_and_records_th
     ), voided.reason
     posted = pull.gate_decision()
     assert posted is not None and posted.state == "failure"
-    assert "closure/revised" in (await github_app.read_pull_request(pull.ref)).labels, voided.reason
+    labels = (await github_app.read_pull_request(pull.ref)).labels
+    assert "closure/revised" in labels, voided.reason
+    # The void takes the approved label off: no standing signoff, no approved label.
+    assert "closure/approved" not in labels, labels
     voids = await voids_recorded(services, "void:closure:revised")
     assert len(voids) == 1
     assert voids[0].target_version == signed_head and new_head in voids[0].choice
