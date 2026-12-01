@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationEr
 
 from src.configs.github_app_settings import GitHubAppSettings
 from src.engine.gates.gate_decision_rules import PAGE_SIZE, next_page
+from src.engine.gates.reviewers_rules import team_unreadable
 from src.engine.gates.unguarded_merge_rules import unreadable_ruleset
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
@@ -68,6 +69,16 @@ connection or a 5xx; comments and reviews never are."""
 
 class GitHubError(Exception):
     """GitHub refused a call or answered in a shape Mandate does not recognise."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class TeamNotReadableError(GitHubError):
+    """GitHub answered that the team is not there for this App (a missing team, or an App
+    without organisation Members read): the only answer under which membership is treated as
+    unreadable. Any other fault is a GitHubError and fails the check."""
 
 
 class _Record(BaseModel):
@@ -750,7 +761,12 @@ class GitHubAppService(BaseInfraService):
         GitHub answers under another slug (a rename) or a short listing is an error (role=all is the default: pending invitations are not members).
         """
         base = f"/orgs/{org}/teams/{quote(slug, safe='')}"
-        team = self._parse(_Team, await self._get(base))
+        try:
+            team = self._parse(_Team, await self._get(base))
+        except GitHubError as error:
+            if team_unreadable(error.status):
+                raise TeamNotReadableError(str(error), error.status) from error
+            raise
         if team.slug.lower() != slug.lower():
             raise GitHubError(f"team {slug} is now {team.slug}; REVIEWERS must name it")
         members, more = await self._all(f"{base}/members", _TEAM_MEMBERS, max_pages=_MEMBER_PAGES)
@@ -817,6 +833,25 @@ class GitHubAppService(BaseInfraService):
         answer = await self._graphql(query, node_id)
         if answer.errors:
             raise GitHubError(f"GitHub refused to mark {ref.repo}#{ref.number} ready")
+
+    async def convert_pull_to_draft(self, ref: PullRequestRef) -> None:
+        """Put a pull request back into draft."""
+        path = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
+        node_id = self._parse(_Pull, await self._get(path)).node_id
+        query = (
+            "mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id})"
+            "{pullRequest{isDraft}}}"
+        )
+        answer = await self._graphql(query, node_id)
+        if answer.errors:
+            raise GitHubError(f"GitHub refused to convert {ref.repo}#{ref.number} to draft")
+
+    async def dismiss_review(self, ref: PullRequestRef, review_id: int, message: str) -> None:
+        """Dismiss one review of this pull request, with the reason as GitHub's message."""
+        path = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}/reviews/{review_id}"
+        self._raise_for_status(
+            await self._send("PUT", f"{path}/dismissals", None, {"message": message}, False), path
+        )
 
     async def merge_pull(self, ref: PullRequestRef, sha: str) -> str:
         """Merge with the sha pinned: GitHub refuses unless the head is exactly this commit and the
@@ -1072,7 +1107,9 @@ class GitHubAppService(BaseInfraService):
     @staticmethod
     def _raise_for_status(response: httpx.Response, path: str) -> None:
         if not response.is_success:
-            raise GitHubError(f"GitHub answered {response.status_code} for {path}")
+            raise GitHubError(
+                f"GitHub answered {response.status_code} for {path}", response.status_code
+            )
 
     @staticmethod
     def _parse[M: BaseModel](model: type[M], response: httpx.Response) -> M:

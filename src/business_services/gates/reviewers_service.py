@@ -39,7 +39,7 @@ from src.engine.gates.reviewers_rules import (
     required_lines,
     standing_reviews,
 )
-from src.infra_services.github_app_service import GitHubError
+from src.infra_services.github_app_service import GitHubError, TeamNotReadableError
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
@@ -149,20 +149,34 @@ class ReviewersService(BaseBusinessService):
         changed = await github.list_changed_files(ref)
         if edits_reviewers(changed.paths):
             await self._validate_edit(github, ref.repo, head, org)
+        required = required_lines(entries, changed)
+        recorded = advisory_matches(entries, changed)
+        teams, unread = await self._teams(github, org, (*blocking(entries), *recorded))
+        roster = await self._roster(scope, rule)
+        # Recorded no's apply their hold before satisfaction is decided, so a pull request that
+        # lacks other approvals still carries the hold.
+        held = await self._holds(
+            github,
+            snapshot,
+            rule,
+            (*blocking(entries), *recorded),
+            teams,
+            (scope, roster),
+            stamp,
+            may_record,
+        )
+        if held is not None:
+            return held
         authors = author_set(
             await github.read_authorship(ref), scope.producers if scope else frozenset()
         )
-        required = required_lines(entries, changed)
         if authors.unresolved is not None and required:
             return f"REVIEWERS: {authors.unresolved}; a blocking path cannot be cleared"
-        authored = self._signer_is_author(
+        authored = self.signer_authorship_failure(
             snapshot, rule, signer, authors.account_ids, authors.agent_ids
         )
         if authored is not None:
             return authored
-        recorded = advisory_matches(entries, changed)
-        teams, unread = await self._teams(github, org, (*blocking(entries), *recorded))
-        roster = await self._roster(scope, rule)
         agents = await self._approving_agents(snapshot, rule, scope, roster, required)
         approvers = approving_people(snapshot.reviews, head)
         for line in required:
@@ -176,17 +190,13 @@ class ReviewersService(BaseBusinessService):
                 unread.get(line.team_slug or ""),
             )
             if reason is not None:
-                return f"REVIEWERS (develop {source.develop_sha[:12]}, file {source.blob_sha[:12]}): {reason}"
-        return await self._holds(
-            github,
-            snapshot,
-            rule,
-            (*blocking(entries), *recorded),
-            teams,
-            (scope, roster),
-            stamp,
-            may_record,
-        )
+                return (
+                    f"REVIEWERS (develop {source.develop_sha[:12]}, file {source.blob_sha[:12]}, "
+                    f"{len(roster)} hired agent(s) of a bound role hold this gate, "
+                    f"{0 if scope is None else len(scope.cards)} role card(s) read, "
+                    f"{await self._hires(scope)} hire(s) on the programme): {reason}"
+                )
+        return None
 
     async def _read_source(self, github: ReviewersClient, repo: str) -> ReviewersSource:
         tip = await github.read_branch_tip(repo, DEVELOP)
@@ -211,7 +221,7 @@ class ReviewersService(BaseBusinessService):
             ) from refusal
 
     @staticmethod
-    def _signer_is_author(
+    def signer_authorship_failure(
         snapshot: PullRequestSnapshot,
         rule: GateRule,
         signer: str,
@@ -223,7 +233,11 @@ class ReviewersService(BaseBusinessService):
         if decider is not None and decider in agent_ids:
             return f"author-is-decider: {decider} produced this change and decides its gate"
         for review in snapshot.reviews:
-            if review.reviewer == signer and review.reviewer_id in account_ids:
+            if review.reviewer != signer:
+                continue
+            if review.reviewer_id is None:
+                return f"REVIEWERS: the signer {signer} has no account id, so authorship cannot be compared"
+            if review.reviewer_id in account_ids:
                 return f"author-is-decider: {signer} is an author of this change"
         return None
 
@@ -240,9 +254,16 @@ class ReviewersService(BaseBusinessService):
                 continue
             try:
                 found[slug] = await github.read_team(org, slug)
-            except GitHubError as error:
+            except TeamNotReadableError as error:
                 unread[slug] = str(error)
         return found, unread
+
+    async def _hires(self, scope: ReviewersScope | None) -> str:
+        """The programme's current hires as role names, to name what the roster was built from."""
+        if scope is None:
+            return "no"
+        found = await self._roles.assignments(scope.holders)
+        return ",".join(f"{item.programme}/{item.role}" for item in found) or "no"
 
     async def _roster(
         self, scope: ReviewersScope | None, rule: GateRule

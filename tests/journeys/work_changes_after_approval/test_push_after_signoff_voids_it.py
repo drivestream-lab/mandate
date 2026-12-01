@@ -46,7 +46,10 @@ async def test_a_push_after_signoff_applies_revised_posts_failure_and_records_th
     ), voided.reason
     posted = pull.gate_decision()
     assert posted is not None and posted.state == "failure"
-    assert "closure/revised" in (await github_app.read_pull_request(pull.ref)).labels, voided.reason
+    labels = (await github_app.read_pull_request(pull.ref)).labels
+    assert "closure/revised" in labels, voided.reason
+    # The void takes the approved label off: no standing signoff, no approved label.
+    assert "closure/approved" not in labels, labels
     voids = await voids_recorded(services, "void:closure:revised")
     assert len(voids) == 1
     assert voids[0].target_version == signed_head and new_head in voids[0].choice
@@ -62,6 +65,7 @@ async def test_a_push_after_signoff_applies_revised_posts_failure_and_records_th
 
     # Only the holder's Approve on the new head restores it; Mandate clears the labels itself.
     pull.add_label(author_token, "closure/revised")
+    pull.signer_labels()  # the void took the approved label off; signing again restores it
     pull.review(signer_token, "APPROVE", pull.attestation())
     again = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert again.state is GateDecisionStateType.SUCCESS and again.head_sha == new_head
@@ -121,6 +125,7 @@ async def test_a_head_that_returns_to_a_signed_commit_needs_the_holder_to_sign_a
     assert back.state is GateDecisionStateType.FAILURE and back.head_sha == signed_head
 
     # Only a signoff given after the void restores it.
+    pull.signer_labels()  # the void took the approved label off; signing again restores it
     pull.review(signer_token, "APPROVE", pull.attestation())
     again = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert again.state is GateDecisionStateType.SUCCESS and again.head_sha == signed_head
@@ -161,6 +166,7 @@ async def test_the_old_approve_on_a_returned_head_is_named_by_the_void_and_does_
     assert back.state is GateDecisionStateType.FAILURE
 
     # A new Approve, a review no void names, does.
+    pull.signer_labels()  # the void took the approved label off; signing again restores it
     pull.review(signer_token, "APPROVE", pull.attestation())
     again = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert again.state is GateDecisionStateType.SUCCESS
@@ -202,6 +208,7 @@ async def test_a_second_holders_earlier_approve_does_not_revive_a_returned_head_
     assert back.state is GateDecisionStateType.FAILURE
 
     # The second holder approving again, after the void, restores it.
+    pull.signer_labels()
     pull.mandate_approves()
     again = await services.check.evaluate_and_post(github_app, pull.ref, rule, STAMP)
     assert again.state is GateDecisionStateType.SUCCESS and again.signer in second

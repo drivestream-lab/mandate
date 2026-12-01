@@ -8,6 +8,7 @@ from src.engine.gates.reviewers_rules import (
     advisory_matches,
     edits_reviewers,
     parse_reviewers,
+    ReviewersRefusal,
     path_matches,
     required_lines,
 )
@@ -35,6 +36,15 @@ _GOLDEN = [
     ("?.txt", "ab.txt", False),
     ("Docs/PRD/", "docs/prd/x.md", True),
     (".github/workflows/", ".github/workflows/ci.yml", True),
+    ("**", "docs/prd/a\nb.md", True),
+    ("**", "docs/prd/a\tb.md", True),
+    ("**", "docs/prd/a\rb.md", True),
+    ("**", "docs/prd/a\u2028b.md", True),
+    ("**/x.md", "a\nb/x.md", True),
+    ("**/x.md", "a/x.md\n", False),
+    ("docs/**/x.md", "docs/a\nb/x.md", True),
+    ("docs/prd/", "docs/prd/a\nb.md", True),
+    ("docs/*.md", "docs/a\nb.md", True),
 ]
 
 
@@ -95,3 +105,17 @@ def test_a_rename_into_or_out_of_a_blocking_path_counts_both_names() -> None:
 def test_a_listing_that_may_be_short_needs_every_blocking_line() -> None:
     entries = parse_reviewers(SANDBOX, ORG)
     assert len(required_lines(entries, _changed("README.md", complete=False))) == 4
+
+
+@pytest.mark.req("REQ-121")
+@pytest.mark.parametrize(
+    "name", ["a\nb.md", "a\tb.md", "a\rb.md", "a\x00b.md", "a\u2028b.md", "a\u2029b.md"]
+)
+def test_a_changed_path_no_pattern_can_name_fails_closed_when_a_blocking_line_exists(
+    name: str,
+) -> None:
+    entries = parse_reviewers(SANDBOX, ORG)
+    with pytest.raises(ReviewersRefusal):
+        required_lines(entries, _changed(f"docs/prd/{name}"))
+    advisory_only = parse_reviewers(b"* @drivestream-lab/t advisory\n", ORG)
+    assert required_lines(advisory_only, _changed(f"docs/prd/{name}")) == ()

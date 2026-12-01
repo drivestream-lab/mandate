@@ -69,7 +69,8 @@ async def test_a_recorded_no_holds_the_merge_across_heads_until_the_reviewer_wit
     await agent_decides(
         services, reviewer, GATE_ROLE, approve_key(pull.ref, pull.head_sha()), "approve"
     )
-    assert (await check())[0] is GateDecisionStateType.SUCCESS
+    state, reason = await check()
+    assert state is GateDecisionStateType.SUCCESS, reason
     assert HOLD not in await labels()
 
     # The reviewer records a no: Mandate applies hold and the check fails.

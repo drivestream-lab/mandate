@@ -74,6 +74,7 @@ async def test_an_upstream_change_applies_stale_and_the_downstream_is_signed_aga
 
     # A new downstream head, signed against the new upstream head, passes; Mandate clears the label.
     new_head = downstream.author_pushes("spec-revised-for-the-prd")
+    downstream.signer_labels()  # the new head's void took the approved label off
     downstream.review(
         signer_token, "APPROVE", downstream.attestation(upstream=[(upstream.ref, upstream_head)])
     )

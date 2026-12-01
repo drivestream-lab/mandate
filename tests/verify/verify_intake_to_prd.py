@@ -41,6 +41,7 @@ from uuid import UUID  # noqa: E402
 
 import pytest  # noqa: E402
 import yaml  # noqa: E402
+from pydantic import BaseModel, ConfigDict  # noqa: E402
 from temporalio.client import Client  # noqa: E402
 
 from src.business_services.gates.gate_decision_check_service import (  # noqa: E402
@@ -389,6 +390,20 @@ def _reviews(repo: str, token: str, number: int) -> list[dict[str, object]]:
     with client(repo, token) as http:
         listing = http.get(f"/pulls/{number}/reviews", params={"per_page": 100}).raise_for_status()
     return [dict(item) for item in listing.json()]
+
+
+class _Account(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    login: str = ""
+
+
+def _login(review: dict[str, object]) -> str:
+    return _Account.model_validate(review.get("user") or {}).login
+
+
+def _is_draft(repo: str, token: str, number: int) -> bool:
+    with client(repo, token) as http:
+        return bool(http.get(f"/pulls/{number}").raise_for_status().json()["draft"])
 
 
 def _gate_states(repo: str, token: str, sha: str) -> list[str]:
@@ -745,6 +760,16 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
         )
         assert blocked.state == "check_failed" and "readiness" in blocked.reason, blocked.reason
         assert pull_state(META, mandate_token, pull.ref.number) == "open"
+        # Nothing of the signoff was applied while readiness is open: no approved label, no
+        # Approve from Mandate's App, and the pull request is still a draft.
+        assert "prd/approved" not in _labels(META, mandate_token, pull.ref.number)
+        app_login = await github_app.app_login()
+        assert not [
+            r
+            for r in _reviews(META, mandate_token, pull.ref.number)
+            if r["state"] == "APPROVED" and _login(r) == app_login
+        ]
+        assert _is_draft(META, mandate_token, pull.ref.number)
 
         async def run_readiness(head: str, tag: str) -> None:
             """Grounded claims, a question only the PM answers, a difference the PM confirms and

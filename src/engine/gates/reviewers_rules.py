@@ -118,9 +118,11 @@ def _entry(number: int, match: re.Match[str], org: str) -> ReviewerEntry:
     path, owner = match.group("path"), match.group("owner")
     mode = ReviewerModeType(match.group("mode"))
     raw = match.group("threshold")
+    if raw is not None and int(raw) == 0:
+        raise ReviewersRefusal(f"REVIEWERS line {number} has threshold=0")
     threshold = int(raw) if raw is not None and mode is ReviewerModeType.BLOCKING else None
-    if threshold is not None and not 1 <= threshold <= MAX_THRESHOLD:
-        raise ReviewersRefusal(f"REVIEWERS line {number} has a threshold outside 1 to 100")
+    if threshold is not None and threshold > MAX_THRESHOLD:
+        raise ReviewersRefusal(f"REVIEWERS line {number} has a threshold above {MAX_THRESHOLD}")
     team = _TEAM_OWNER.fullmatch(owner)
     if team is None and _LOGIN_OWNER.fullmatch(owner) is None:
         raise ReviewersRefusal(f"REVIEWERS line {number} owner {owner} is not @org/team or @login")
@@ -160,7 +162,7 @@ def _regex(pattern: str) -> re.Pattern[str]:
         if not last:
             out.append("/")
     prefix = "" if anchored else "(?:.*/)?"
-    return re.compile(f"^{prefix}{''.join(out)}$")
+    return re.compile(f"{prefix}{''.join(out)}", re.DOTALL)
 
 
 def _fold(text: str) -> str:
@@ -178,7 +180,7 @@ def path_matches(pattern: str, path: str) -> bool:
     for size in range(1, len(parts) + 1):
         if directory_only and size == len(parts):
             break
-        if expression.match("/".join(parts[:size])):
+        if expression.fullmatch("/".join(parts[:size])):
             return True
     return False
 
@@ -192,6 +194,18 @@ def edits_reviewers(paths: Iterable[str]) -> bool:
     return any(_fold(path) in _PROTECTED for path in paths)
 
 
+def _hidden(path: str) -> bool:
+    """True when a path holds a control character or a Unicode line or paragraph separator."""
+    return any(unicodedata.category(c) in {"Cc", "Zl", "Zp"} for c in path)
+
+
+def team_unreadable(status: int | None) -> bool:
+    """Only GitHub's 404 for the team means its membership is unreadable (a missing team, or an
+    App without Members read). A 403, a 429, a 5xx or no status at all is a fault: it fails the
+    check closed with its cause."""
+    return status == 404
+
+
 def required_lines(
     entries: Sequence[ReviewerEntry], changed: ChangedFiles
 ) -> tuple[ReviewerEntry, ...]:
@@ -199,6 +213,10 @@ def required_lines(
     blocking line only (advisory lines never override one). When the listing is incomplete, or
     the change edits REVIEWERS or a CODEOWNERS file, it is every blocking line."""
     lines = blocking(entries)
+    if lines and any(_hidden(path) for path in changed.paths):
+        raise ReviewersRefusal(
+            "a changed path has a control character or line separator, which no pattern can name"
+        )
     if not changed.complete or edits_reviewers(changed.paths):
         return lines
     chosen: dict[int, ReviewerEntry] = {}

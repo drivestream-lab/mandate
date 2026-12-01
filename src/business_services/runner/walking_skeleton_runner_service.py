@@ -628,8 +628,8 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             links,
             decision_links,
             await self._wave(item) if stage is SkeletonStageType.WAVE else None,
-            item.programme,
             await self._readiness_for(item, issue_id),
+            item.programme,
         )
         return CheckedGate(state=outcome.state, head_sha=outcome.head_sha, reason=outcome.reason)
 
@@ -697,8 +697,8 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             links,
             decision_links,
             wave,
-            item.programme,
             await self._readiness_for(item, issue_id),
+            item.programme,
         )
         for _ in range(_EVIDENCE_ATTEMPTS - 1):
             moved = outcome.state is MergeStateType.CHECK_FAILED and _MOVED_SIGNER in outcome.reason
@@ -713,8 +713,8 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
                 links,
                 decision_links,
                 wave,
-                item.programme,
                 await self._readiness_for(item, issue_id),
+                item.programme,
             )
         if outcome.state is MergeStateType.MERGED:
             await self._sealed_calls.reveal(gate_id, True, stamp)
@@ -806,8 +806,8 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             links,
             decision_links,
             await self._wave(item) if await self._is_skeleton(item) else None,
-            item.programme,
             await self._readiness_for(item, issue_id),
+            item.programme,
         )
         return RecheckResult(report=report)
 
