@@ -73,9 +73,9 @@ async def test_an_answer_that_is_not_the_decision_owners_to_this_outline_starts_
     refusals = [r.reasons[0] for r in await records(services, f"outline-intake {slug}")]
     assert sum("not from a decision owner" in reason for reason in refusals) == 1
 
-    # An answer given to another outline's question id is no answer to this one.
+    # Paperclip takes only a question's own id as an answer, so a mismatched id cannot be made
+    # live (the pure rule is unit-tested). Another outline's accepted answer starts nothing here.
     again = await owner.submit(programme, submission(other), role)
-    answer(board_user, again, other, "accept", as_if_for=text)
     still = await owner.settle(programme, submission(other))
     assert still.outcome is OutlineOutcomeType.WAITING
     assert await records(services, "intent decision") == []
