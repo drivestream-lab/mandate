@@ -25,6 +25,7 @@ from src.engine.gates.voiding_rules import (
     revised_role,
     review_evidence,
     approved_label_to_remove,
+    other_holder_approve_stands,
     approves_on_head,
     stale_approves_on_head,
     stale_cause,
@@ -126,7 +127,13 @@ class SignoffVoidingService(BaseBusinessService):
             + upstream_evidence(changed),
             stamp,
         )
-        await self._label(github, snapshot, rule, rule.stale_label, False)
+        await self._label(
+            github,
+            snapshot,
+            rule,
+            rule.stale_label,
+            not other_holder_approve_stands(snapshot, rule, signoff.review_id),
+        )
         return stale_failure_reason(rule.stale_label)
 
     async def clear_labels(
@@ -195,10 +202,10 @@ class SignoffVoidingService(BaseBusinessService):
         label: str,
         signoff_voided: bool,
     ) -> None:
-        """Show the void and, when it voids every Approve on the head (a new commit), take the
-        approved label off: the labels never show a signoff that no longer stands. A stale void
-        names one holder's Approve only, so another holder's may still stand with the label.
-        Both steps are idempotent."""
+        """Show the void and, unless a signoff still stands, take the approved label off: the
+        labels never show a signoff that no longer stands. A revised void names every Approve on
+        the head; a stale one names one, so the label stays only while another holder's Approve
+        still stands. Both steps are idempotent."""
         if label not in snapshot.labels:
             await github.add_label(snapshot.ref, label)
         approved = approved_label_to_remove(snapshot.labels, rule) if signoff_voided else None
