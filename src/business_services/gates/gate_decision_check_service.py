@@ -21,7 +21,7 @@ that runs Mandate's polling; nothing schedules it yet.
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple, Protocol
 
-from injector import inject
+from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.artifact_digest_reading import TreeReader, recompute_digests
@@ -31,6 +31,7 @@ from src.business_services.gates.signoff_voiding_service import (
     SignoffVoidingService,
 )
 from src.engine.gates.digest_rules import digest_mismatch
+from src.engine.gates.reviewers_rules import unwired_failure
 from src.engine.gates.gate_decision_rules import (
     digests_failure,
     upstream_not_linked,
@@ -60,7 +61,7 @@ from src.models.evidence_models import (
 )
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
-from src.models.reviewers_models import ReviewersScope
+from src.models.reviewers_models import EnforcementProfileType, ReviewersProgramme
 from src.models.signoff_models import (
     GOVERNED_BRANCHES,
     EscalationNote,
@@ -101,7 +102,7 @@ class _Scope(NamedTuple):
     links: tuple[ArtifactLink, ...]
     decision_links: tuple[DecisionLink, ...]
     wave: WaveEvidence | None = None
-    reviewers: ReviewersScope | None = None
+    reviewers: ReviewersProgramme | None = None
 
 
 class GitHubGateClient(PullRequestReader, ReviewersClient, TreeReader, Protocol):
@@ -136,8 +137,10 @@ class GateDecisionCheckService(BaseBusinessService):
         signoffs: SignoffService,
         voiding: SignoffVoidingService,
         reviewers: ReviewersService | None = None,
+        profile: NoInject[EnforcementProfileType] = EnforcementProfileType.MANDATE,
     ) -> None:
         super().__init__()
+        self._profile = profile
         self._signoffs = signoffs
         self._voiding = voiding
         self._reviewers = reviewers
@@ -152,7 +155,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        reviewers: ReviewersScope | None = None,
+        reviewers: ReviewersProgramme | None = None,
     ) -> GateDecisionOutcome:
         """Decide pass or fail by the rule, record the signoff, post on the head.
 
@@ -199,7 +202,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        reviewers: ReviewersScope | None = None,
+        reviewers: ReviewersProgramme | None = None,
     ) -> RecheckReport:
         """Re-evaluate every open pull request into a governed branch of these repos.
 
@@ -352,9 +355,10 @@ class GateDecisionCheckService(BaseBusinessService):
         stamp: VersionStamp,
         may_record: bool,
     ) -> str | None:
-        """The reason REVIEWERS fails this head, or None (also None when no service is wired)."""
+        """The reason REVIEWERS fails this head, or None. Under the mandate profile a check built
+        without the REVIEWERS service fails: REVIEWERS is never skipped."""
         if self._reviewers is None:
-            return None
+            return unwired_failure(self._profile)
         return await self._reviewers.failure(
             github, snapshot, rule, signoff.signer, scope.reviewers, stamp, may_record
         )

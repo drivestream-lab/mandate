@@ -37,7 +37,7 @@ from src.engine.gates.voiding_rules import revised_roles, stale_roles
 from src.infra_services.github_app_service import GitHubError
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
-from src.models.reviewers_models import ReviewersScope
+from src.models.reviewers_models import ReviewersProgramme
 from src.models.signoff_models import (
     ArtifactLink,
     DecisionLink,
@@ -98,7 +98,7 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        reviewers: ReviewersScope | None = None,
+        reviewers: ReviewersProgramme | None = None,
     ) -> MergeOutcome:
         """Run the check and, at L2 and L3 only, sign as Mandate's App and merge.
 
@@ -178,7 +178,7 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink],
         decision_links: Sequence[DecisionLink],
         wave: WaveEvidence | None,
-        reviewers: ReviewersScope | None,
+        reviewers: ReviewersProgramme | None,
     ) -> GateDecisionOutcome:
         return await self._checks.evaluate_and_post(
             github, ref, rule, stamp, all_rules, links, decision_links, wave, reviewers

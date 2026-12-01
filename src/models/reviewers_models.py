@@ -3,6 +3,7 @@ a role agent's recorded decision count."""
 
 from collections.abc import Mapping
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -10,6 +11,15 @@ from src.models.gate_models import GateClassType
 from src.models.role_models import RoleCard
 
 _NON_BLANK = r"\S"
+
+
+class EnforcementProfileType(StrEnum):
+    """The delivery contract's enforcement profiles. `mandate` enforces REVIEWERS in full here;
+    `github` leaves it to GitHub's own required approvals and only direct test constructions
+    that are not about REVIEWERS use it."""
+
+    MANDATE = "mandate"
+    GITHUB = "github"
 
 
 class ReviewerModeType(StrEnum):
@@ -123,6 +133,22 @@ class TeamMembers(BaseModel):
     team_id: int
     slug: str
     member_ids: frozenset[int]
+
+
+class ReviewersProgramme(BaseModel):
+    """Which programme a pull request belongs to, as the caller knows it: where its configuration
+    is pinned and who the work item is. The check reads the rest (role to team binding, role
+    cards, producing agents) from that pin and the ledger, so a fault reading it fails the check."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    meta_repo: str = Field(pattern=_NON_BLANK)
+    meta_commit: str = Field(pattern=r"^[0-9a-f]{40}$", description="The programme's pinned commit")
+    programme: str = Field(
+        pattern=_NON_BLANK, description="The programme slug hires are recorded on"
+    )
+    work_item_id: UUID
+    holders: frozenset[str] = Field(description="Who decided the hires")
 
 
 class ReviewersScope(BaseModel):

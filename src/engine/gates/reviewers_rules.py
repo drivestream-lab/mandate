@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from src.models.ledger_models import DecisionRecord, RungType
 from src.models.reviewers_models import (
+    EnforcementProfileType,
     AuthorSet,
     Authorship,
     ChangedFiles,
@@ -22,13 +23,12 @@ from src.models.reviewers_models import (
 )
 from src.models.role_models import RoleAssignment, RoleCard
 from src.models.gate_models import GateClassType
-from src.models.signoff_models import PullReview, ReviewerKindType, ReviewStateType
+from src.models.signoff_models import GateIdType, PullReview, ReviewerKindType, ReviewStateType
 
 MAX_BYTES = 64 * 1024
 MAX_THRESHOLD = 100
 APPROVE = "approve"
 NO = "no"
-RELEASED = "released"
 HOLD_LABEL = "hold"
 
 _ENTRY = re.compile(
@@ -50,6 +50,29 @@ matches all of them protects everything and is refused."""
 _PROTECTED = frozenset({"reviewers", "codeowners", ".github/codeowners", "docs/codeowners"})
 _CO_AUTHOR = re.compile(r"^co-authored-by:\s*.*<([^>]*)>\s*$", re.IGNORECASE | re.MULTILINE)
 _NOREPLY = re.compile(r"^(\d+)\+[^@\s]+@users\.noreply\.github\.com$", re.IGNORECASE)
+
+
+_GATE_CLASS = {
+    GateIdType.PRD: GateClassType.INTENT,
+    GateIdType.SPEC: GateClassType.DESIGN,
+    GateIdType.WAVE: GateClassType.VERIFICATION,
+    GateIdType.RELEASE: GateClassType.VERIFICATION,
+    GateIdType.ROLLOUT: GateClassType.VERIFICATION,
+    GateIdType.CLOSURE: GateClassType.HOUSEKEEPING,
+}
+"""The class of each merge gate in the delivery contract (prayog-skills v3.0.0-rc.1)."""
+
+
+def unwired_failure(profile: EnforcementProfileType) -> str | None:
+    """What a check built without the REVIEWERS service answers: under the mandate profile a
+    failure, never a skip; only the github profile, where GitHub enforces reviewers, passes."""
+    if profile is EnforcementProfileType.GITHUB:
+        return None
+    return "REVIEWERS cannot be enforced: no REVIEWERS service is wired under profile mandate"
+
+
+def gate_class_of(gate: GateIdType) -> GateClassType:
+    return _GATE_CLASS[gate]
 
 
 class ReviewersRefusal(ValueError):
@@ -281,23 +304,31 @@ def counts_as_reviewer(
         and record.role == assignment.role
         and record.choice == APPROVE
         and record.target_version == key
-        and assignment.programme == programme
-        and any(
-            card.role == assignment.role
-            and card.digest() == assignment.card_digest
-            and gate_class in card.gates_held
-            for card in cards
-        )
+        and holds_gate(assignment, cards, gate_class, programme)
     )
 
 
-def binding_problem(role_teams: Mapping[str, str]) -> str | None:
-    """Why the role to team binding cannot be used, or None: two roles on one team are
-    ambiguous."""
-    teams = [team.lower() for team in role_teams.values()]
-    if len(set(teams)) != len(teams):
-        return "two delivery roles are bound to one team"
-    return None
+def agent_hold_key(programme: str, repo: str, number: int, gate: str, pattern: str) -> str:
+    """The ledger target of an agent's standing word on a pattern across the pull request's
+    heads: a recorded no here holds until the same agent approves or withdraws."""
+    digest = hashlib.sha256(pattern.encode()).hexdigest()[:16]
+    return f"reviewers-hold:{programme}:{repo}#{number}:{gate}:{digest}"
+
+
+def holds_gate(
+    assignment: RoleAssignment,
+    cards: Sequence[RoleCard],
+    gate_class: GateClassType,
+    programme: str,
+) -> bool:
+    """True when the agent is hired on this programme with the card its hire was decided on
+    (exact digest) and that card holds the gate class."""
+    return assignment.programme == programme and any(
+        card.role == assignment.role
+        and card.digest() == assignment.card_digest
+        and gate_class in card.gates_held
+        for card in cards
+    )
 
 
 def missing_approvals(
@@ -354,8 +385,8 @@ def decisions_to_record(
     return tuple(out)
 
 
-def hold_reason(reviewer: int, entry: ReviewerEntry) -> str:
+def hold_reason(reviewer: str, entry: ReviewerEntry) -> str:
     return (
-        f"a recorded no from account {reviewer} stands on {entry.path} ({entry.owner}); that "
-        "reviewer approves again or withdraws it, or a gate holder releases it"
+        f"a recorded no from {reviewer} stands on {entry.path} ({entry.owner}); only that "
+        "reviewer's later approve or recorded withdrawal clears it"
     )

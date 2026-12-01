@@ -13,21 +13,24 @@ from typing import Protocol
 from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.reviewers_scope_service import ReviewersScopeService
 from src.business_services.gates.signoff_voiding_service import LabelClient
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.roles.role_service import RoleService
 from src.engine.gates.reviewers_rules import (
     HOLD_LABEL,
     NO,
+    agent_hold_key,
+    holds_gate,
     ReviewersRefusal,
     advisory_matches,
     agent_decision_key,
     approving_people,
     author_set,
-    binding_problem,
     blocking,
     counts_as_reviewer,
     decisions_to_record,
+    gate_class_of,
     edits_reviewers,
     hold_reason,
     missing_approvals,
@@ -39,13 +42,15 @@ from src.engine.gates.reviewers_rules import (
 from src.infra_services.github_app_service import GitHubError
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
-from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference
+from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
+from src.models.role_models import RoleAssignment
 from src.models.reviewers_models import (
     Authorship,
     ChangedFiles,
     RepositoryFile,
     ReviewerEntry,
     ReviewerModeType,
+    ReviewersProgramme,
     ReviewersScope,
     ReviewersSource,
     TeamMembers,
@@ -62,6 +67,8 @@ REVIEWERS_PATH = "REVIEWERS"
 DEVELOP = "develop"
 _WORKFLOW = "reviewers/1"
 _SOURCE = "github-review"
+REVIEW_EVIDENCE = "github-review"
+TEAM_EVIDENCE = "github-team"
 _HOLD_ROLE = "reviewers:hold"
 _APPLIED = "applied"
 _CLEARED = "cleared"
@@ -91,18 +98,17 @@ def pull_key(ref: PullRequestRef) -> str:
     return f"reviewers:{ref.repo}#{ref.number}"
 
 
-def release_role(account_id: int) -> str:
-    return f"reviewers:release:{hashlib.sha256(str(account_id).encode()).hexdigest()[:16]}"
-
-
 class ReviewersService(BaseBusinessService):
     """Decides the REVIEWERS condition of mandate/gate-decision."""
 
     @inject
-    def __init__(self, ledger: LedgerAppendService, roles: RoleService) -> None:
+    def __init__(
+        self, ledger: LedgerAppendService, roles: RoleService, scopes: ReviewersScopeService
+    ) -> None:
         super().__init__()
         self._ledger = ledger
         self._roles = roles
+        self._scopes = scopes
 
     async def failure(
         self,
@@ -110,13 +116,13 @@ class ReviewersService(BaseBusinessService):
         snapshot: PullRequestSnapshot,
         rule: GateRule,
         signer: str,
-        scope: ReviewersScope | None,
+        programme: ReviewersProgramme | None,
         stamp: VersionStamp,
         may_record: bool,
     ) -> str | None:
         """The reason the REVIEWERS condition fails on this head, or None when it holds."""
         try:
-            return await self._failure(github, snapshot, rule, signer, scope, stamp, may_record)
+            return await self._failure(github, snapshot, rule, signer, programme, stamp, may_record)
         except ReviewersRefusal as refusal:
             return f"REVIEWERS: {refusal}"
         except GitHubError as error:
@@ -128,11 +134,16 @@ class ReviewersService(BaseBusinessService):
         snapshot: PullRequestSnapshot,
         rule: GateRule,
         signer: str,
-        scope: ReviewersScope | None,
+        programme: ReviewersProgramme | None,
         stamp: VersionStamp,
         may_record: bool,
     ) -> str | None:
         ref, head, org = snapshot.ref, snapshot.head_sha, snapshot.owner
+        scope = (
+            await self._scopes.build(programme, gate_class_of(rule.gate))
+            if programme is not None
+            else None
+        )
         source = await self._read_source(github, ref.repo)
         entries = parse_reviewers(source.content, org)
         changed = await github.list_changed_files(ref)
@@ -151,7 +162,8 @@ class ReviewersService(BaseBusinessService):
             return authored
         recorded = advisory_matches(entries, changed)
         teams = await self._teams(github, org, (*blocking(entries), *recorded))
-        agents = await self._agents(github, snapshot, rule, scope, required, teams)
+        roster = await self._roster(scope, rule)
+        agents = await self._approving_agents(snapshot, rule, scope, roster, required)
         approvers = approving_people(snapshot.reviews, head)
         for line in required:
             reason = missing_approvals(
@@ -165,7 +177,14 @@ class ReviewersService(BaseBusinessService):
             if reason is not None:
                 return f"REVIEWERS (develop {source.develop_sha[:12]}, file {source.blob_sha[:12]}): {reason}"
         return await self._holds(
-            github, snapshot, rule, (*blocking(entries), *recorded), teams, stamp, may_record
+            github,
+            snapshot,
+            rule,
+            (*blocking(entries), *recorded),
+            teams,
+            (scope, roster),
+            stamp,
+            may_record,
         )
 
     async def _read_source(self, github: ReviewersClient, repo: str) -> ReviewersSource:
@@ -217,27 +236,36 @@ class ReviewersService(BaseBusinessService):
                 found[slug] = await github.read_team(org, slug)
         return found
 
-    async def _agents(
+    async def _roster(
+        self, scope: ReviewersScope | None, rule: GateRule
+    ) -> tuple[tuple[RoleAssignment, str], ...]:
+        """The agents who may stand for a team at this gate: the gate is at L2, the agent is
+        hired now on this programme in a role the harness binds to a team, and the card its hire
+        was decided on holds the gate class. Each is paired with its team's slug."""
+        if scope is None or rule.rung is not RungType.L2:
+            return ()
+        slug_of = {role: team.lower() for role, team in scope.role_teams.items()}
+        return tuple(
+            (item, slug_of[item.role])
+            for item in await self._roles.assignments(scope.holders)
+            if item.role in slug_of
+            and holds_gate(item, scope.cards, scope.gate_class, scope.programme)
+        )
+
+    async def _approving_agents(
         self,
-        github: ReviewersClient,
         snapshot: PullRequestSnapshot,
         rule: GateRule,
         scope: ReviewersScope | None,
+        roster: Sequence[tuple[RoleAssignment, str]],
         required: Sequence[ReviewerEntry],
-        teams: Mapping[str, TeamMembers],
     ) -> dict[int, frozenset[str]]:
-        """The agents whose recorded decision counts for each required line (L2 only)."""
-        if scope is None or not required:
-            return {}
-        problem = binding_problem(scope.role_teams)
-        if problem is not None:
-            raise ReviewersRefusal(problem)
+        """The agents whose recorded approve counts for each required line: their own entry on
+        the key fixing programme, repository, pull request, head, gate and pattern."""
         found: dict[int, set[str]] = {}
-        slug_of = {role: team.lower() for role, team in scope.role_teams.items()}
-        for assignment in await self._roles.assignments(scope.holders):
-            slug = slug_of.get(assignment.role)
-            if slug is None or assignment.programme != scope.programme:
-                continue
+        if scope is None:
+            return {}
+        for assignment, slug in roster:
             for line in required:
                 if line.team_slug != slug:
                     continue
@@ -271,10 +299,12 @@ class ReviewersService(BaseBusinessService):
         rule: GateRule,
         lines: Sequence[ReviewerEntry],
         teams: Mapping[str, TeamMembers],
+        agents: tuple[ReviewersScope | None, Sequence[tuple[RoleAssignment, str]]],
         stamp: VersionStamp,
         may_record: bool,
     ) -> str | None:
-        """Record what the owners' reviewers said, then fail while a recorded blocking no stands."""
+        """Record what the owners' reviewers said, then fail while a recorded blocking no stands:
+        a team member's CHANGES_REQUESTED, or a hired agent's own recorded no."""
         key = pull_key(snapshot.ref)
         standing = standing_reviews(snapshot.reviews)
         by_person: dict[int, list[PullReview]] = {}
@@ -292,12 +322,45 @@ class ReviewersService(BaseBusinessService):
                 role = pattern_role(line.mode, line)
                 actor = reviewer_actor(person)
                 if may_record:
-                    await self._record_reviews(by_person[person], actor, role, key, rule, stamp)
-                if line.mode is ReviewerModeType.BLOCKING and await self._no_stands(
-                    rule, actor, role, key, person
+                    await self._record_reviews(
+                        by_person[person], actor, role, key, rule, stamp, team
+                    )
+                if (
+                    line.mode is ReviewerModeType.BLOCKING
+                    and await self._ledger.latest_choice(actor, role, key) == NO
                 ):
-                    standing_no = standing_no or hold_reason(person, line)
+                    standing_no = standing_no or hold_reason(f"account {person}", line)
+        scope, roster = agents
+        if scope is not None:
+            standing_no = standing_no or await self._agent_no(snapshot, rule, scope, roster, lines)
         return await self._hold_label(snapshot, github, key, standing_no, stamp, rule, may_record)
+
+    async def _agent_no(
+        self,
+        snapshot: PullRequestSnapshot,
+        rule: GateRule,
+        scope: ReviewersScope,
+        roster: Sequence[tuple[RoleAssignment, str]],
+        lines: Sequence[ReviewerEntry],
+    ) -> str | None:
+        """The reason a hired agent's own recorded no stands on a blocking line of its team."""
+        for assignment, slug in roster:
+            for line in lines:
+                if line.mode is not ReviewerModeType.BLOCKING or line.team_slug != slug:
+                    continue
+                held = agent_hold_key(
+                    scope.programme,
+                    snapshot.ref.repo,
+                    snapshot.ref.number,
+                    rule.gate.value,
+                    line.path,
+                )
+                if (
+                    await self._ledger.latest_choice(assignment.agent_id, assignment.role, held)
+                    == NO
+                ):
+                    return hold_reason(f"agent {assignment.agent_id}", line)
+        return None
 
     async def _record_reviews(
         self,
@@ -307,14 +370,38 @@ class ReviewersService(BaseBusinessService):
         key: str,
         rule: GateRule,
         stamp: VersionStamp,
+        team: TeamMembers | None,
     ) -> None:
+        """Write each review Mandate has not yet recorded for this reviewer and line, citing the
+        review and, for a team owner, the team's id and the digest of its member ids."""
         earlier = await self._ledger.decision_records(actor, role, key)
         seen = max(
-            (int(item.reference.split()[-1]) for record in earlier for item in record.evidence),
+            (
+                int(item.reference.split()[-1])
+                for record in earlier
+                for item in record.evidence
+                if item.kind == REVIEW_EVIDENCE
+            ),
             default=0,
         )
         person = reviews[0].reviewer_id or 0
         for review, choice in decisions_to_record(reviews, {person: seen}):
+            evidence = [
+                EvidenceReference(
+                    kind=REVIEW_EVIDENCE,
+                    reference=f"review {review.review_id}",
+                    digest=hashlib.sha256(str(review.review_id).encode()).hexdigest(),
+                )
+            ]
+            if team is not None:
+                members = ",".join(str(item) for item in sorted(team.member_ids))
+                evidence.append(
+                    EvidenceReference(
+                        kind=TEAM_EVIDENCE,
+                        reference=f"team {team.team_id} {team.slug}",
+                        digest=hashlib.sha256(members.encode()).hexdigest(),
+                    )
+                )
             record = DecisionRecord(
                 actor=actor,
                 role=role,
@@ -322,13 +409,7 @@ class ReviewersService(BaseBusinessService):
                 options_offered=(DecisionOption(option_id=choice, description=choice),),
                 choice=choice,
                 reasons=(f"review {review.review_id} on {review.commit_id}",),
-                evidence=(
-                    EvidenceReference(
-                        kind="github-review",
-                        reference=f"review {review.review_id}",
-                        digest=hashlib.sha256(str(review.review_id).encode()).hexdigest(),
-                    ),
-                ),
+                evidence=tuple(evidence),
                 target_version=key,
                 workflow_version=_WORKFLOW,
                 model_version=_SOURCE,
@@ -337,22 +418,6 @@ class ReviewersService(BaseBusinessService):
             await self._ledger.record_decision_once(
                 record, stamp, "the reviewer changed their review"
             )
-
-    async def _no_stands(
-        self, rule: GateRule, actor: str, role: str, key: str, person: int
-    ) -> bool:
-        """True while the reviewer's newest word is a no that neither they nor a gate holder's
-        recorded release has lifted."""
-        if await self._ledger.latest_choice(actor, role, key) != NO:
-            return False
-        no_at = await self._ledger.latest_decision_sequence(actor, role, key) or 0
-        for holder in sorted(rule.holders):
-            released = await self._ledger.latest_decision_sequence(
-                holder, release_role(person), key
-            )
-            if released is not None and released > no_at:
-                return False
-        return True
 
     async def _hold_label(
         self,

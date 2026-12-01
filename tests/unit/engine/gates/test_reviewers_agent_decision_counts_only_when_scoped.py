@@ -7,12 +7,14 @@ import pytest
 
 from src.engine.gates.reviewers_rules import (
     agent_decision_key,
-    binding_problem,
+    agent_hold_key,
+    gate_class_of,
     counts_as_reviewer,
 )
 from src.models.gate_models import GateClassType
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
 from src.models.role_models import RoleAssignment, RoleBudget, RoleCard
+from src.models.signoff_models import GateIdType
 from tests.unit.engine.gates.reviewers_support import HEAD, OLD_HEAD
 
 _CARD = RoleCard(
@@ -109,6 +111,21 @@ def test_each_missing_condition_refuses() -> None:
 
 
 @pytest.mark.req("REQ-09")
-def test_two_roles_on_one_team_is_an_ambiguous_binding() -> None:
-    assert binding_problem({"a": "Team", "b": "team"}) is not None
-    assert binding_problem({"a": "x", "b": "y"}) is None
+def test_a_standing_word_is_kept_across_heads_but_not_across_gates_or_patterns() -> None:
+    first = agent_hold_key("prog", "r", 1, "spec", "docs/spec/")
+    assert first == agent_hold_key("prog", "r", 1, "spec", "docs/spec/")
+    assert first != agent_hold_key("prog", "r", 1, "prd", "docs/spec/")
+    assert first != agent_hold_key("prog", "r", 1, "spec", "docs/prd/")
+    assert first != agent_hold_key("prog", "r", 2, "spec", "docs/spec/")
+
+
+@pytest.mark.req("REQ-09")
+def test_each_gate_has_the_class_the_contract_gives_it() -> None:
+    assert [gate_class_of(g).value for g in GateIdType] == [
+        "intent",
+        "design",
+        "verification",
+        "verification",
+        "verification",
+        "housekeeping",
+    ]
