@@ -65,6 +65,8 @@ _L0 = GateRule(
     artifact_paths=(ARTIFACT_PATH,),
 )
 
+pytestmark = pytest.mark.gate_app_only
+
 
 def _spec(workflow: str, digest: str) -> WaveEvidenceSpec:
     return WaveEvidenceSpec(

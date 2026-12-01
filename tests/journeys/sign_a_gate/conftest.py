@@ -29,7 +29,12 @@ from tests.journeys.decide_blind_first.test_call_sealed_before_the_holder_sees_t
     throwaway_database,
 )
 from tests.journeys.v3_signoff import ARTIFACT_PATH, signed_attestation_text
-from tests.journeys.journey_support import SANDBOX_REPOS, AppCredentials, SandboxGitHub
+from tests.journeys.journey_support import (
+    SANDBOX_REPOS,
+    AppCredentials,
+    JourneyAppType,
+    SandboxGitHub,
+)
 from tests.journeys.test_agents.conftest import agent_host, desk
 from tests.contract.paperclip.conftest import mandate_identity, paperclip
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
@@ -79,7 +84,7 @@ PUSH_VISIBLE_SECONDS = 240
 STATUS_VISIBLE_SECONDS = 20
 """How long to wait for a posted status to be readable back."""
 
-_SECRETS = Path.home() / ".mandate" / "secrets" / "test"
+_SECRETS = Path.home() / ".mandate" / "secrets" / JourneyAppType.TEST.value
 
 
 class _Created(BaseModel):

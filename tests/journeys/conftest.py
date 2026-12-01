@@ -9,6 +9,12 @@ GitHub work happens only in the sandbox repos and only under this run's namespac
 prefix and an issue title prefix). Teardown deletes every branch and closes every issue under
 that namespace. The test App's credentials are read by path from ~/.mandate/secrets/test/
 (override the folder with MANDATE_TEST_SECRETS_DIR); a token or key is never printed.
+
+MANDATE_JOURNEY_TEST_APP picks which test App a run acts as: test (default, mandate-test), test-2,
+test-3 or test-4, each with its own folder under ~/.mandate/secrets/. The pool Apps spread the
+GitHub hourly quota over parallel runs and do branch, pull request, issue, comment and file work
+only. Journeys marked gate_app_only post or rely on mandate/gate-decision, which the sandbox
+ruleset accepts only from mandate-test; they refuse to start under a pool App.
 """
 
 import os
@@ -24,17 +30,44 @@ import pytest
 
 from tests.journeys.journey_support import (
     AppCredentials,
+    JourneyAppType,
     RunNamespace,
     SandboxGitHub,
     StackAddresses,
+    gate_app_refusal,
+    secrets_folder_for,
+    selected_test_app,
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
 
 
+def _selected_app() -> JourneyAppType:
+    return selected_test_app(os.environ)
+
+
 def _secrets_folder() -> Path:
-    override = os.environ.get("MANDATE_TEST_SECRETS_DIR")
-    return Path(override) if override else Path.home() / ".mandate" / "secrets" / "test"
+    return secrets_folder_for(_selected_app(), os.environ, Path.home())
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "gate_app_only: posts or relies on mandate/gate-decision; runs only as mandate-test",
+    )
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Refuse the whole run, before any stack starts, if a gate journey meets a pool App."""
+    if not any(item.get_closest_marker("gate_app_only") for item in items):
+        return
+    app_id = (_secrets_folder() / "github-app-id").read_text(encoding="utf-8").strip()
+    refusal = gate_app_refusal(_selected_app(), app_id)
+    if refusal is not None:
+        names = sorted(
+            {i.nodeid.split("::")[0] for i in items if i.get_closest_marker("gate_app_only")}
+        )
+        pytest.exit(f"{refusal}\nGate journeys selected: {', '.join(names)}", returncode=2)
 
 
 def _scripts_env(password: str) -> dict[str, str]:

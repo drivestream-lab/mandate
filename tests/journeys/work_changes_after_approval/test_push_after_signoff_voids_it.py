@@ -19,6 +19,8 @@ from tests.journeys.work_changes_after_approval.support import (
     voids_recorded,
 )
 
+pytestmark = pytest.mark.gate_app_only
+
 
 @pytest.mark.req("REQ-42")
 @pytest.mark.req("REQ-63")
