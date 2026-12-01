@@ -35,6 +35,7 @@ class OutlineIntakeResult(BaseModel):
     outcome: OutlineOutcomeType
     gaps: tuple[str, ...] = ()
     initiative_id: str | None = None
+    submitter: str | None = None
     work_item_id: UUID | None = None
     gate_id: UUID | None = None
     issue_id: str | None = None

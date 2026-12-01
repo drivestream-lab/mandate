@@ -13,11 +13,14 @@ in the ledger. Mandate compares typed facts here; it judges nothing.
 """
 
 import hashlib
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid5
 
 from injector import inject
+from sqlalchemy import text
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
@@ -64,7 +67,7 @@ from src.models.ledger_models import (
     LedgerEntryType,
     RungType,
 )
-from src.models.paperclip_models import NewIssue, PaperclipQuestion
+from src.models.paperclip_models import InteractionStatusType, NewIssue, PaperclipQuestion
 from src.models.programme_models import Programme, ProgrammeConfig
 from src.models.signoff_models import MANDATE_ACTOR
 
@@ -75,7 +78,14 @@ _RELEASE_ROLE = "walking-skeleton-release"
 _IDENTITY_VERSION = "recorded-from-source"
 _TYPED_RULE = "typed-rule"
 _NAMESPACE = UUID("3b0d6f3e-6f0a-4a43-9d57-5a1c0f4a7e11")
-_REFUSED, _ASKED, _CREATED, _RETURNED = "refused", "asked", "created", "returned"
+_REFUSED, _ASKED, _CREATED, _RETURNED, _DECLINED = (
+    "refused",
+    "asked",
+    "created",
+    "returned",
+    "declined",
+)
+_SUBMITTER_EVIDENCE = "submitter"
 _BASELINE, _APPROVE_CHANGE = "baseline", "approve"
 _ISSUE_EVIDENCE, _GATE_EVIDENCE, _INITIATIVE_EVIDENCE = "issue", "gate", "initiative"
 _WORK_ITEM_EVIDENCE, _CONFIG_EVIDENCE, _RELEASE_EVIDENCE = (
@@ -146,9 +156,21 @@ class OutlineIntakeService(BaseBusinessService):
         self, programme: Programme, submission: OutlineSubmission, source: DecidingRoleCallSource
     ) -> OutlineIntakeResult:
         """Check an outline and, when it passes, put it to the decision owner. A repeat of an
-        outline already asked or accepted returns where it stands and opens nothing new."""
+        outline already asked, accepted or declined returns where it stands and opens nothing new.
+        Submissions of one outline on one programme run one at a time."""
         slug = programme.config.programme_slug
         digest = outline_digest(submission.text)
+        async with self._exclusive(slug, digest):
+            return await self._submit(programme, submission, source, slug, digest)
+
+    async def _submit(
+        self,
+        programme: Programme,
+        submission: OutlineSubmission,
+        source: DecidingRoleCallSource,
+        slug: str,
+        digest: str,
+    ) -> OutlineIntakeResult:
         if submission.submitter not in self._wiring.leads:
             raise await self._refuse(
                 slug,
@@ -158,19 +180,26 @@ class OutlineIntakeService(BaseBusinessService):
                 403,
             )
         await self._require_unchanged(programme, digest)
-        standard, pinned = await self._standard(programme)
+        standard, pinned = await self._standard(programme, digest)
         gaps = outline_gaps(submission.text, standard)
         if gaps:
             await self._record(
                 slug, digest, _RETURNED, f"outline lacks: {', '.join(gaps)}", MANDATE_ACTOR
             )
             return OutlineIntakeResult(outcome=OutlineOutcomeType.RETURNED, gaps=gaps)
-        initiative = self._initiative_id(slug, digest, pinned.contract.naming)
+        initiative = await self._initiative_id(slug, digest, pinned.contract.naming)
         existing = await self._status(slug, digest)
         if existing is not None:
             return existing
-        await self._require_may_start(programme, pinned.workflow)
-        brief = outline_brief(initiative, digest, submission.text, standard, programme.meta_commit)
+        await self._require_may_start(programme, pinned.workflow, digest)
+        brief = outline_brief(
+            initiative,
+            digest,
+            submission.text,
+            standard,
+            programme.meta_commit,
+            submission.submitter,
+        )
         item = work_item_for(slug, initiative)
         run = await self._paperclip.open_run(str(item), "outline-issue")
         issue = await self._paperclip.create_issue(
@@ -189,17 +218,19 @@ class OutlineIntakeService(BaseBusinessService):
             slug,
             digest,
             _ASKED,
-            f"outline put to the decision owner as {initiative}",
+            f"outline from {submission.submitter} put to the decision owner as {initiative}",
             MANDATE_ACTOR,
             evidence=(
                 _evidence(_INITIATIVE_EVIDENCE, initiative),
                 _evidence(_ISSUE_EVIDENCE, f"{issue.id}:{question.id}"),
                 _evidence(_GATE_EVIDENCE, str(opened.gate_id)),
+                _evidence(_SUBMITTER_EVIDENCE, submission.submitter),
             ),
         )
         return OutlineIntakeResult(
             outcome=OutlineOutcomeType.ASKED,
             initiative_id=initiative,
+            submitter=submission.submitter,
             gate_id=opened.gate_id,
             issue_id=issue.id,
             question_id=question.id,
@@ -209,27 +240,66 @@ class OutlineIntakeService(BaseBusinessService):
         self, programme: Programme, submission: OutlineSubmission
     ) -> OutlineIntakeResult:
         """Read the decision owner's answer, record it once and, when it is an acceptance, create
-        the initiative and start its work item. Repeating it changes nothing."""
+        the initiative and start its work item. Repeating it changes nothing. Settlements of one
+        outline on one programme run one at a time."""
         slug = programme.config.programme_slug
         digest = outline_digest(submission.text)
+        async with self._exclusive(slug, digest):
+            return await self._settle(programme, submission, slug, digest)
+
+    async def _settle(
+        self, programme: Programme, submission: OutlineSubmission, slug: str, digest: str
+    ) -> OutlineIntakeResult:
         status = await self._status(slug, digest)
         if status is None:
-            raise OutlineRefusedError(
-                "OUTLINE_NOT_ASKED", "this outline was never put to a decision", 409
+            raise await self._refuse(
+                slug, digest, "this outline was never put to a decision", "OUTLINE_NOT_ASKED", 409
             )
         if status.outcome in (OutlineOutcomeType.ACCEPTED, OutlineOutcomeType.DECLINED):
             return status
-        if not (status.issue_id and status.question_id and status.gate_id and status.initiative_id):
-            raise OutlineRefusedError(
-                "OUTLINE_STATE_UNREADABLE", "the outline's record is incomplete", 500
+        if not (
+            status.issue_id
+            and status.question_id
+            and status.gate_id
+            and status.initiative_id
+            and status.submitter
+        ):
+            raise await self._refuse(
+                slug, digest, "the outline's record is incomplete", "OUTLINE_STATE_UNREADABLE", 500
             )
-        question = await self._question(status.issue_id, status.question_id)
+        question = await self._question(slug, digest, status.issue_id, status.question_id)
         read = decision_from_answer(question, outline_question_id(digest), self._wiring.holders)
         if read is None:
+            if question.status is InteractionStatusType.ANSWERED:
+                await self._record_once(
+                    slug,
+                    digest,
+                    "the answer is not from a decision owner or not to this outline's question",
+                )
             return status
-        standard, pinned = await self._standard(programme)
+        if read.holder == status.submitter:
+            await self._record_once(
+                slug, digest, f"{read.holder} submitted this outline and cannot accept it"
+            )
+            return status
+        standard, pinned = await self._standard(programme, digest)
+        gaps = outline_gaps(submission.text, standard)
+        if gaps:
+            await self._record(
+                slug,
+                digest,
+                _RETURNED,
+                f"outline no longer meets the pinned standard, it lacks: {', '.join(gaps)}",
+                MANDATE_ACTOR,
+            )
+            return OutlineIntakeResult(outcome=OutlineOutcomeType.RETURNED, gaps=gaps)
         brief = outline_brief(
-            status.initiative_id, digest, submission.text, standard, programme.meta_commit
+            status.initiative_id,
+            digest,
+            submission.text,
+            standard,
+            programme.meta_commit,
+            status.submitter,
         )
         await self._non_merge.record_decision(
             brief,
@@ -240,9 +310,10 @@ class OutlineIntakeService(BaseBusinessService):
             status.gate_id,
         )
         if read.option_id != ACCEPT_OPTION:
+            await self._record(slug, digest, _DECLINED, f"declined by {read.holder}", MANDATE_ACTOR)
             return status.model_copy(update={"outcome": OutlineOutcomeType.DECLINED})
         await self._require_unchanged(programme, digest)
-        await self._require_may_start(programme, pinned.workflow)
+        await self._require_may_start(programme, pinned.workflow, digest)
         item = work_item_for(slug, status.initiative_id)
         await self._runner.start_work_item(programme, item, initiative_entrypoint(pinned.workflow))
         await self._record(
@@ -259,6 +330,18 @@ class OutlineIntakeService(BaseBusinessService):
         return status.model_copy(
             update={"outcome": OutlineOutcomeType.ACCEPTED, "work_item_id": item}
         )
+
+    @asynccontextmanager
+    async def _exclusive(self, slug: str, digest: str) -> AsyncGenerator[None]:
+        """Hold a database lock for this programme and outline while the caller reads, asks and
+        writes, so a parallel call waits and then sees what this one recorded. The lock is
+        released when the transaction that holds it ends."""
+        async with self._postgres.transaction() as session:
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"{_INTAKE_ROLE}:{slug}:{digest}"},
+            )
+            yield
 
     async def record_walking_skeleton_release(
         self, programme: Programme, decided_by: str, merge_reference: str
@@ -310,27 +393,35 @@ class OutlineIntakeService(BaseBusinessService):
 
     # Checks.
 
-    def _initiative_id(self, slug: str, digest: str, naming: Naming | None) -> str:
+    async def _initiative_id(self, slug: str, digest: str, naming: Naming | None) -> str:
         try:
             return initiative_id(slug, digest, naming)
         except OutlineRulesError as error:
-            raise OutlineRefusedError("INITIATIVE_ID_INVALID", str(error), 500) from error
+            raise await self._refuse(
+                slug, digest, str(error), "INITIATIVE_ID_INVALID", 500
+            ) from error
 
-    async def _standard(self, programme: Programme) -> tuple[tuple[str, ...], PinnedContract]:
+    async def _standard(
+        self, programme: Programme, digest: str
+    ) -> tuple[tuple[str, ...], PinnedContract]:
         """The outline standard at the pinned commit, read through the repository access; if the
-        section cannot be parsed nothing is checked and nothing starts."""
+        section cannot be parsed nothing is checked, nothing starts and the refusal is recorded."""
         pinned = await self._readiness.pinned_contract(programme)
         try:
             text = await self._repositories.read_file(pinned.repo, STANDARD_PATH, pinned.commit)
             return parse_outline_standard(text), pinned
         except (RepositoryAccessError, OutlineRulesError) as error:
-            raise OutlineRefusedError(
-                "OUTLINE_STANDARD_UNREADABLE",
+            raise await self._refuse(
+                programme.config.programme_slug,
+                digest,
                 f"the {STANDARD_DOCUMENT} standard cannot be read at {pinned.commit}: {error}",
+                "OUTLINE_STANDARD_UNREADABLE",
                 500,
             ) from error
 
-    async def _require_may_start(self, programme: Programme, workflow: WorkflowDefinition) -> None:
+    async def _require_may_start(
+        self, programme: Programme, workflow: WorkflowDefinition, digest: str
+    ) -> None:
         slug = programme.config.programme_slug
         created = await self._created(slug)
         released = bool(created) and bool(
@@ -343,9 +434,11 @@ class OutlineIntakeService(BaseBusinessService):
         try:
             refusal = walking_skeleton_refusal(workflow, created, released)
         except OutlineRulesError as error:
-            raise OutlineRefusedError("WORKFLOW_UNREADABLE", str(error), 500) from error
+            raise await self._refuse(
+                slug, digest, str(error), "WORKFLOW_UNREADABLE", 500
+            ) from error
         if refusal is not None:
-            raise await self._refuse(slug, slug, refusal, "SKELETON_NOT_RELEASED", 409)
+            raise await self._refuse(slug, digest, refusal, "SKELETON_NOT_RELEASED", 409)
 
     async def _require_unchanged(self, programme: Programme, digest: str) -> None:
         """The configuration read now must be the one last recorded, or its change decided."""
@@ -385,7 +478,7 @@ class OutlineIntakeService(BaseBusinessService):
         records = [
             r
             for r in await self._records(_section(slug, _INTAKE_ROLE))
-            if r.target_version == digest and r.choice in (_ASKED, _CREATED)
+            if r.target_version == digest and r.choice in (_ASKED, _CREATED, _DECLINED)
         ]
         asked = next((r for r in records if r.choice == _ASKED), None)
         if asked is None:
@@ -394,10 +487,16 @@ class OutlineIntakeService(BaseBusinessService):
         issue_id, question_id = refs[_ISSUE_EVIDENCE].split(":")
         initiative, gate = refs[_INITIATIVE_EVIDENCE], UUID(refs[_GATE_EVIDENCE])
         created = [r for r in records if r.choice == _CREATED]
-        outcome = OutlineOutcomeType.ACCEPTED if created else OutlineOutcomeType.WAITING
+        declined = [r for r in records if r.choice == _DECLINED]
+        outcome = OutlineOutcomeType.WAITING
+        if created:
+            outcome = OutlineOutcomeType.ACCEPTED
+        elif declined:
+            outcome = OutlineOutcomeType.DECLINED
         return OutlineIntakeResult(
             outcome=outcome,
             initiative_id=initiative,
+            submitter=refs.get(_SUBMITTER_EVIDENCE),
             work_item_id=work_item_for(slug, initiative) if created else None,
             gate_id=gate,
             issue_id=issue_id,
@@ -412,13 +511,24 @@ class OutlineIntakeService(BaseBusinessService):
             if r.choice == _CREATED
         )
 
-    async def _question(self, issue_id: str, question_id: str) -> PaperclipQuestion:
+    async def _question(
+        self, slug: str, digest: str, issue_id: str, question_id: str
+    ) -> PaperclipQuestion:
         for question in await self._paperclip.list_questions(issue_id):
             if question.id == question_id:
                 return question
-        raise OutlineRefusedError(
-            "OUTLINE_QUESTION_MISSING", f"question {question_id} is gone", 409
+        raise await self._refuse(
+            slug, digest, f"question {question_id} is gone", "OUTLINE_QUESTION_MISSING", 409
         )
+
+    async def _record_once(self, slug: str, digest: str, reason: str) -> None:
+        """Record a refusal of this outline unless the same one is already there."""
+        known = await self._records(_section(slug, _INTAKE_ROLE))
+        if not any(
+            r.choice == _REFUSED and r.target_version == digest and r.reasons == (reason,)
+            for r in known
+        ):
+            await self._record(slug, digest, _REFUSED, reason, MANDATE_ACTOR)
 
     async def _records(self, role: str) -> list[DecisionRecord]:
         async with self._postgres.get_session() as session:

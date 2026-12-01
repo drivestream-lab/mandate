@@ -17,7 +17,7 @@ from src.engine.intake.outline_rules import (
 )
 from src.engine.intake.programme_change_rules import programme_changes
 from src.models.contract_models import Naming, WorkflowDefinition
-from src.models.programme_models import ProgrammeConfig
+from src.models.programme_models import ProgrammeConfig, RoleSetup
 
 _SKILL = (
     Path(__file__).parents[3] / "fixtures" / "outline_intake" / "sign_gate_skill.md"
@@ -116,9 +116,30 @@ def test_nothing_starts_after_the_first_initiative_until_it_is_released() -> Non
         walking_skeleton_refusal(_workflow(None), (), released=True)
 
 
-@pytest.mark.req("REQ-04")
-def test_a_changed_repo_role_owner_or_workflow_version_is_named() -> None:
-    base = ProgrammeConfig.model_validate(
+@pytest.mark.req("REQ-11")
+def test_headings_in_code_fences_and_placeholder_sections_do_not_count() -> None:
+    fenced_standard = "```\n### Document standard at the gate\n- outline: fake\n```\n" + _SKILL
+    assert parse_outline_standard(fenced_standard) == _STANDARD
+    with pytest.raises(OutlineRulesError):
+        parse_outline_standard("```\n### Document standard at the gate\n- outline: a\n```\n")
+    fenced = _outline(skip=("problem",)) + "\n```\n## Problem\nSaid in a fence.\n```\n"
+    assert outline_gaps(fenced, _STANDARD) == ("problem",)
+    for placeholder in ("TBD", "todo", "N/A", "-", "- TBD", "..."):
+        text = _outline(empty=("job",)).replace("## Job\n\n", f"## Job\n\n{placeholder}\n")
+        assert outline_gaps(text, _STANDARD) == ("job",)
+
+
+@pytest.mark.req("REQ-13")
+def test_whitespace_and_heading_case_and_punctuation_do_not_make_a_new_outline() -> None:
+    text = _outline()
+    squashed = text.replace("\n\n", "\n").replace("Something is", "  Something   is")
+    reheaded = text.replace("## Problem", "## PROBLEM:").replace("## Job", "##   job.  ")
+    assert outline_digest(text) == outline_digest(squashed) == outline_digest(reheaded)
+    assert outline_digest(text) != outline_digest(text.replace("Something", "Someone"))
+
+
+def _base() -> ProgrammeConfig:
+    return ProgrammeConfig.model_validate(
         {
             "programme": "P",
             "programme_slug": "p",
@@ -131,14 +152,32 @@ def test_a_changed_repo_role_owner_or_workflow_version_is_named() -> None:
             "starting_rung": "L0",
         }
     )
-    assert programme_changes(base, base) == ()
-    changed = base.model_copy(
-        update={
-            "repos": ("o/meta", "o/svc"),
-            "roles": (),
-            "decision_owners": base.decision_owners.model_copy(update={"intent": "x"}),
-            "workflow": base.workflow.model_copy(update={"version": "v2"}),
-        }
-    )
-    named = programme_changes(base, changed)
-    assert [c.split(":")[0] for c in named] == ["repos", "roles", "owners", "workflow version"]
+
+
+@pytest.mark.req("REQ-04")
+def test_nothing_changed_is_no_change() -> None:
+    assert programme_changes(_base(), _base()) == ()
+
+
+@pytest.mark.req("REQ-04")
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("repos", "repos"),
+        ("roles", "roles"),
+        ("decision_owners", "owners"),
+        ("workflow", "workflow version"),
+    ],
+)
+def test_each_changed_repo_role_owner_or_workflow_version_is_named(
+    field: str, expected: str
+) -> None:
+    base = _base()
+    changed = {
+        "repos": ("o/meta", "o/svc"),
+        "roles": (RoleSetup(name="coder", agent="b"),),
+        "decision_owners": base.decision_owners.model_copy(update={"intent": "x"}),
+        "workflow": base.workflow.model_copy(update={"version": "v2"}),
+    }[field]
+    named = programme_changes(base, base.model_copy(update={field: changed}))
+    assert [c.split(":")[0] for c in named] == [expected]

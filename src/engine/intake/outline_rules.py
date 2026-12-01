@@ -12,7 +12,13 @@ import re
 from collections.abc import Collection
 
 from src.models.contract_models import Naming, WorkflowDefinition
-from src.models.gate_models import BriefOption, GateBrief, GateClassType
+from src.models.gate_models import (
+    BriefOption,
+    GateBrief,
+    GateClassType,
+    UntrustedItem,
+    UntrustedSourceType,
+)
 from src.models.ledger_models import EvidenceReference
 
 STANDARD_HEADING = "Document standard at the gate"
@@ -24,6 +30,8 @@ DECLINE_OPTION = "decline"
 OUTLINE_EVIDENCE = "outline"
 
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+_FENCE = re.compile(r"^\s{0,3}(```+|~~~+)")
+PLACEHOLDERS = frozenset({"tbd", "todo", "n/a", "na", "-", "...", "to do", "to be decided"})
 _SECTION_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
@@ -36,14 +44,33 @@ def section_name(heading: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")
 
 
+def _unfenced(lines: list[str]) -> list[tuple[int, str]]:
+    """The lines outside fenced code blocks, with their positions."""
+    kept: list[tuple[int, str]] = []
+    fence: str | None = None
+    for position, line in enumerate(lines):
+        marker = _FENCE.match(line)
+        if marker is not None:
+            mark = marker.group(1)
+            if fence is None:
+                fence = mark[0]
+            elif mark[0] == fence:
+                fence = None
+            continue
+        if fence is None:
+            kept.append((position, line))
+    return kept
+
+
 def parse_outline_standard(skill_text: str) -> tuple[str, ...]:
     """The sections the pinned skill requires of an outline, or OutlineRulesError."""
-    lines = skill_text.splitlines()
+    lines = [line for _, line in _unfenced(skill_text.splitlines())]
     start = next(
         (
             i
             for i, line in enumerate(lines)
-            if STANDARD_HEADING in line and line.lstrip("# ") != line
+            if (m := _HEADING.match(line))
+            and m.group(1).strip().lower() == STANDARD_HEADING.lower()
         ),
         None,
     )
@@ -72,26 +99,45 @@ def parse_outline_standard(skill_text: str) -> tuple[str, ...]:
     return names
 
 
+def _has_substance(body: list[str]) -> bool:
+    """Some line says something: not blank, not a bullet mark, not a placeholder."""
+    for line in body:
+        words = re.sub(r"^[\s>*+-]+", "", line).strip().lower().rstrip(".")
+        if words and words not in PLACEHOLDERS:
+            return True
+    return False
+
+
 def outline_gaps(text: str, required: Collection[str]) -> tuple[str, ...]:
-    """The required sections that are not a heading with text under it, in the standard's order."""
+    """The required sections that are not a heading with real text under it (a placeholder such
+    as TBD counts as none), in the standard's order. Headings inside code fences are text."""
     present: set[str] = set()
     name: str | None = None
     body: list[str] = []
-    for line in [*text.splitlines(), "# "]:
+    for line in [*(line for _, line in _unfenced(text.splitlines())), "# "]:
         heading = _HEADING.match(line)
         if heading is None:
             body.append(line)
             continue
-        if name is not None and any(part.strip() for part in body):
+        if name is not None and _has_substance(body):
             present.add(name)
         name, body = section_name(heading.group(1)), []
     return tuple(section for section in required if section not in present)
 
 
 def outline_digest(text: str) -> str:
-    """The digest of the outline's content: line endings and trailing space do not change it."""
-    lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
-    return hashlib.sha256("\n".join(lines).strip().encode("utf-8")).hexdigest()
+    """The digest of the outline's content. Whitespace runs and blank lines do not change it, and
+    a heading's case and trailing punctuation do not. Other wording (body case, punctuation) does:
+    a reworded outline is a new outline."""
+    lines: list[str] = []
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        if _HEADING.match(line):
+            line = line.lower().rstrip(" .:;!?,#")
+        lines.append(line)
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
 def initiative_id(programme_slug: str, digest: str, naming: Naming | None) -> str:
@@ -138,15 +184,22 @@ def walking_skeleton_refusal(
 
 
 def outline_brief(
-    initiative: str, digest: str, text: str, standard: tuple[str, ...], meta_commit: str
+    initiative: str,
+    digest: str,
+    text: str,
+    standard: tuple[str, ...],
+    meta_commit: str,
+    submitter: str,
 ) -> GateBrief:
-    """The intent decision put to the decision owner: accept the outline and start the initiative."""
+    """The intent decision put to the decision owner: accept the outline and start the initiative.
+    The outline's text is submitted content: it travels marked and fenced, never in the brief's
+    own words."""
     return GateBrief(
         gate_class=GateClassType.INTENT,
         title=f"Accept outline for {initiative}",
         what_is_decided=(
-            f"Whether this outline starts initiative {initiative} (outline digest {digest}).\n\n"
-            f"{text}"
+            f"Whether the outline submitted by {submitter} starts initiative {initiative} "
+            f"(outline digest {digest}). The outline is shown below, as submitted."
         ),
         options=(
             BriefOption(
@@ -165,4 +218,12 @@ def outline_brief(
         head_sha=meta_commit,
         evidence=(EvidenceReference(kind=OUTLINE_EVIDENCE, reference=initiative, digest=digest),),
         after_signoff="The decision is recorded; acceptance creates the initiative and starts it",
+        untrusted=(
+            UntrustedItem(
+                source=UntrustedSourceType.ISSUE_TEXT,
+                author=submitter,
+                reference=f"outline {initiative}",
+                raw=text,
+            ),
+        ),
     )

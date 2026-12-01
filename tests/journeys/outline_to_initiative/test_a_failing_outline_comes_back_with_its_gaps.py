@@ -21,6 +21,7 @@ from src.models.ledger_models import LedgerEntryType
 from src.models.programme_models import Programme
 from src.models.work_item_models import WorkItemStateType
 from tests.journeys.outline_to_initiative.intake_support import (
+    LEAD,
     answer,
     intake_service,
     outline,
@@ -76,8 +77,20 @@ async def test_only_the_lead_submits_and_a_failing_outline_comes_back_with_its_g
     item = work_item_for(slug, asked.initiative_id)
     async with postgres.get_session() as session:
         assert await WorkItemRepository().get(session, item) is None
-        types = [e.entry_type for e in await services.repository.read_all(session)]
-    assert types.index(LedgerEntryType.SEALED_CALL) < len(types) - 1
+        entries = await services.repository.read_all(session)
+    kinds = [
+        "sealed" if e.entry_type == LedgerEntryType.SEALED_CALL else str(e.payload.get("choice"))
+        for e in entries
+    ]
+    assert kinds.index("sealed") < kinds.index("asked")
+    questions = await paperclip.list_questions(asked.issue_id or "")
+    assert [q.id for q in questions] == [asked.question_id]
+    submitted = [
+        r for r in await records(services, f"outline-intake {slug}") if r.choice == "asked"
+    ]
+    assert [(e.kind, e.reference) for e in submitted[0].evidence if e.kind == "submitter"] == [
+        ("submitter", LEAD)
+    ]
 
     # The decision owner accepts: the decision is recorded under them and the initiative starts
     # on the pinned workflow at the entrypoint of the outline step.

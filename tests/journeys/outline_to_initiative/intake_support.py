@@ -51,8 +51,11 @@ def intake_service(
     paperclip: PaperclipService,
     access: GitHubRepositoryAccessService,
     board_user: BoardUser,
+    leads: frozenset[str] = frozenset({LEAD}),
+    holders: frozenset[str] | None = None,
 ) -> OutlineIntakeService:
-    holders = frozenset({board_user.user_id})
+    """The intake service; the decision owners default to the board user, who answers questions."""
+    holders = frozenset({board_user.user_id}) if holders is None else holders
     return OutlineIntakeService(
         postgres,
         services.ledger,
@@ -62,15 +65,25 @@ def intake_service(
         access,
         step_runner(services, postgres, paperclip, access, holders),
         paperclip,
-        IntakeWiring(leads=frozenset({LEAD}), holders=holders, stamp=STAMP),
+        IntakeWiring(leads=leads, holders=holders, stamp=STAMP),
     )
 
 
-def answer(board_user: BoardUser, asked: OutlineIntakeResult, text: str, option: str) -> None:
-    """The decision owner answers the outline's question in Paperclip."""
+def answer(
+    board_user: BoardUser,
+    asked: OutlineIntakeResult,
+    text: str,
+    option: str,
+    as_if_for: str | None = None,
+) -> None:
+    """The board user answers the outline's question in Paperclip; `as_if_for` answers it under
+    another outline's question id."""
     assert asked.issue_id is not None and asked.question_id is not None
     board_user.answer(
-        asked.issue_id, asked.question_id, outline_question_id(outline_digest(text)), option
+        asked.issue_id,
+        asked.question_id,
+        outline_question_id(outline_digest(as_if_for or text)),
+        option,
     )
 
 

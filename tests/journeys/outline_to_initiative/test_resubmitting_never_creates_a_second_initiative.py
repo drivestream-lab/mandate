@@ -87,5 +87,10 @@ async def test_a_declined_outline_starts_nothing(
     answer(board_user, asked, text, "decline")
     declined = await intake.settle(programme, submission(text))
     assert declined.outcome is OutlineOutcomeType.DECLINED and declined.work_item_id is None
+    again = await intake.submit(programme, submission(text), ScriptedRole(desk))
+    assert again.outcome is OutlineOutcomeType.DECLINED and again.work_item_id is None
     slug = programme.config.programme_slug
-    assert [r.choice for r in await records(services, f"outline-intake {slug}")] == ["asked"]
+    assert [r.choice for r in await records(services, f"outline-intake {slug}")] == [
+        "asked",
+        "declined",
+    ]
