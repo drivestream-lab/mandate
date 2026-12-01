@@ -37,6 +37,7 @@ from src.models.kernel_models import VersionStamp
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType, StoredLedgerEntry
 from src.models.signoff_models import (
     MANDATE_ACTOR,
+    WORK_ITEM_PIN_ROLE,
     GateRule,
     PullRequestSnapshot,
     SignoffAssessment,
@@ -200,6 +201,20 @@ class SignoffService(BaseBusinessService):
             ),
             stamp,
             "the exemption changed",
+        )
+
+    async def skeleton_pinned(self, issue_id: str, work_item_digest: str) -> bool:
+        """True when the ledger pinned a work item with this digest for this issue when it was
+        filed: the one record that makes an item the walking skeleton's."""
+        pin = await self._ledger.latest_decision_record(MANDATE_ACTOR, WORK_ITEM_PIN_ROLE, issue_id)
+        return pin is not None and [e.digest for e in pin.evidence] == [work_item_digest]
+
+    async def readiness_exemption_recorded(self, work_item_id: UUID, head_sha: str) -> bool:
+        """True when the exemption was recorded for this work item and head."""
+        return bool(
+            await self._ledger.decision_records(
+                MANDATE_ACTOR, READINESS_EXEMPTION_ROLE, f"{work_item_id}:{head_sha}"
+            )
         )
 
     async def is_recorded(self, signoff: SignoffReading, rule: GateRule) -> bool:

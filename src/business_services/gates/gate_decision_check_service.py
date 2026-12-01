@@ -115,6 +115,8 @@ class SkeletonExemption(NamedTuple):
 
     work_item_id: UUID
     pull: PullRequestRef
+    issue_id: str
+    work_item_digest: str
 
 
 class _Scope(NamedTuple):
@@ -343,7 +345,9 @@ class GateDecisionCheckService(BaseBusinessService):
         unresolved = await self._voiding.unresolved_no_failure(github, ref, scope.decision_links)
         if unresolved is not None:
             return failure(head, unresolved)
-        unfinished = await self.readiness_failure(scope.readiness, ref, rule, head, stamp)
+        unfinished = await self.readiness_failure(
+            scope.readiness, ref, rule, head, stamp, may_record
+        )
         if unfinished is not None:
             return unfinished
         passed = outcome_after_recording(head, rule, signoff, True)
@@ -376,6 +380,7 @@ class GateDecisionCheckService(BaseBusinessService):
         rule: GateRule,
         head: str,
         stamp: VersionStamp,
+        may_record: bool = True,
     ) -> GateDecisionOutcome | None:
         """For the PRD gate: failure unless the item's readiness stage finished for this head, or
         the walking skeleton's exemption names this very pull request (and is recorded). With
@@ -386,7 +391,12 @@ class GateDecisionCheckService(BaseBusinessService):
         if isinstance(needed, SkeletonExemption):
             if needed.pull != ref:
                 return readiness_not_wired(head, rule)
-            await self._signoffs.record_readiness_exemption(needed.work_item_id, head, stamp)
+            if not await self._signoffs.skeleton_pinned(needed.issue_id, needed.work_item_digest):
+                return failure(head, "the exemption is not for the pinned walking skeleton item")
+            if may_record:
+                await self._signoffs.record_readiness_exemption(needed.work_item_id, head, stamp)
+            elif not await self._signoffs.readiness_exemption_recorded(needed.work_item_id, head):
+                return failure(head, "the readiness exemption was not recorded for this head")
             return None
         if needed is None:
             return readiness_not_wired(head, rule)

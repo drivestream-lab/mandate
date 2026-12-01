@@ -61,16 +61,17 @@ def question_format_refusal(contract_fields: Collection[str]) -> str | None:
 
 def answer_refusal(
     resolver: str | None,
-    raiser: str | None,
+    excluded: frozenset[str],
     people: frozenset[str],
     hired_product_managers: frozenset[str],
 ) -> str | None:
     """None when the resolver is a configured PM person or an agent hired as product manager on
-    the programme; never the raiser. Else why the answer does not count."""
+    the programme and is not excluded (the question's raiser, whoever proposed whether it blocks,
+    and every agent hired as principal engineer there). Else why the answer does not count."""
     if resolver is None:
         return "the question was not answered by anyone Mandate can identify"
-    if resolver == raiser:
-        return f"{resolver} raised the question and cannot answer it"
+    if resolver in excluded:
+        return f"{resolver} raised or proposed on this, or is a principal engineer, so cannot decide it"
     if resolver not in people and resolver not in hired_product_managers:
         return f"{resolver} does not hold the product manager role, so the answer does not count"
     return None
@@ -87,8 +88,13 @@ def citation_refusal(citation: Citation, programme_repos: Collection[str]) -> st
 def lines_refusal(citation: Citation, text: str) -> str | None:
     """Why the cited lines are not within the file, or None."""
     total = len(text.splitlines())
-    if citation.end_line is not None and citation.end_line > total:
-        return f"{citation.path} has {total} lines, not {citation.end_line}"
+    start, end = citation.start_line, citation.end_line
+    if start is not None and end is not None and start > end:
+        return f"line {start} is after line {end}"
+    if start is not None and start > total:
+        return f"{citation.path} has {total} lines, not {start}"
+    if end is not None and end > total:
+        return f"{citation.path} has {total} lines, not {end}"
     return None
 
 
@@ -156,7 +162,9 @@ def fold_events(events: Iterable[ReadinessEvent]) -> ReadinessState:
 
 def _question_after(current: QuestionState, event: ReadinessEvent) -> QuestionState:
     if event.type is ReadinessEventType.BLOCKING_PROPOSED:
-        return current.model_copy(update={"proposed_blocking": event.flag})
+        return current.model_copy(
+            update={"proposed_blocking": event.flag, "proposed_by": event.detail}
+        )
     if event.type is ReadinessEventType.BLOCKING_CONFIRMED:
         return current.model_copy(
             update={
@@ -172,7 +180,8 @@ def _question_after(current: QuestionState, event: ReadinessEvent) -> QuestionSt
 
 
 def finish_blockers(state: ReadinessState, prd_version: str) -> tuple[str, ...]:
-    """Every reason the stage cannot finish yet; none means it can."""
+    """Every reason the stage cannot finish yet; none means it can. Run every time: a stage that
+    once finished is finished only while nothing holds it."""
     reasons: list[str] = []
     if not state.started:
         reasons.append("the stage never started on a validated PRD")

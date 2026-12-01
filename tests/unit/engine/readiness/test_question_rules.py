@@ -90,12 +90,14 @@ def test_a_claim_without_a_citation_is_refused() -> None:
 @pytest.mark.req("REQ-29")
 def test_only_a_product_manager_answers_and_the_contract_format_must_match() -> None:
     people, agents = frozenset({"pm"}), frozenset({"pm-agent"})
-    assert answer_refusal("pm", "pe", people, agents) is None
-    assert answer_refusal("pm-agent", "pe", people, agents) is None
-    assert answer_refusal("someone", "pe", people, agents) is not None
-    assert answer_refusal("tech-lead-agent", "pe", people, agents) is not None
-    assert answer_refusal(None, "pe", people, agents) is not None
-    assert answer_refusal("pm-agent", "pm-agent", people, agents) is not None
+    none = frozenset[str]()
+    assert answer_refusal("pm", frozenset({"pe"}), people, agents) is None
+    assert answer_refusal("pm-agent", frozenset({"pe"}), people, agents) is None
+    assert answer_refusal("someone", none, people, agents) is not None
+    assert answer_refusal("tech-lead-agent", none, people, agents) is not None
+    assert answer_refusal(None, none, people, agents) is not None
+    # The raiser, whoever proposed, and a principal engineer never decide, even when also a PM.
+    assert answer_refusal("pm-agent", frozenset({"pm-agent"}), people, agents) is not None
     assert question_format_refusal(QUESTION_RECORD_FIELDS) is None
     assert question_format_refusal(("question",)) is not None
 
@@ -168,3 +170,35 @@ def test_a_citation_names_a_programme_repo_and_lines_within_the_file() -> None:
     assert citation_refusal(cited, {"other"}) is not None
     assert lines_refusal(cited, "one\ntwo\nthree\n") is None
     assert lines_refusal(cited, "one\ntwo\n") is not None
+
+
+@pytest.mark.req("REQ-30")
+def test_a_stage_that_finished_holds_only_while_nothing_new_blocks_it() -> None:
+    finished = (
+        _event(ReadinessEventType.STARTED),
+        _event(ReadinessEventType.GROUNDED),
+        _event(ReadinessEventType.OUTPUTS_BOUND, outputs=_outputs()),
+        _event(ReadinessEventType.FINISHED),
+    )
+    assert finish_blockers(fold_events(finished), PRD) == ()
+    reopened = fold_events((*finished, _raised("late")))
+    assert reopened.finished
+    assert any("late is open" in r for r in finish_blockers(reopened, PRD))
+
+
+@pytest.mark.req("REQ-28")
+def test_a_start_line_past_the_end_or_after_the_end_line_is_refused() -> None:
+    plain = Citation(
+        type=CitationType.SERVICE_CATALOGUE, repo="svc", path="c.md", start_line=5, commit="c" * 40
+    )
+    assert lines_refusal(plain, "one\ntwo\n") is not None
+    assert lines_refusal(plain, "1\n2\n3\n4\n5\n") is None
+    reversed_lines = Citation.model_construct(
+        type=CitationType.PLATFORM_CONTRACT,
+        repo="svc",
+        path="c.md",
+        start_line=3,
+        end_line=2,
+        commit="c" * 40,
+    )
+    assert lines_refusal(reversed_lines, "1\n2\n3\n") is not None

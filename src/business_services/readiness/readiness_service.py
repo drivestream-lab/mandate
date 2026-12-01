@@ -27,6 +27,7 @@ from src.business_services.programmes.programme_from_meta_service import (
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
+from src.engine.gates.digest_rules import file_digest
 from src.engine.readiness.question_rules import (
     answer_refusal,
     citation_refusal,
@@ -123,29 +124,40 @@ class ReadinessService(BaseBusinessService):
         self._wiring = wiring
 
     async def begin(
-        self, work_item_id: UUID, prd_version: str, pinned: PinnedContract
+        self, work_item_id: UUID, prd_version: str, pinned: PinnedContract, repo: str
     ) -> ReadinessState:
-        """Start the stage once the item's PRD passed validation, on a contract that carries the
-        question format and a round limit. Anything else is refused: there is no default."""
+        """Start the stage for one PRD version (the head the prd gate decides on). The item's PRD
+        must have passed validation and must be readable in `repo` at that exact head, on a
+        contract that carries the question format and a round limit. Anything else is refused."""
         refusal = self._contract_refusal(pinned)
         if refusal is None:
-            async with self._postgres.get_session() as session:
-                valid = [
-                    a
-                    for a in await self._items.artifacts(session, work_item_id)
-                    if a.artifact_name == PRD_ARTIFACT and a.schema_valid
-                ]
-            if not valid:
-                refusal = "the PRD has not passed validation, so readiness cannot start"
+            refusal = await self._prd_refusal(work_item_id, prd_version, repo)
         if refusal is not None:
             raise await self._refuse(work_item_id, prd_version, "READINESS_NOT_STARTABLE", refusal)
         state = await self.state(work_item_id, prd_version)
         if not state.started:
             await self._record(
                 work_item_id,
-                ReadinessEvent(type=ReadinessEventType.STARTED, prd_version=prd_version),
+                ReadinessEvent(
+                    type=ReadinessEventType.STARTED, prd_version=prd_version, detail=repo
+                ),
             )
         return await self.state(work_item_id, prd_version)
+
+    async def _prd_refusal(self, work_item_id: UUID, prd_version: str, repo: str) -> str | None:
+        async with self._postgres.get_session() as session:
+            valid = [
+                a
+                for a in await self._items.artifacts(session, work_item_id)
+                if a.artifact_name == PRD_ARTIFACT and a.schema_valid
+            ]
+        if not valid:
+            return "the PRD has not passed validation, so readiness cannot start"
+        try:
+            await self._repositories.read_file(repo, valid[-1].path, prd_version)
+        except RepositoryAccessError as error:
+            return f"the validated PRD is not at {prd_version}: {error}"
+        return None
 
     async def ground(
         self,
@@ -198,6 +210,7 @@ class ReadinessService(BaseBusinessService):
     ) -> PaperclipQuestion:
         """Record the question in its round and ask it in Paperclip. Only the hired principal
         engineer raises one; a round past the limit is recorded for escalation."""
+        await self._require_unfinished(work_item_id, prd_version)
         await self._require_engineer(work_item_id, prd_version, programme, question.raiser, "ask")
         limit = self._max_rounds(pinned)
         state = await self.state(work_item_id, prd_version)
@@ -241,6 +254,7 @@ class ReadinessService(BaseBusinessService):
         blocks: bool,
     ) -> None:
         """The principal engineer's proposal; it changes nothing until the PM confirms."""
+        await self._require_unfinished(work_item_id, prd_version)
         await self._require_engineer(work_item_id, prd_version, programme, proposer, "propose")
         await self._record(
             work_item_id,
@@ -249,6 +263,7 @@ class ReadinessService(BaseBusinessService):
                 prd_version=prd_version,
                 subject=question_id,
                 flag=blocks,
+                detail=proposer,
             ),
             actor=proposer,
         )
@@ -264,14 +279,19 @@ class ReadinessService(BaseBusinessService):
     ) -> None:
         """Only the PM (a configured person or the agent hired as product manager) confirms
         whether a question blocks, and never the one who raised it."""
+        await self._require_unfinished(work_item_id, prd_version)
         state = await self.state(work_item_id, prd_version)
-        raiser = next(
-            (q.question.raiser for q in state.questions if q.question.question_id == question_id),
-            None,
-        )
-        refusal = await self._pm_refusal(confirmer, raiser, programme)
+        found = next((q for q in state.questions if q.question.question_id == question_id), None)
+        who = () if found is None else (found.question.raiser, found.proposed_by)
+        refusal = await self._pm_refusal(confirmer, who, programme)
         if refusal is not None:
-            raise await self._refuse(work_item_id, prd_version, "ONLY_THE_PM_ANSWERS", refusal)
+            raise await self._refuse(
+                work_item_id,
+                prd_version,
+                "ONLY_THE_PM_ANSWERS",
+                f"{question_id}: {refusal}",
+                once=True,
+            )
         await self._record(
             work_item_id,
             ReadinessEvent(
@@ -304,9 +324,17 @@ class ReadinessService(BaseBusinessService):
                 work_item_id, prd_version, "ANSWER_NOT_FOR_QUESTION", f"no answer to {question_id}"
             )
         resolver = current.resolved_by_user_id or current.resolved_by_agent_id
-        refusal = await self._pm_refusal(resolver, found.question.raiser, programme)
+        refusal = await self._pm_refusal(
+            resolver, (found.question.raiser, found.proposed_by), programme
+        )
         if refusal is not None:
-            raise await self._refuse(work_item_id, prd_version, "ONLY_THE_PM_ANSWERS", refusal)
+            raise await self._refuse(
+                work_item_id,
+                prd_version,
+                "ONLY_THE_PM_ANSWERS",
+                f"{question_id}: {refusal}",
+                once=True,
+            )
         label = next((o.label for o in found.options if o.id == chosen), None)
         if label is None:
             raise await self._refuse(
@@ -334,6 +362,7 @@ class ReadinessService(BaseBusinessService):
         difference: Difference,
     ) -> PaperclipQuestion:
         """Record a difference from product intent and ask the PM to confirm it."""
+        await self._require_unfinished(work_item_id, prd_version)
         await self._require_engineer(work_item_id, prd_version, programme, raiser, "list")
         difference = difference.model_copy(update={"raiser": raiser})
         await self._record(
@@ -381,13 +410,14 @@ class ReadinessService(BaseBusinessService):
             None,
         )
         resolver = current.resolved_by_user_id or current.resolved_by_agent_id
-        refusal = await self._pm_refusal(resolver, raiser, programme)
+        refusal = await self._pm_refusal(resolver, (raiser,), programme)
         if refusal is not None or chosen not in (CONFIRM_OPTION, REJECT_OPTION):
             raise await self._refuse(
                 work_item_id,
                 prd_version,
                 "ONLY_THE_PM_ANSWERS",
-                refusal or f"{chosen} is not an answer to the difference",
+                f"{difference_id}: {refusal or f'{chosen} is not an answer to the difference'}",
+                once=True,
             )
         await self._record(
             work_item_id,
@@ -402,17 +432,34 @@ class ReadinessService(BaseBusinessService):
         return True
 
     async def bind_outputs(
-        self, work_item_id: UUID, prd_version: str, outputs: Sequence[ReadinessOutput]
+        self, work_item_id: UUID, prd_version: str, repo: str, outputs: Sequence[ReadinessOutput]
     ) -> None:
-        """Bind the outputs to the PRD version they came from; one from another version is refused."""
-        stale = [o.type.value for o in outputs if o.prd_version != prd_version]
-        if stale:
-            raise await self._refuse(
-                work_item_id,
-                prd_version,
-                "OUTPUT_FROM_OTHER_PRD_VERSION",
-                f"{', '.join(stale)} came from another PRD version",
+        """Bind the outputs to the PRD version they came from. Each is read in `repo` at that
+        version and its digest recomputed with the contract's rule; a missing file, a digest that
+        differs or an output of another version is refused."""
+        await self._require_unfinished(work_item_id, prd_version)
+        problems = [
+            f"{o.type.value} came from another PRD version"
+            for o in outputs
+            if o.prd_version != prd_version
+        ]
+        for output in outputs:
+            if output.prd_version != prd_version:
+                continue
+            try:
+                text = await self._repositories.read_file(repo, output.path, prd_version)
+            except RepositoryAccessError as error:
+                problems.append(f"{output.type.value} is not at {output.path}: {error}")
+                continue
+            if file_digest(text.encode("utf-8")) != output.digest:
+                problems.append(f"{output.type.value} at {output.path} does not match its digest")
+        if problems:
+            code = (
+                "OUTPUT_FROM_OTHER_PRD_VERSION"
+                if any("another PRD version" in p for p in problems)
+                else "OUTPUT_NOT_AT_PRD_VERSION"
             )
+            raise await self._refuse(work_item_id, prd_version, code, "; ".join(problems))
         await self._record(
             work_item_id,
             ReadinessEvent(
@@ -443,11 +490,18 @@ class ReadinessService(BaseBusinessService):
         return result
 
     async def unfinished_reason(self, work_item_id: UUID, prd_version: str) -> str | None:
-        """Why PRD acceptance must wait, or None once readiness finished for this PRD version.
-        Reads only: the gate check asks this on every evaluation."""
-        if (await self.state(work_item_id, prd_version)).finished:
-            return None
-        return f"readiness has not finished for PRD version {prd_version}"
+        """Why PRD acceptance must wait, or None only when the stage finished for this PRD version
+        and nothing holds it now. The blockers are checked again every time, never taken from the
+        finished event alone. Reads only: the gate check asks this on every evaluation."""
+        state = await self.state(work_item_id, prd_version)
+        if not state.finished:
+            return f"readiness has not finished for PRD version {prd_version}"
+        blockers = finish_blockers(state, prd_version)
+        if blockers:
+            return f"readiness no longer holds for PRD version {prd_version}: " + "; ".join(
+                blockers
+            )
+        return None
 
     async def require_finished(self, work_item_id: UUID, prd_version: str) -> None:
         """Refuse, and record the refusal, unless readiness finished for this PRD version."""
@@ -494,16 +548,28 @@ class ReadinessService(BaseBusinessService):
         await self._roles.require_in_role(action, self._wiring.hiring_holders, self._wiring.stamp)
 
     async def _pm_refusal(
-        self, resolver: str | None, raiser: str | None, programme: str
+        self, resolver: str | None, involved: tuple[str | None, ...], programme: str
     ) -> str | None:
         """Why this is not the PM's word: a configured person, or an agent the ledger shows hired
-        into the product manager role on this programme, and never the one who raised it."""
-        hired = frozenset(
-            item.agent_id
-            for item in await self._roles.assignments(self._wiring.hiring_holders)
-            if item.programme == programme and item.role == PM_ROLE
-        )
-        return answer_refusal(resolver, raiser, self._wiring.product_managers, hired)
+        into the product manager role on this programme, and never one who raised the question or
+        proposed on it, nor any agent hired as principal engineer on the programme."""
+        assignments = await self._roles.assignments(self._wiring.hiring_holders)
+        on_programme = [item for item in assignments if item.programme == programme]
+        hired = frozenset(i.agent_id for i in on_programme if i.role == PM_ROLE)
+        engineers = frozenset(i.agent_id for i in on_programme if i.role == RAISER_ROLE)
+        excluded = engineers | frozenset(x for x in involved if x is not None)
+        return answer_refusal(resolver, excluded, self._wiring.product_managers, hired)
+
+    async def _require_unfinished(self, work_item_id: UUID, prd_version: str) -> None:
+        """Once the stage finished for a PRD version it is closed: a later change needs a new PRD
+        version, which starts its own readiness."""
+        if (await self.state(work_item_id, prd_version)).finished:
+            raise await self._refuse(
+                work_item_id,
+                prd_version,
+                "READINESS_ALREADY_FINISHED",
+                f"readiness finished for PRD version {prd_version}; a change needs a new version",
+            )
 
     async def _current(self, asked: PaperclipQuestion) -> PaperclipQuestion:
         for question in await self._paperclip.list_questions(asked.issue_id):
@@ -537,15 +603,25 @@ class ReadinessService(BaseBusinessService):
         )
 
     async def _refuse(
-        self, work_item_id: UUID, prd_version: str, code: str, detail: str
+        self, work_item_id: UUID, prd_version: str, code: str, detail: str, once: bool = False
     ) -> ReadinessRefusedError:
-        await self._record(
-            work_item_id,
-            ReadinessEvent(
-                type=ReadinessEventType.REFUSED, prd_version=prd_version, detail=f"{code}: {detail}"
-            ),
+        event = ReadinessEvent(
+            type=ReadinessEventType.REFUSED, prd_version=prd_version, detail=f"{code}: {detail}"
         )
+        if not (once and await self._already_refused(work_item_id, event)):
+            await self._record(work_item_id, event)
         return ReadinessRefusedError(code, detail)
+
+    async def _already_refused(self, work_item_id: UUID, event: ReadinessEvent) -> bool:
+        """True when this very refusal is already in the ledger, so a poll records it once."""
+        records = await self._ledger.decision_records(
+            MANDATE_ACTOR, _role(work_item_id), event.prd_version
+        )
+        return any(
+            ReadinessEvent.model_validate_json(r.reasons[0]) == event
+            for r in records
+            if r.choice == ReadinessEventType.REFUSED.value
+        )
 
     async def _record(
         self, work_item_id: UUID, event: ReadinessEvent, actor: str = MANDATE_ACTOR

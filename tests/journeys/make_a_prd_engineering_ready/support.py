@@ -1,16 +1,20 @@
 """Shared pieces of the readiness journeys: the pinned contract, a started work item with a valid
 PRD, a hired principal engineer, and the service wired as the container wires it."""
 
+import base64
 import os
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID, uuid4
+
+import httpx
 
 from src.business_services.programmes.programme_from_meta_service import RepositoryAccess
 from src.business_services.readiness.readiness_service import ReadinessService, ReadinessWiring
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
+from src.engine.gates.digest_rules import file_digest
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
@@ -35,11 +39,13 @@ from tests.journeys.hire_a_role.support import (
     proposal_for,
     role_service,
 )
+from tests.journeys.journey_support import AppCredentials, RunNamespace
 from tests.journeys.sign_a_gate.conftest import BoardUser
 from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.test_agents.conftest import AgentDesk
 
-PRD_VERSION = "f" * 40
+META_REPO = "mandate-sandbox-meta"
+OWNER = "drivestream-lab"
 OPTIONS = (
     QuestionOption(id="all", label="Every follower"),
     QuestionOption(id="active", label="Only active followers"),
@@ -85,6 +91,14 @@ class Stage:
     postgres: PostgresService
     paperclip: PaperclipService
     access: RepositoryAccess
+    repo: str
+    prd_path: str
+    head: str = ""
+    outputs: tuple[ReadinessOutput, ...] = ()
+
+    def at(self, head: str, outputs: tuple[ReadinessOutput, ...]) -> "Stage":
+        """The same stage once its PRD head and the outputs committed there are known."""
+        return replace(self, head=head, outputs=outputs)
 
     def service_for(
         self, product_managers: frozenset[str], holders: frozenset[str]
@@ -112,14 +126,18 @@ def build_service(
     )
 
 
-async def open_stage(
+async def new_stage(
     postgres: PostgresService,
     paperclip: PaperclipService,
     desk: AgentDesk,
     board_user: BoardUser,
     access: RepositoryAccess,
+    repo: str,
+    prd_path: str,
+    work_item_id: UUID,
 ) -> Stage:
-    """Hire a principal engineer for real, start a work item whose PRD is valid, file its issue."""
+    """Hire a principal engineer for real, start a work item whose PRD is valid at `prd_path`
+    in `repo`, and file its issue. The head is set later, by `Stage.at`."""
     services = Services(postgres)
     roles: RoleService = role_service(services)
     engineer = candidate_agent(desk, "Principal engineer candidate")
@@ -133,7 +151,6 @@ async def open_stage(
         "hire",
     )
     assert choice == "hire"
-    work_item_id = uuid4()
     items = WorkItemRepository()
     async with postgres.transaction() as session:
         await items.start(
@@ -149,7 +166,7 @@ async def open_stage(
             NewWorkItemArtifact(
                 work_item_id=work_item_id,
                 artifact_name="prd",
-                path=f"docs/prd/{work_item_id}.md",
+                path=prd_path,
                 author="pm-agent",
                 contract_version="sdd-delivery/v3",
                 schema_valid=True,
@@ -170,7 +187,79 @@ async def open_stage(
         postgres,
         paperclip,
         access,
+        repo,
+        prd_path,
     )
+
+
+def readiness_files(work_item_id: UUID) -> dict[str, bytes]:
+    """The PRD and the five readiness outputs as real file contents, by path."""
+    files = {f"docs/prd/{work_item_id}.md": f"prd {work_item_id}".encode()}
+    for kind in OutputType:
+        files[f"docs/readiness/{work_item_id}/{kind.value}.md"] = (
+            f"{kind.value} {work_item_id}".encode()
+        )
+    return files
+
+
+def outputs_of(files: dict[str, bytes], head: str) -> tuple[ReadinessOutput, ...]:
+    """The five outputs among `files`, with the digest of their real content, bound to `head`."""
+    found: list[ReadinessOutput] = []
+    for kind in OutputType:
+        path = next(p for p in files if p.endswith(f"/{kind.value}.md"))
+        found.append(
+            ReadinessOutput(type=kind, path=path, digest=file_digest(files[path]), prd_version=head)
+        )
+    return tuple(found)
+
+
+def commit_files(
+    credentials: AppCredentials, namespace: RunNamespace, name: str, files: dict[str, bytes]
+) -> str:
+    """Commit the files to a run branch of the sandbox meta repo; return the commit holding all."""
+    token = credentials.installation_token((META_REPO,))
+    with httpx.Client(
+        base_url=f"https://api.github.com/repos/{OWNER}/{META_REPO}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        timeout=30,
+    ) as client:
+        base = client.get("/git/ref/heads/develop").raise_for_status().json()["object"]["sha"]
+        branch = namespace.branch(name)
+        client.post(
+            "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": base}
+        ).raise_for_status()
+        commit = base
+        for path, content in files.items():
+            body = {
+                "message": f"{namespace.prefix} {path}",
+                "content": base64.b64encode(content).decode(),
+                "branch": branch,
+            }
+            commit = str(
+                client.put(f"/contents/{path}", json=body)
+                .raise_for_status()
+                .json()["commit"]["sha"]
+            )
+        return commit
+
+
+async def open_stage(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    desk: AgentDesk,
+    board_user: BoardUser,
+    access: RepositoryAccess,
+    credentials: AppCredentials,
+    namespace: RunNamespace,
+) -> Stage:
+    """A stage whose PRD and outputs are real files committed to a sandbox meta branch."""
+    item = uuid4()
+    files = readiness_files(item)
+    head = commit_files(credentials, namespace, f"readiness-{item.hex[:8]}", files)
+    stage = await new_stage(
+        postgres, paperclip, desk, board_user, access, META_REPO, f"docs/prd/{item}.md", item
+    )
+    return stage.at(head, outputs_of(files, head))
 
 
 def question(question_id: str, raiser: str) -> ProductQuestion:
@@ -227,18 +316,6 @@ def unused_cited_claims() -> tuple[GroundedClaim, ...]:
                 ),
             ),
         ),
-    )
-
-
-def all_outputs(prd_version: str = PRD_VERSION) -> tuple[ReadinessOutput, ...]:
-    return tuple(
-        ReadinessOutput(
-            type=kind,
-            path=f"docs/readiness/{kind.value}.md",
-            digest="b" * 64,
-            prd_version=prd_version,
-        )
-        for kind in OutputType
     )
 
 

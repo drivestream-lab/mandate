@@ -145,6 +145,7 @@ class QuestionState(_Frozen):
     question: ProductQuestion
     options: tuple[QuestionOption, ...]
     proposed_blocking: bool | None = None
+    proposed_by: str | None = None
     confirmed_blocking: bool | None = None
 
 
