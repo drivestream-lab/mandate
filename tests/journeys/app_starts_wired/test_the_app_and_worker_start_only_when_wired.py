@@ -35,6 +35,7 @@ def _environment(
     credentials: AppCredentials,
     stack: StackAddresses,
     without: tuple[str, ...] = (),
+    extra: dict[str, str] | None = None,
 ) -> dict[str, str]:
     folder = credentials.private_key_path.parent
     env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_TOKEN", "GH_TOKEN")}
@@ -48,6 +49,7 @@ def _environment(
             "GITHUB_APP_INSTALLATION_ID_FILE": str(folder / "github-app-installation-id"),
             "GITHUB_APP_PRIVATE_KEY_FILE": str(credentials.private_key_path),
             "RUNNER_TEMPORAL_ADDRESS": stack.temporal_address,
+            "RUNNER_POLL_ISSUE_IDS": '["wired-journey-issue"]',
             "RUNNER_TASK_QUEUE": f"wired-{uuid.uuid4().hex[:8]}",
             "JWT_ALGORITHM": "HS256",
             "JWT_SECRET_KEY": uuid.uuid4().hex,
@@ -56,7 +58,7 @@ def _environment(
     )
     for name in without:
         env.pop(name)
-    return env
+    return env | (extra or {})
 
 
 def _free_port() -> int:
@@ -190,3 +192,28 @@ async def test_a_deployment_missing_a_binding_refuses_to_start_app_and_worker(
     assert worker_code != 0
     assert "refuses to start" in (tmp_path / "worker.log").read_text()
     assert not await _schedule_exists(client, ASSIGNMENT_WATCH_SCHEDULE_ID)
+
+
+def test_a_person_who_is_both_outline_lead_and_holder_stops_the_app(
+    database: str,
+    mandate_identity: MandateIdentity,
+    test_app_credentials: AppCredentials,
+    journey_stack: StackAddresses,
+    tmp_path: Path,
+) -> None:
+    env = _environment(
+        mandate_identity,
+        test_app_credentials,
+        journey_stack,
+        extra={
+            "RUNNER_OUTLINE_LEADS": '["same-person"]',
+            "RUNNER_OUTLINE_HOLDERS": '["same-person"]',
+        },
+    )
+    port = _free_port()
+    with _process(_app_command(port), env, tmp_path / "app.log") as app:
+        assert _wiring_status(port, app) is None
+        code = app.wait(timeout=30)
+
+    assert code != 0
+    assert "same-person" in (tmp_path / "app.log").read_text()

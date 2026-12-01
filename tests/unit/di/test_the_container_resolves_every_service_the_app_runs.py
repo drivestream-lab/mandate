@@ -18,6 +18,7 @@ from src.di.wiring import (
     REQUIRED_SERVICES,
     WiringError,
     gate_check_faults,
+    settings_faults,
     unresolved_faults,
     verify_wiring,
 )
@@ -38,6 +39,7 @@ def deployment_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         "GITHUB_APP_APP_ID_FILE": str(tmp_path / "app-id"),
         "GITHUB_APP_INSTALLATION_ID_FILE": str(tmp_path / "installation-id"),
         "GITHUB_APP_PRIVATE_KEY_FILE": str(tmp_path / "key"),
+        "RUNNER_POLL_ISSUE_IDS": '["an-issue"]',
     }.items():
         monkeypatch.setenv(name, value)
     BaseSettings.clear_instances()
@@ -101,3 +103,28 @@ def test_a_gate_check_without_reviewers_or_off_the_mandate_profile_is_a_fault() 
     assert gate_check_faults(True, EnforcementProfileType.MANDATE) == ()
     assert len(gate_check_faults(False, EnforcementProfileType.MANDATE)) == 1
     assert len(gate_check_faults(True, EnforcementProfileType.GITHUB)) == 1
+
+
+def test_nothing_to_run_is_a_fault() -> None:
+    assert len(settings_faults((), ("a",), ("b",))) == 1
+    assert settings_faults(("issue",), ("a",), ("b",)) == ()
+
+
+def test_one_person_as_outline_lead_and_holder_is_a_fault_naming_the_id() -> None:
+    faults = settings_faults(("issue",), ("a", "b"), ("b", "c"))
+
+    assert len(faults) == 1
+    assert "b" in faults[0]
+    assert "a," not in faults[0]
+
+
+def test_an_overlap_in_the_environment_stops_the_start(
+    deployment_settings: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RUNNER_OUTLINE_LEADS", '["same"]')
+    monkeypatch.setenv("RUNNER_OUTLINE_HOLDERS", '["same"]')
+    BaseSettings.clear_instances()
+    reset_container()
+
+    with pytest.raises(WiringError):
+        verify_wiring(configure_container())

@@ -27,18 +27,31 @@ from src.business_services.programmes.programme_readiness_service import (
 )
 from src.business_services.readiness.readiness_service import ReadinessService
 from src.business_services.roles.role_service import RoleService
+from src.business_services.release.merge_service import MergeService
+from src.business_services.release.unguarded_merge_sweep_service import (
+    UnguardedMergeSweepService,
+)
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.gate_resume_service import GateResumeService, StepStarter
 from src.business_services.runner.step_runner_service import StepRunnerService
 from src.business_services.runner.walking_skeleton_runner_service import (
     WalkingSkeletonRunnerService,
 )
+from src.configs.runner_settings import RunnerSettings
+from src.infra_services.attestation_service import AttestationService
+from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.paperclip_service import PaperclipService
 from src.models.reviewers_models import EnforcementProfileType
 from src.models.wiring_models import WiringReport
 
 REQUIRED_SERVICES: tuple[type[object], ...] = (
+    PaperclipService,
+    GitHubAppService,
+    AttestationService,
     LedgerAppendService,
     SealedCallService,
+    MergeService,
+    UnguardedMergeSweepService,
     GateOpeningService,
     NonMergeDecisionService,
     RoleService,
@@ -86,6 +99,20 @@ def gate_check_faults(reviewers_held: bool, profile: EnforcementProfileType) -> 
     return tuple(faults)
 
 
+def settings_faults(
+    poll_issue_ids: Sequence[str], outline_leads: Sequence[str], outline_holders: Sequence[str]
+) -> tuple[str, ...]:
+    """What is wrong with the runner's settings: nothing to run, or one person on both sides of an
+    outline (the lead could accept their own outline). Ids are named, never other values."""
+    faults: list[str] = []
+    if not poll_issue_ids:
+        faults.append("RUNNER_POLL_ISSUE_IDS is empty: nothing is configured to run")
+    both = sorted(set(outline_leads) & set(outline_holders))
+    if both:
+        faults.append(f"RUNNER_OUTLINE_LEADS and RUNNER_OUTLINE_HOLDERS share {', '.join(both)}")
+    return tuple(faults)
+
+
 def unresolved_faults(outcomes: Mapping[str, Exception | None]) -> tuple[str, ...]:
     """One fault per service whose resolution raised."""
     return tuple(f"{name} cannot be resolved ({_cause(e)})" for name, e in outcomes.items() if e)
@@ -106,6 +133,10 @@ def verify_wiring(container: Injector) -> WiringReport:
     faults = list(unresolved_faults(outcomes))
     if check is not None:
         faults.extend(gate_check_faults(check.holds_reviewers, check.profile))
+    runner = RunnerSettings.get_instance()
+    faults.extend(
+        settings_faults(runner.poll_issue_ids, runner.outline_leads, runner.outline_holders)
+    )
     if faults or check is None:
         raise WiringError(faults)
     return WiringReport(
