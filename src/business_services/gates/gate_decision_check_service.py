@@ -25,9 +25,9 @@ from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.artifact_digest_reading import TreeReader, recompute_digests
+from src.business_services.gates.reviewers_service import ReviewersClient, ReviewersService
 from src.business_services.gates.signoff_service import PullRequestReader, SignoffService
 from src.business_services.gates.signoff_voiding_service import (
-    LabelClient,
     SignoffVoidingService,
 )
 from src.engine.gates.digest_rules import digest_mismatch
@@ -60,6 +60,7 @@ from src.models.evidence_models import (
 )
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
+from src.models.reviewers_models import ReviewersScope
 from src.models.signoff_models import (
     GOVERNED_BRANCHES,
     EscalationNote,
@@ -69,6 +70,7 @@ from src.models.signoff_models import (
     DecisionLink,
     GateRule,
     OpenPull,
+    PullRequestSnapshot,
     RecheckReport,
     SignoffReading,
     UpstreamHead,
@@ -99,9 +101,10 @@ class _Scope(NamedTuple):
     links: tuple[ArtifactLink, ...]
     decision_links: tuple[DecisionLink, ...]
     wave: WaveEvidence | None = None
+    reviewers: ReviewersScope | None = None
 
 
-class GitHubGateClient(PullRequestReader, LabelClient, TreeReader, Protocol):
+class GitHubGateClient(PullRequestReader, ReviewersClient, TreeReader, Protocol):
     """What the check needs from GitHub."""
 
     async def read_head_sha(self, ref: PullRequestRef) -> str: ...
@@ -128,10 +131,16 @@ class GateDecisionCheckService(BaseBusinessService):
     """Evaluates gates on pull requests and posts the results."""
 
     @inject
-    def __init__(self, signoffs: SignoffService, voiding: SignoffVoidingService) -> None:
+    def __init__(
+        self,
+        signoffs: SignoffService,
+        voiding: SignoffVoidingService,
+        reviewers: ReviewersService | None = None,
+    ) -> None:
         super().__init__()
         self._signoffs = signoffs
         self._voiding = voiding
+        self._reviewers = reviewers
 
     async def evaluate_and_post(
         self,
@@ -143,6 +152,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
+        reviewers: ReviewersScope | None = None,
     ) -> GateDecisionOutcome:
         """Decide pass or fail by the rule, record the signoff, post on the head.
 
@@ -151,8 +161,10 @@ class GateDecisionCheckService(BaseBusinessService):
         this one, and `decision_links` the artifacts whose recorded no fails this merge. For a
         gate named in `wave` the check also needs run-signed evidence for this exact head, read
         again on every evaluation, so a head that moved fails until its own evidence is there.
+        REVIEWERS is read from develop and enforced on every evaluation; `reviewers` only adds
+        what lets a hired role agent's recorded decision count at L2.
         """
-        scope = _Scope(all_rules or (rule,), tuple(links), tuple(decision_links), wave)
+        scope = _Scope(all_rules or (rule,), tuple(links), tuple(decision_links), wave, reviewers)
         return await self._evaluate(github, ref, rule, stamp, scope, True)
 
     async def _evaluate(
@@ -176,7 +188,7 @@ class GateDecisionCheckService(BaseBusinessService):
         posted = await self._post(github, ref, outcome)
         if posted.state is not GateDecisionStateType.SUCCESS:
             return posted
-        return await self._confirm_still_holds(github, ref, rule, posted)
+        return await self._confirm_still_holds(github, ref, rule, posted, stamp, scope)
 
     async def recheck_open_gates(
         self,
@@ -187,6 +199,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
+        reviewers: ReviewersScope | None = None,
     ) -> RecheckReport:
         """Re-evaluate every open pull request into a governed branch of these repos.
 
@@ -213,7 +226,7 @@ class GateDecisionCheckService(BaseBusinessService):
                     await self._recheck_one(
                         github,
                         pull,
-                        _Scope(tuple(rules), tuple(links), tuple(decision_links), wave),
+                        _Scope(tuple(rules), tuple(links), tuple(decision_links), wave, reviewers),
                         stamp,
                         outcomes,
                         escalations,
@@ -315,6 +328,11 @@ class GateDecisionCheckService(BaseBusinessService):
         unresolved = await self._voiding.unresolved_no_failure(github, ref, scope.decision_links)
         if unresolved is not None:
             return failure(head, unresolved)
+        held = await self._reviewers_failure(
+            github, snapshot, rule, signoff, scope, stamp, may_record
+        )
+        if held is not None:
+            return failure(head, held)
         passed = outcome_after_recording(head, rule, signoff, True)
         wave_refusal, verified = await self._wave_evidence(scope, ref, rule, head)
         if wave_refusal is not None:
@@ -323,6 +341,23 @@ class GateDecisionCheckService(BaseBusinessService):
         if verified is None:
             return passed
         return with_evidence(passed, verified.tests, verified.run_id, verified.run_attempt)
+
+    async def _reviewers_failure(
+        self,
+        github: GitHubGateClient,
+        snapshot: PullRequestSnapshot,
+        rule: GateRule,
+        signoff: SignoffReading,
+        scope: _Scope,
+        stamp: VersionStamp,
+        may_record: bool,
+    ) -> str | None:
+        """The reason REVIEWERS fails this head, or None (also None when no service is wired)."""
+        if self._reviewers is None:
+            return None
+        return await self._reviewers.failure(
+            github, snapshot, rule, signoff.signer, scope.reviewers, stamp, may_record
+        )
 
     async def _digest_failure(
         self, github: GitHubGateClient, ref: PullRequestRef, head: str, signoff: SignoffReading
@@ -366,11 +401,20 @@ class GateDecisionCheckService(BaseBusinessService):
         ref: PullRequestRef,
         rule: GateRule,
         posted: GateDecisionOutcome,
+        stamp: VersionStamp,
+        scope: _Scope,
     ) -> GateDecisionOutcome:
-        """Read the signoff again after posting success; withdraw the success if it is gone."""
+        """Read the signoff and REVIEWERS again after posting success; withdraw the success if
+        either no longer holds."""
         try:
             snapshot, assessment = await self._signoffs.read_signoff(github, ref, rule)
             withdrawal = withdrawal_for(posted, snapshot.head_sha, assessment)
+            if withdrawal is None and assessment.signoff is not None:
+                held = await self._reviewers_failure(
+                    github, snapshot, rule, assessment.signoff, scope, stamp, False
+                )
+                if held is not None:
+                    withdrawal = failure(snapshot.head_sha, held)
         except Exception as error:
             withdrawal = withdrawal_after_fault(posted, type(error).__name__)
         if withdrawal is None:

@@ -35,6 +35,14 @@ from src.models.gate_models import (
     UnreadContent,
     UntrustedSourceType,
 )
+from src.models.reviewers_models import (
+    Account,
+    Authorship,
+    ChangedFiles,
+    CommitFact,
+    RepositoryFile,
+    TeamMembers,
+)
 from src.models.sweep_models import BranchCommit, CompareResult, HeadStatus, PullMerge
 from src.models.signoff_models import (
     GATE_DECISION_CONTEXT,
@@ -114,6 +122,7 @@ class _Pull(_Record):
 
 
 class _User(_Record):
+    id: int | None = None
     login: str
     type: ReviewerKindType
 
@@ -181,6 +190,41 @@ class _PullCommit(_Record):
     @property
     def committer_login(self) -> str:
         return self.committer.login if self.committer is not None else "ghost"
+
+
+class _AccountRef(_Record):
+    id: int
+    login: str
+    type: str = "User"
+
+
+class _PullFacts(_Record):
+    changed_files: int
+    commits: int
+    user: _AccountRef | None = None
+
+
+class _PullFile(_Record):
+    filename: str
+    previous_filename: str | None = None
+
+
+class _AuthoredCommit(_Record):
+    commit: _CommitBody
+    author: _AccountRef | None = None
+    committer: _AccountRef | None = None
+
+
+class _Contents(_Record):
+    type: str
+    sha: str
+    encoding: str | None = None
+    content: str | None = None
+
+
+class _Team(_Record):
+    id: int
+    slug: str
 
 
 class _ChangedFile(_Record):
@@ -307,8 +351,16 @@ _OPEN_PULLS = TypeAdapter(list[_ListedPull])
 _WRITTEN = TypeAdapter(list[_Written])
 _CHANGED_FILES = TypeAdapter(list[_ChangedFile])
 _COMMITS = TypeAdapter(list[_PullCommit])
+_PULL_FILES = TypeAdapter(list[_PullFile])
+_AUTHORED_COMMITS = TypeAdapter(list[_AuthoredCommit])
+_TEAM_MEMBERS = TypeAdapter(list[_AccountRef])
 
 _MAX_PAGES = 10
+_FILE_PAGES = 30
+_FILE_CAP = 3000
+_COMMIT_PAGES = 3
+_COMMIT_CAP = 250
+_MEMBER_PAGES = 50
 """Pages of 100 read from one listing. Beyond that the brief says entries were not read."""
 
 
@@ -559,11 +611,11 @@ class GitHubAppService(BaseInfraService):
         ]
 
     async def _all[M: BaseModel](
-        self, path: str, adapter: TypeAdapter[list[M]]
+        self, path: str, adapter: TypeAdapter[list[M]], max_pages: int = _MAX_PAGES
     ) -> tuple[list[M], bool]:
-        """Every page of a listing up to _MAX_PAGES; True when more remain beyond that."""
+        """Every page of a listing up to max_pages; True when more remain beyond that."""
         found: list[M] = []
-        for page in range(1, _MAX_PAGES + 1):
+        for page in range(1, max_pages + 1):
             response = await self._get(path, {"per_page": PAGE_SIZE, "page": page})
             try:
                 batch = adapter.validate_json(response.content)
@@ -573,6 +625,65 @@ class GitHubAppService(BaseInfraService):
             if len(batch) < PAGE_SIZE:
                 return found, False
         return found, True
+
+    async def read_repository_file(self, repo: str, path: str, ref: str) -> RepositoryFile:
+        """A path at a commit: its entry kind (file, symlink, submodule, dir), blob and bytes."""
+        api = f"/repos/{self._full_name(repo)}/contents/{quote(path, safe='/')}"
+        item = self._parse(_Contents, await self._get(api, {"ref": ref}))
+        try:
+            data = base64.b64decode(item.content or "") if item.encoding == "base64" else b""
+        except (binascii.Error, ValueError) as error:
+            raise GitHubError(f"{path} at {ref} is not readable") from error
+        return RepositoryFile(kind=item.type, blob_sha=item.sha, content=data)
+
+    async def list_changed_files(self, ref: PullRequestRef) -> ChangedFiles:
+        """Every path the pull request changes (a rename names both, a deletion counts). The
+        listing is complete only when it reaches the count GitHub reports and that count is
+        below GitHub's 3000-file cap."""
+        base = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
+        facts = self._parse(_PullFacts, await self._get(base))
+        files, more = await self._all(f"{base}/files", _PULL_FILES, _FILE_PAGES)
+        paths = {name for item in files for name in (item.filename, item.previous_filename) if name}
+        complete = not more and len(files) == facts.changed_files < _FILE_CAP
+        return ChangedFiles(paths=tuple(sorted(paths)), complete=complete)
+
+    async def read_authorship(self, ref: PullRequestRef) -> Authorship:
+        """The opener and every commit of the pull request, with the accounts GitHub resolved.
+        Complete only when the listing reaches the pull request's commit count (the API stops
+        at 250)."""
+        base = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
+        facts = self._parse(_PullFacts, await self._get(base))
+        listed, more = await self._all(f"{base}/commits", _AUTHORED_COMMITS, _COMMIT_PAGES)
+        return Authorship(
+            opener=_account(facts.user),
+            opener_is_app=facts.user is not None and facts.user.type == "Bot",
+            commits=tuple(
+                CommitFact(
+                    author=_account(item.author),
+                    committer=_account(item.committer),
+                    author_is_app=item.author is not None and item.author.type == "Bot",
+                    committer_is_app=item.committer is not None and item.committer.type == "Bot",
+                    message=item.commit.message,
+                )
+                for item in listed
+            ),
+            complete=not more and len(listed) == facts.commits <= _COMMIT_CAP,
+        )
+
+    async def read_team(self, org: str, slug: str) -> TeamMembers:
+        """A team by id with every member, child teams included, read to the last page. A team
+        GitHub answers under another slug (a rename) or a short listing is an error (role=all is the default: pending invitations are not members).
+        """
+        base = f"/orgs/{org}/teams/{quote(slug, safe='')}"
+        team = self._parse(_Team, await self._get(base))
+        if team.slug.lower() != slug.lower():
+            raise GitHubError(f"team {slug} is now {team.slug}; REVIEWERS must name it")
+        members, more = await self._all(f"{base}/members", _TEAM_MEMBERS, _MEMBER_PAGES)
+        if more:
+            raise GitHubError(f"team {slug} has more members than were read")
+        return TeamMembers(
+            team_id=team.id, slug=team.slug, member_ids=frozenset(m.id for m in members)
+        )
 
     async def post_gate_decision(
         self, repo: str, head_sha: str, state: GateDecisionStateType, description: str
@@ -889,12 +1000,19 @@ class GitHubAppService(BaseInfraService):
             raise GitHubError("unexpected answer from GitHub") from error
 
 
+def _account(item: _AccountRef | None) -> Account | None:
+    if item is None or item.type == "Bot":
+        return None
+    return Account(account_id=item.id, login=item.login)
+
+
 def _to_review(item: _Review, edited: bool) -> PullReview:
     if item.user is None or item.commit_id is None or item.submitted_at is None:
         raise GitHubError("a review is missing its reviewer, commit or time")
     return PullReview(
         review_id=item.id,
         reviewer=item.user.login,
+        reviewer_id=item.user.id,
         reviewer_kind=item.user.type,
         state=item.state,
         commit_id=item.commit_id,
