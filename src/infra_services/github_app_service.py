@@ -35,6 +35,7 @@ from src.models.gate_models import (
     UnreadContent,
     UntrustedSourceType,
 )
+from src.models.issue_copy_models import IssueSnapshot, IssueWrite
 from src.models.sweep_models import BranchCommit, CompareResult, HeadStatus, PullMerge
 from src.models.signoff_models import (
     GATE_DECISION_CONTEXT,
@@ -145,6 +146,21 @@ class _Merged(_Record):
 
 class _Person(_Record):
     login: str
+
+
+class _Issue(_Record):
+    number: int
+    title: str
+    body: str | None = None
+    state: str
+    labels: list[_Label]
+    user: _Person | None = None
+    html_url: str
+    pull_request: JsonValue = None
+
+
+class _IssueSearch(_Record):
+    items: list[_Issue]
 
 
 class _Written(_Record):
@@ -305,11 +321,14 @@ _DOCUMENT = TypeAdapter(dict[str, JsonValue])
 _PROTECTION: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 _OPEN_PULLS = TypeAdapter(list[_ListedPull])
 _WRITTEN = TypeAdapter(list[_Written])
+_ISSUES = TypeAdapter(list[_Issue])
 _CHANGED_FILES = TypeAdapter(list[_ChangedFile])
 _COMMITS = TypeAdapter(list[_PullCommit])
 
 _MAX_PAGES = 10
 """Pages of 100 read from one listing. Beyond that the brief says entries were not read."""
+_ISSUE_PAGES = 100
+"""Pages of 100 issues read when a copy has to be looked for among every issue."""
 
 
 class GitHubAppService(BaseInfraService):
@@ -470,6 +489,56 @@ class GitHubAppService(BaseInfraService):
             page = next_page(page, len(batch))
         return tuple(found)
 
+    async def list_issues(self, repo: str) -> tuple[IssueSnapshot, ...]:
+        """Every issue of the repository, open and closed, pull requests left out. A repository
+        with more issues than the pages read raises: a copy is never judged missing from a
+        partial list."""
+        found, more = await self._all(
+            f"/repos/{self._full_name(repo)}/issues", _ISSUES, {"state": "all"}, _ISSUE_PAGES
+        )
+        if more:
+            raise GitHubError(f"{repo} has more issues than were read")
+        return tuple(_to_issue(item) for item in found if item.pull_request is None)
+
+    async def search_issues(self, repo: str, phrase: str) -> tuple[IssueSnapshot, ...]:
+        """Issues whose body GitHub's index says holds the phrase. The index lags, so a caller
+        checks what it needs in each body and never takes an empty answer as proof of absence."""
+        query = f'repo:{self._full_name(repo)} is:issue in:body "{phrase}"'
+        found = self._parse(_IssueSearch, await self._get("/search/issues", {"q": query}))
+        return tuple(_to_issue(item) for item in found.items if item.pull_request is None)
+
+    async def read_issue(self, repo: str, number: int) -> IssueSnapshot:
+        """One issue; GitHub's refusal (including a missing issue) raises."""
+        path = f"/repos/{self._full_name(repo)}/issues/{number}"
+        item = self._parse(_Issue, await self._get(path))
+        if item.pull_request is not None:
+            raise GitHubError(f"{repo}#{number} is a pull request")
+        return _to_issue(item)
+
+    async def create_issue(self, repo: str, write: IssueWrite) -> IssueSnapshot:
+        """Open an issue. Never repeated on its own: the caller finds by marker before creating."""
+        path = f"/repos/{self._own_repo(repo)}/issues"
+        body = {"title": write.title, "body": write.body, "labels": sorted(write.labels)}
+        response = await self._send("POST", path, None, body, False)
+        self._raise_for_status(response, path)
+        return _to_issue(self._parse(_Issue, response))
+
+    async def update_issue(self, repo: str, number: int, write: IssueWrite) -> IssueSnapshot:
+        """Set an issue's title, body, labels and open or closed state to exactly this."""
+        await self.read_issue(repo, number)  # refuses a pull request before anything is written
+        path = f"/repos/{self._own_repo(repo)}/issues/{number}"
+        body: dict[str, object] = {
+            "title": write.title,
+            "body": write.body,
+            "labels": sorted(write.labels),
+            "state": "open" if write.open else "closed",
+        }
+        if not write.open:
+            body["state_reason"] = "completed"
+        response = await self._send("PATCH", path, None, body, True)
+        self._raise_for_status(response, path)
+        return _to_issue(self._parse(_Issue, response))
+
     async def read_issue_content(self, repo: str, number: int) -> GitHubContent:
         """An issue's text and every comment on it, each with the account that wrote it."""
         base = f"/repos/{self._settings.owner}/{repo}/issues/{number}"
@@ -559,12 +628,16 @@ class GitHubAppService(BaseInfraService):
         ]
 
     async def _all[M: BaseModel](
-        self, path: str, adapter: TypeAdapter[list[M]]
+        self,
+        path: str,
+        adapter: TypeAdapter[list[M]],
+        query: dict[str, int | str] | None = None,
+        max_pages: int = _MAX_PAGES,
     ) -> tuple[list[M], bool]:
         """Every page of a listing up to _MAX_PAGES; True when more remain beyond that."""
         found: list[M] = []
-        for page in range(1, _MAX_PAGES + 1):
-            response = await self._get(path, {"per_page": PAGE_SIZE, "page": page})
+        for page in range(1, max_pages + 1):
+            response = await self._get(path, {**(query or {}), "per_page": PAGE_SIZE, "page": page})
             try:
                 batch = adapter.validate_json(response.content)
             except ValidationError as error:
@@ -673,6 +746,13 @@ class GitHubAppService(BaseInfraService):
     async def read_repository(self, repo: str) -> None:
         """Return when Mandate's App can read the repository; raise GitHubError otherwise."""
         await self._get(f"/repos/{self._full_name(repo)}")
+
+    def _own_repo(self, repo: str) -> str:
+        """A repository of Mandate's own organisation, for a write; another owner is refused."""
+        full = self._full_name(repo)
+        if full.split("/", 1)[0].lower() != self._settings.owner.lower() or full.count("/") != 1:
+            raise GitHubError(f"{repo} is not a repository of {self._settings.owner}")
+        return full
 
     def _full_name(self, repo: str) -> str:
         return repo if "/" in repo else f"{self._settings.owner}/{repo}"
@@ -887,6 +967,18 @@ class GitHubAppService(BaseInfraService):
             return model.model_validate_json(response.content)
         except ValidationError as error:
             raise GitHubError("unexpected answer from GitHub") from error
+
+
+def _to_issue(item: _Issue) -> IssueSnapshot:
+    return IssueSnapshot(
+        number=item.number,
+        title=item.title,
+        body=item.body or "",
+        open=item.state == "open",
+        labels=frozenset(label.name for label in item.labels),
+        author=item.user.login if item.user is not None else "ghost",
+        url=item.html_url,
+    )
 
 
 def _to_review(item: _Review, edited: bool) -> PullReview:
