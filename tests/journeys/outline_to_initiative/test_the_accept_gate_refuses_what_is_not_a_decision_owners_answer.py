@@ -147,3 +147,45 @@ async def test_parallel_submits_and_settles_make_one_question_and_one_initiative
         r for r in await records(services, f"outline-intake {slug}") if r.choice == "created"
     ]
     assert len(created) == 1
+
+
+@pytest.mark.req("REQ-03")
+async def test_two_outlines_settled_in_parallel_start_only_one_before_the_skeleton_is_released(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    repository_access: GitHubRepositoryAccessService,
+    programme: Programme,
+    desk: AgentDesk,
+    board_user: BoardUser,
+) -> None:
+    services = Services(postgres)
+    intake = intake_service(services, postgres, paperclip, repository_access, board_user)
+    role = ScriptedRole(desk)
+    slug = programme.config.programme_slug
+    one, two = outline("Race one"), outline("Race two")
+
+    asked_one = await intake.submit(programme, submission(one), role)
+    asked_two = await intake.submit(programme, submission(two), role)
+    answer(board_user, asked_one, one, "accept")
+    answer(board_user, asked_two, two, "accept")
+
+    settled = await asyncio.gather(
+        intake.settle(programme, submission(one)),
+        intake.settle(programme, submission(two)),
+        return_exceptions=True,
+    )
+    started = [r for r in settled if not isinstance(r, BaseException)]
+    refused = [r for r in settled if isinstance(r, OutlineRefusedError)]
+    assert len(started) == 1 and len(refused) == 1
+    assert started[0].outcome is OutlineOutcomeType.ACCEPTED
+    assert refused[0].code == "SKELETON_NOT_RELEASED"
+    created = [
+        r for r in await records(services, f"outline-intake {slug}") if r.choice == "created"
+    ]
+    assert len(created) == 1
+
+    # Once a decision owner records the release, the other outline can start.
+    await intake.record_walking_skeleton_release(programme, board_user.user_id, "merge-1")
+    waiting_outline = two if started[0].initiative_id == asked_one.initiative_id else one
+    later = await intake.settle(programme, submission(waiting_outline))
+    assert later.outcome is OutlineOutcomeType.ACCEPTED

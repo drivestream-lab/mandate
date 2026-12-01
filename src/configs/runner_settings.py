@@ -18,10 +18,18 @@ class RunnerSettings(BaseSettings):
         default=(), description="Paperclip user ids whose hiring decisions count"
     )
     outline_leads: tuple[str, ...] = Field(
-        default=(), description="Who may submit outlines: the programme leads"
+        default=(),
+        description=(
+            "Who may submit outlines: the programme leads, as Paperclip user ids. A person has "
+            "the same id here and in RUNNER_OUTLINE_HOLDERS, or the lead could accept their own outline"
+        ),
     )
     outline_holders: tuple[str, ...] = Field(
-        default=(), description="Paperclip user ids whose outline and programme decisions count"
+        default=(),
+        description=(
+            "Paperclip user ids whose outline and programme decisions count. A person has the "
+            "same id here and in RUNNER_OUTLINE_LEADS"
+        ),
     )
     poll_issue_ids: tuple[str, ...] = Field(
         default=(), description="Work item issues whose gates and branches are polled"

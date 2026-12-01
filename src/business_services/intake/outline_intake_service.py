@@ -160,7 +160,7 @@ class OutlineIntakeService(BaseBusinessService):
         Submissions of one outline on one programme run one at a time."""
         slug = programme.config.programme_slug
         digest = outline_digest(submission.text)
-        async with self._exclusive(slug, digest):
+        async with self._exclusive(f"{slug}:{digest}"):
             return await self._submit(programme, submission, source, slug, digest)
 
     async def _submit(
@@ -183,8 +183,11 @@ class OutlineIntakeService(BaseBusinessService):
         standard, pinned = await self._standard(programme, digest)
         gaps = outline_gaps(submission.text, standard)
         if gaps:
-            await self._record(
-                slug, digest, _RETURNED, f"outline lacks: {', '.join(gaps)}", MANDATE_ACTOR
+            await self._record_once(
+                slug,
+                digest,
+                f"outline lacks: {', '.join(gaps)} (standard at {pinned.commit})",
+                _RETURNED,
             )
             return OutlineIntakeResult(outcome=OutlineOutcomeType.RETURNED, gaps=gaps)
         initiative = await self._initiative_id(slug, digest, pinned.contract.naming)
@@ -244,7 +247,7 @@ class OutlineIntakeService(BaseBusinessService):
         outline on one programme run one at a time."""
         slug = programme.config.programme_slug
         digest = outline_digest(submission.text)
-        async with self._exclusive(slug, digest):
+        async with self._exclusive(f"{slug}:{digest}"):
             return await self._settle(programme, submission, slug, digest)
 
     async def _settle(
@@ -285,12 +288,12 @@ class OutlineIntakeService(BaseBusinessService):
         standard, pinned = await self._standard(programme, digest)
         gaps = outline_gaps(submission.text, standard)
         if gaps:
-            await self._record(
+            await self._record_once(
                 slug,
                 digest,
+                f"outline no longer meets the pinned standard, it lacks: {', '.join(gaps)} "
+                f"(standard at {pinned.commit})",
                 _RETURNED,
-                f"outline no longer meets the pinned standard, it lacks: {', '.join(gaps)}",
-                MANDATE_ACTOR,
             )
             return OutlineIntakeResult(outcome=OutlineOutcomeType.RETURNED, gaps=gaps)
         brief = outline_brief(
@@ -312,34 +315,37 @@ class OutlineIntakeService(BaseBusinessService):
         if read.option_id != ACCEPT_OPTION:
             await self._record(slug, digest, _DECLINED, f"declined by {read.holder}", MANDATE_ACTOR)
             return status.model_copy(update={"outcome": OutlineOutcomeType.DECLINED})
-        await self._require_unchanged(programme, digest)
-        await self._require_may_start(programme, pinned.workflow, digest)
         item = work_item_for(slug, status.initiative_id)
-        await self._runner.start_work_item(programme, item, initiative_entrypoint(pinned.workflow))
-        await self._record(
-            slug,
-            digest,
-            _CREATED,
-            f"accepted by {read.holder}; {status.initiative_id} started",
-            MANDATE_ACTOR,
-            evidence=(
-                _evidence(_INITIATIVE_EVIDENCE, status.initiative_id),
-                _evidence(_WORK_ITEM_EVIDENCE, str(item)),
-            ),
-        )
+        async with self._exclusive(slug):
+            await self._require_unchanged(programme, digest)
+            await self._require_may_start(programme, pinned.workflow, digest)
+            await self._runner.start_work_item(
+                programme, item, initiative_entrypoint(pinned.workflow)
+            )
+            await self._record(
+                slug,
+                digest,
+                _CREATED,
+                f"accepted by {read.holder}; {status.initiative_id} started",
+                MANDATE_ACTOR,
+                evidence=(
+                    _evidence(_INITIATIVE_EVIDENCE, status.initiative_id),
+                    _evidence(_WORK_ITEM_EVIDENCE, str(item)),
+                ),
+            )
         return status.model_copy(
             update={"outcome": OutlineOutcomeType.ACCEPTED, "work_item_id": item}
         )
 
     @asynccontextmanager
-    async def _exclusive(self, slug: str, digest: str) -> AsyncGenerator[None]:
-        """Hold a database lock for this programme and outline while the caller reads, asks and
-        writes, so a parallel call waits and then sees what this one recorded. The lock is
-        released when the transaction that holds it ends."""
+    async def _exclusive(self, key: str) -> AsyncGenerator[None]:
+        """Hold a database lock on the key while the caller reads, asks and writes, so a parallel
+        call waits and then sees what this one recorded. It is released when the transaction that
+        holds it ends. Always take the outline's lock before the programme's."""
         async with self._postgres.transaction() as session:
             await session.execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-                {"key": f"{_INTAKE_ROLE}:{slug}:{digest}"},
+                {"key": f"{_INTAKE_ROLE}:{key}"},
             )
             yield
 
@@ -349,6 +355,10 @@ class OutlineIntakeService(BaseBusinessService):
         """A decision owner records that the programme's walking skeleton is released, citing the
         merge that released it. Anyone else is refused and the refusal recorded."""
         slug = programme.config.programme_slug
+        async with self._exclusive(slug):
+            await self._record_release(slug, decided_by, merge_reference)
+
+    async def _record_release(self, slug: str, decided_by: str, merge_reference: str) -> None:
         created = await self._created(slug)
         if decided_by not in self._wiring.holders or not created:
             raise await self._refuse(
@@ -521,14 +531,16 @@ class OutlineIntakeService(BaseBusinessService):
             slug, digest, f"question {question_id} is gone", "OUTLINE_QUESTION_MISSING", 409
         )
 
-    async def _record_once(self, slug: str, digest: str, reason: str) -> None:
-        """Record a refusal of this outline unless the same one is already there."""
+    async def _record_once(
+        self, slug: str, digest: str, reason: str, choice: str = _REFUSED
+    ) -> None:
+        """Record a refusal (or return) of this outline unless the same one is already there."""
         known = await self._records(_section(slug, _INTAKE_ROLE))
         if not any(
-            r.choice == _REFUSED and r.target_version == digest and r.reasons == (reason,)
+            r.choice == choice and r.target_version == digest and r.reasons == (reason,)
             for r in known
         ):
-            await self._record(slug, digest, _REFUSED, reason, MANDATE_ACTOR)
+            await self._record(slug, digest, choice, reason, MANDATE_ACTOR)
 
     async def _records(self, role: str) -> list[DecisionRecord]:
         async with self._postgres.get_session() as session:
