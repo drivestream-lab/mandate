@@ -3,7 +3,7 @@
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.models.programme_models import Programme
 
@@ -103,13 +103,21 @@ class StepRunStateType(StrEnum):
 
 
 class StepWorkflowInput(BaseModel):
-    """What starts a work item: the programme it runs in and the entrypoint it begins at."""
+    """What starts a work item at an entrypoint, or carries it on at a node once a gate on its path
+    was decided (`resume_at`). Exactly one of the two is given."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     work_item_id: UUID
     programme: Programme
-    entrypoint: str = Field(min_length=1)
+    entrypoint: str | None = Field(default=None, min_length=1)
+    resume_at: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _one_start(self) -> "StepWorkflowInput":
+        if (self.entrypoint is None) == (self.resume_at is None):
+            raise ValueError("give either an entrypoint or the node to resume at")
+        return self
 
 
 class StepResultInput(BaseModel):
@@ -155,3 +163,23 @@ class StepWorkflowResult(BaseModel):
     node: str
     holder: str | None
     trail: tuple[str, ...]
+
+
+class GateResumeStateType(StrEnum):
+    """What came of a decided gate: the item carried on, it had already, nothing moved, or the
+    resume itself failed (the decision stands and the next settle tries again)."""
+
+    RESUMED = "resumed"
+    ALREADY_RESUMED = "already_resumed"
+    NOT_MOVED = "not_moved"
+    FAILED = "failed"
+
+
+class GateResumeResult(BaseModel):
+    """Where a decided gate sent its work item, and why when it sent it nowhere."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    state: GateResumeStateType
+    node: str | None = None
+    reason: str | None = None

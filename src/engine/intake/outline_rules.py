@@ -164,6 +164,15 @@ def initiative_entrypoint(workflow: WorkflowDefinition) -> str:
     return names[0]
 
 
+def outline_gate(workflow: WorkflowDefinition) -> str:
+    """The gate that decides the outline: the first gate of the initiative kind's graph."""
+    kind = workflow.kinds.get(INITIATIVE_KIND)
+    gate = next((b.id for b in kind.graph if b.block == "gate" and b.id), None) if kind else None
+    if gate is None:
+        raise OutlineRulesError(f"the workflow has no outline gate for kind {INITIATIVE_KIND}")
+    return gate
+
+
 def walking_skeleton_refusal(
     workflow: WorkflowDefinition, created: tuple[str, ...], released: bool
 ) -> str | None:

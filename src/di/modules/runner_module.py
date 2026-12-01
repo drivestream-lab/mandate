@@ -9,6 +9,7 @@ from src.business_services.gates.sealed_call_service import DecidingRoleCallSour
 from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.intake.outline_intake_service import IntakeWiring
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.business_services.runner.gate_resume_service import StepStarter
 from src.business_services.readiness.readiness_service import ReadinessWiring
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
@@ -21,6 +22,7 @@ from src.configs.runner_settings import RunnerSettings
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.postgres_service import PostgresService
+from src.infra_services.temporal_step_starter_service import TemporalStepStarterService
 from src.models.assignment_watch_models import StallPolicy
 from src.models.gate_models import RoleBrief
 from src.models.kernel_models import VersionStamp
@@ -106,6 +108,12 @@ class RunnerModule(Module):
             StepRunnerService,
             additional_kwargs={"issue_copies": injector.get(IssueCopyService)},
         )
+
+    @singleton
+    @provider
+    def step_starter(self) -> StepStarter:
+        settings = RunnerSettings.get_instance()
+        return TemporalStepStarterService(settings.temporal_address, settings.task_queue)
 
     @singleton
     @provider
