@@ -1,5 +1,6 @@
 """Paperclip models: what Mandate sends to Paperclip and reads back from it."""
 
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -133,12 +134,24 @@ class PaperclipIssue(_PaperclipRecord):
 
 
 class PaperclipRunRecord(_PaperclipRecord):
-    """One row of the company's run list: which agent ran, on which issue, and how it stands."""
+    """One run on an issue, from the issue's run list. A run that was queued and cancelled has
+    no start time: it never started."""
+
+    run_id: str
+    agent_id: str
+    status: RunStatusType
+    started_at: datetime | None = None
+
+
+class PaperclipActivity(_PaperclipRecord):
+    """One entry of an issue's activity log: who did what, and what changed."""
 
     id: str
-    agent_id: str
-    issue_id: str | None = None
-    status: RunStatusType
+    actor_type: str
+    actor_id: str
+    action: str
+    details: dict[str, object] = {}
+    created_at: datetime
 
 
 class PaperclipComment(_PaperclipRecord):
@@ -310,9 +323,12 @@ class IssueRequest(PaperclipRequest):
 
 
 class AssignRequest(PaperclipRequest):
-    """Assign an issue to an agent."""
+    """Assign an issue to an agent. An issue filed with no assignee is in the backlog, and
+    Paperclip wakes an assignee only for an issue that is not in the backlog, so the step is
+    handed over as a todo."""
 
     assignee_agent_id: str
+    status: IssueStatusType = IssueStatusType.TODO
 
 
 class CommentRequest(PaperclipRequest):

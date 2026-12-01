@@ -182,6 +182,7 @@ def assignment_watch(
     return AssignmentWatchService(
         paperclip,
         services.ledger,
+        role_service(services),
         StepWiring(stamp=STAMP, holders=holders),
         StallPolicy(after=stall_after),
     )

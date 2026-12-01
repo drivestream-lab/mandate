@@ -62,3 +62,36 @@ async def test_an_assigned_step_that_does_not_start_is_escalated_once(
         MANDATE_ACTOR, STALLED_ROLE, f"{item}:write-spec:1:{agent}"
     )
     assert len(records) == 1 and records[0].choice == "escalate"
+
+
+async def test_an_agent_that_is_woken_and_runs_is_not_escalated(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    repository_access: GitHubRepositoryAccessService,
+    programme: Programme,
+    desk: AgentDesk,
+    board_user: BoardUser,
+) -> None:
+    services = Services(postgres)
+    holders = frozenset({board_user.user_id})
+    agent = await hire_into(services, programme, "tech-lead", desk, paperclip, board_user, "-awake")
+    runner = step_runner(services, postgres, paperclip, repository_access, holders)
+    watch = assignment_watch(services, paperclip, holders, timedelta(seconds=MIN_STALL_SECONDS))
+    item = uuid4()
+    await runner.start_work_item(programme, item, "development")
+    opened = await runner.open_step(programme, item, "write-spec", 1)
+    assert opened.issue_id is not None and opened.agent_id == agent
+
+    # Paperclip wakes the agent on the assignment, and its run starts.
+    for _ in range(60):
+        runs = await paperclip.list_issue_runs(opened.issue_id)
+        if any(run.agent_id == agent and run.started_at is not None for run in runs):
+            break
+        await asyncio.sleep(1)
+    else:
+        raise AssertionError("the agent's run did not start")
+
+    await asyncio.sleep(MIN_STALL_SECONDS + 2)
+    report = await watch.sweep()
+    assert opened.issue_id not in {e.issue_id for e in report.stalled}
+    assert opened.issue_id not in {e.issue_id for e in report.unexplained}

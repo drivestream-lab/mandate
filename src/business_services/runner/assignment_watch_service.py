@@ -1,13 +1,15 @@
 """Watches Paperclip's assignments against the ledger, and steps that never start.
 
 Mandate assigns a step only to the agent the ledger shows hired into its role, and records the
-assignment first. Each sweep reads the issues Mandate's own agent filed and compares who each one
-is assigned to now with what the ledger recorded. An assignment the ledger cannot explain (wrong
-agent, an issue that is not a recorded step, no ledger entry) is escalated. An explained
-assignment whose agent has no started run on the issue within the policy time is escalated as
-stalled (J-21). Each escalation is logged and recorded once, as a decision of Mandate's typed
-rule; the channel that carries escalations to a person is built in W5. Mandate compares typed
-facts here and judges nothing.
+assignment, with the Paperclip issue it is made on, first. Each sweep reads every issue of the
+company and examines the ones Mandate's agent filed and the ones assigned to a hired role agent.
+For each such issue it reads the activity log: every entry that set an assignee must have been
+made by Mandate's agent and match a ledger record of the same step, agent and issue (the
+description only says which step to look up). Anything else is escalated, once per change, so a
+change back and forth between two sweeps is still seen. An explained assignment whose agent has
+no started run on the issue within the policy time is escalated as stalled (J-21). Each
+escalation is logged and recorded as a decision of Mandate's typed rule; the channel that carries
+escalations to a person is built in W5. Mandate compares typed facts and judges nothing.
 """
 
 from datetime import UTC, datetime
@@ -16,12 +18,19 @@ from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.business_services.roles.role_service import RoleService
 from src.business_services.runner.step_runner_service import (
     ASSIGN_OPTION,
     ASSIGNMENT_ROLE,
+    ISSUE_EVIDENCE,
     StepWiring,
 )
-from src.engine.workflows.assignment_rules import is_stalled, step_of, unexplained_cause
+from src.engine.workflows.assignment_rules import (
+    assignment_changes,
+    is_stalled,
+    step_of,
+    unexplained_cause,
+)
 from src.infra_services.paperclip_service import PaperclipService
 from src.logging import get_logger
 from src.models.assignment_watch_models import (
@@ -31,7 +40,7 @@ from src.models.assignment_watch_models import (
     StallPolicy,
 )
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
-from src.models.paperclip_models import PaperclipIssue, PaperclipRunRecord
+from src.models.paperclip_models import PaperclipIssue
 from src.models.signoff_models import MANDATE_ACTOR
 
 logger = get_logger()
@@ -51,73 +60,103 @@ class AssignmentWatchService(BaseBusinessService):
         self,
         paperclip: PaperclipService,
         ledger: LedgerAppendService,
+        roles: RoleService,
         wiring: StepWiring,
         policy: StallPolicy,
     ) -> None:
         super().__init__()
         self._paperclip = paperclip
         self._ledger = ledger
+        self._roles = roles
         self._wiring = wiring
         self._policy = policy
 
     async def sweep(self, now: datetime | None = None) -> AssignmentSweepReport:
-        """One pass over the issues Mandate's agent filed that have an assignee."""
+        """One pass over every issue Mandate filed or that is assigned to a hired role agent."""
         moment = now or datetime.now(UTC)
         own = self._paperclip.agent_id
+        hired = {a.agent_id for a in await self._roles.assignments(self._wiring.holders)}
         issues = [
             issue
             for issue in await self._paperclip.list_issues()
-            if issue.created_by_agent_id == own and issue.assignee_agent_id is not None
+            if issue.assignee_agent_id is not None
+            and (issue.created_by_agent_id == own or issue.assignee_agent_id in hired)
         ]
-        runs: dict[str, list[PaperclipRunRecord]] = {}
         unexplained: list[AssignmentEscalation] = []
         stalled: list[AssignmentEscalation] = []
         for issue in issues:
-            agent = str(issue.assignee_agent_id)
-            recorded = await self._recorded(issue)
-            cause = unexplained_cause(issue, recorded)
-            if cause is not None:
-                if await self._escalate(
-                    UNEXPLAINED_ROLE, f"{issue.id}:{agent}", issue, agent, cause
+            step = step_of(issue)
+            recorded = await self._recorded(step, issue.id)
+            changes = assignment_changes(await self._paperclip.list_issue_activity(issue.id))
+            if not changes:
+                reason = "Paperclip shows no entry that assigned the issue"
+                if await self._escalate(UNEXPLAINED_ROLE, f"{issue.id}:none", issue, reason):
+                    unexplained.append(
+                        AssignmentEscalation(
+                            issue_id=issue.id, agent_id=str(issue.assignee_agent_id), reason=reason
+                        )
+                    )
+            for change in changes:
+                cause = unexplained_cause(issue.id, change, step, recorded, own)
+                if cause is not None and await self._escalate(
+                    UNEXPLAINED_ROLE, f"{issue.id}:{change.id}", issue, cause
                 ):
                     unexplained.append(
-                        AssignmentEscalation(issue_id=issue.id, agent_id=agent, reason=cause)
+                        AssignmentEscalation(
+                            issue_id=issue.id, agent_id=change.agent_id, reason=cause
+                        )
                     )
+            current = [r for r in recorded if r.agent_id == issue.assignee_agent_id]
+            if (
+                not changes
+                or not current
+                or unexplained_cause(issue.id, changes[-1], step, recorded, own)
+            ):
                 continue
-            if recorded is None:
-                continue
-            if agent not in runs:
-                runs[agent] = await self._paperclip.list_runs(agent)
-            if is_stalled(issue, recorded, runs[agent], moment, self._policy):
+            latest = max(current, key=lambda item: item.recorded_at)
+            if not is_stalled(issue, latest, [], moment, self._policy):
+                continue  # too young or over: no need to read its runs
+            runs = await self._paperclip.list_issue_runs(issue.id)
+            if is_stalled(issue, latest, runs, moment, self._policy):
                 reason = (
-                    f"{recorded.step} was assigned to {agent} at {recorded.recorded_at.isoformat()} "
-                    f"and has no run after {self._policy.after}"
+                    f"{latest.step} was assigned to {latest.agent_id} at "
+                    f"{latest.recorded_at.isoformat()} and has no started run after "
+                    f"{self._policy.after}"
                 )
                 if await self._escalate(
-                    STALLED_ROLE, f"{recorded.step}:{agent}", issue, agent, reason
+                    STALLED_ROLE, f"{latest.step}:{latest.agent_id}", issue, reason
                 ):
                     stalled.append(
-                        AssignmentEscalation(issue_id=issue.id, agent_id=agent, reason=reason)
+                        AssignmentEscalation(
+                            issue_id=issue.id, agent_id=latest.agent_id, reason=reason
+                        )
                     )
         return AssignmentSweepReport(
             checked=len(issues), unexplained=tuple(unexplained), stalled=tuple(stalled)
         )
 
-    async def _recorded(self, issue: PaperclipIssue) -> RecordedAssignment | None:
-        step = step_of(issue)
+    async def _recorded(self, step: str | None, issue_id: str) -> list[RecordedAssignment]:
+        """Every assignment the ledger records for the step, corrections included."""
         if step is None:
-            return None
-        record = await self._ledger.latest_decision_record(MANDATE_ACTOR, ASSIGNMENT_ROLE, step)
-        if record is None or not record.choice.startswith(f"{ASSIGN_OPTION}:"):
-            return None
-        agents = [e.reference for e in record.evidence if e.kind == _AGENT_EVIDENCE]
-        if len(agents) != 1:
-            return None
-        return RecordedAssignment(step=step, agent_id=agents[0], recorded_at=record.decided_at)
+            return []
+        found: list[RecordedAssignment] = []
+        for record in await self._ledger.decision_records(MANDATE_ACTOR, ASSIGNMENT_ROLE, step):
+            if not record.choice.startswith(f"{ASSIGN_OPTION}:"):
+                continue
+            agents = [e.reference for e in record.evidence if e.kind == _AGENT_EVIDENCE]
+            issues = [e.reference for e in record.evidence if e.kind == ISSUE_EVIDENCE]
+            if len(agents) == 1 and len(issues) == 1:
+                found.append(
+                    RecordedAssignment(
+                        step=step,
+                        agent_id=agents[0],
+                        issue_id=issues[0],
+                        recorded_at=record.decided_at,
+                    )
+                )
+        return found
 
-    async def _escalate(
-        self, role: str, target: str, issue: PaperclipIssue, agent: str, reason: str
-    ) -> bool:
+    async def _escalate(self, role: str, target: str, issue: PaperclipIssue, reason: str) -> bool:
         """Log and record the escalation. False when the ledger already holds it."""
         written = await self._ledger.record_decision_once(
             DecisionRecord(
@@ -140,5 +179,5 @@ class AssignmentWatchService(BaseBusinessService):
         )
         if written is None:
             return False
-        logger.warning(f"escalated ({role}): issue {issue.id}, agent {agent}: {reason}")
+        logger.warning(f"escalated ({role}): issue {issue.id}: {reason}")
         return True

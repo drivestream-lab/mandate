@@ -34,6 +34,7 @@ from src.models.paperclip_models import (
     NewProject,
     NewQuestion,
     PaperclipAgent,
+    PaperclipActivity,
     PaperclipComment,
     PaperclipHealth,
     PaperclipIssue,
@@ -104,6 +105,9 @@ _PROJECTS = TypeAdapter(list[PaperclipProject])
 _AGENTS = TypeAdapter(list[PaperclipAgent])
 _ISSUES = TypeAdapter(list[PaperclipIssue])
 _RUNS = TypeAdapter(list[PaperclipRunRecord])
+_ACTIVITY = TypeAdapter(list[PaperclipActivity])
+ISSUE_PAGE_SIZE = 1000
+"""The most issues one page of Paperclip's company issue list holds (ISSUE_LIST_MAX_LIMIT)."""
 
 
 class PaperclipService(BaseInfraService):
@@ -286,14 +290,29 @@ class PaperclipService(BaseInfraService):
         return self._parse(PaperclipIssue, await self._read(path), path)
 
     async def list_issues(self) -> list[PaperclipIssue]:
-        """Every issue of Mandate's company, whoever created it."""
-        path = f"/api/companies/{self._settings.company_id}/issues"
-        return self._parse_list(_ISSUES, await self._read(path), path)
+        """Every issue of Mandate's company, whoever created it. The list is paged (limit and
+        offset, a plain array back, sorted by id so pages do not shift) and read until a page
+        comes back short; a page that is not an array stops the read."""
+        issues: list[PaperclipIssue] = []
+        while True:
+            path = (
+                f"/api/companies/{self._settings.company_id}/issues"
+                f"?limit={ISSUE_PAGE_SIZE}&offset={len(issues)}&sortField=id&sortDir=asc"
+            )
+            page = self._parse_list(_ISSUES, await self._read(path), path)
+            issues.extend(page)
+            if len(page) < ISSUE_PAGE_SIZE:
+                return issues
 
-    async def list_runs(self, agent_id: str) -> list[PaperclipRunRecord]:
-        """The runs one agent has had, on any issue."""
-        path = f"/api/companies/{self._settings.company_id}/heartbeat-runs?agentId={agent_id}"
+    async def list_issue_runs(self, issue_id: str) -> list[PaperclipRunRecord]:
+        """Every run on one issue, whichever agent ran it."""
+        path = f"/api/issues/{issue_id}/runs"
         return self._parse_list(_RUNS, await self._read(path), path)
+
+    async def list_issue_activity(self, issue_id: str) -> list[PaperclipActivity]:
+        """The whole activity log of one issue."""
+        path = f"/api/issues/{issue_id}/activity"
+        return self._parse_list(_ACTIVITY, await self._read(path), path)
 
     async def list_comments(self, issue_id: str) -> list[PaperclipComment]:
         path = f"/api/issues/{issue_id}/comments"

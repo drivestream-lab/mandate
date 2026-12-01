@@ -53,7 +53,6 @@ from src.models.signoff_models import MANDATE_ACTOR
 from src.models.step_models import (
     ArtifactCheck,
     ArtifactKindType,
-    StepAssignment,
     StepResultInput,
     StopRequest,
     WorkItemPin,
@@ -74,6 +73,7 @@ REFUSE_OPTION = "refuse"
 _WORKFLOW_VERSION = "step-engine/1"
 _ROLE_CARD_EVIDENCE = "role-card"
 _AGENT_EVIDENCE = "assigned-agent"
+ISSUE_EVIDENCE = "assigned-issue"
 
 
 @dataclass(frozen=True)
@@ -183,7 +183,7 @@ class StepRunnerService(BaseBusinessService):
         step = step_key(node, visit)
         await self._require_agent_limits(work_item_id, step)
         card = cards[assignment.holder]
-        agent_id = await self._hired_agent(programme, work_item_id, step, assignment, card)
+        agent_id = await self._hired_agent(programme, work_item_id, step, card)
         run = await self._paperclip.open_run(str(work_item_id), step)
         issue = await self._paperclip.create_issue(
             run,
@@ -193,6 +193,15 @@ class StepRunnerService(BaseBusinessService):
                 title=f"{node} visit {visit} for work item {work_item_id}"[:240],
                 description=_step_description(pinned, work_item_id, node, visit, assignment.holder),
             ),
+        )
+        # The issue exists but is unassigned: the assignment is recorded, with the issue it is
+        # made on, before Paperclip is told.
+        await self._record(
+            f"{work_item_id}:{step}",
+            f"{assignment.node} goes to {agent_id} hired as {card.role}",
+            card,
+            agent_id,
+            issue.id,
         )
         await self._paperclip.assign_issue(
             run, str(work_item_id), f"{step}@{agent_id}", issue.id, agent_id
@@ -341,7 +350,6 @@ class StepRunnerService(BaseBusinessService):
         programme: Programme,
         work_item_id: UUID,
         step: str,
-        assignment: StepAssignment,
         card: RoleCard,
     ) -> str:
         """The one agent the ledger shows hired into this role on this programme, on this card.
@@ -360,14 +368,13 @@ class StepRunnerService(BaseBusinessService):
                 if not hired
                 else f"more than one agent is hired as {role} on {slug}: {', '.join(sorted(hired))}"
             )
-            await self._record(target, cause, card, None)
+            await self._record(target, cause, card, None, None)
             raise StepRefusedError(cause)
-        await self._record(
-            target, f"{assignment.node} goes to {hired[0]} hired as {role}", card, hired[0]
-        )
         return hired[0]
 
-    async def _record(self, target: str, reason: str, card: RoleCard, agent_id: str | None) -> None:
+    async def _record(
+        self, target: str, reason: str, card: RoleCard, agent_id: str | None, issue_id: str | None
+    ) -> None:
         evidence = [
             EvidenceReference(
                 kind=_ROLE_CARD_EVIDENCE,
@@ -380,6 +387,10 @@ class StepRunnerService(BaseBusinessService):
                 EvidenceReference(
                     kind=_AGENT_EVIDENCE, reference=agent_id, digest=_sha256(agent_id)
                 )
+            )
+        if issue_id is not None:
+            evidence.append(
+                EvidenceReference(kind=ISSUE_EVIDENCE, reference=issue_id, digest=_sha256(issue_id))
             )
         chosen = REFUSE_OPTION if agent_id is None else f"{ASSIGN_OPTION}:{agent_id}"
         await self._record_decision(target, chosen, reason, tuple(evidence), chosen)

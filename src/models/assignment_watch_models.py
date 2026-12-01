@@ -31,7 +31,19 @@ class RecordedAssignment(BaseModel):
 
     step: str = Field(min_length=1, description="The ledger target: work item, node and visit")
     agent_id: str
+    issue_id: str
     recorded_at: datetime
+
+
+class AssignmentChange(BaseModel):
+    """One entry of an issue's activity that set its assignee."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str
+    agent_id: str
+    actor_type: str
+    actor_id: str
 
 
 class AssignmentEscalation(BaseModel):
