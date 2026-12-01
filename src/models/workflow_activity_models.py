@@ -6,7 +6,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.models.gate_models import PullRequestRef
+from src.models.programme_models import Programme
 from src.models.signoff_models import GateDecisionStateType, RecheckReport
+from src.models.step_models import StepHandlerType, StepResultInput, StopRequest, WorkItemPin
 from src.models.sweep_models import RepoBaseline, SweepReport
 
 
@@ -25,6 +27,10 @@ class ActivityNameType(StrEnum):
     REFUSE_APP_AT_L0 = "skeleton.refuse_app_at_l0"
     RECHECK_OPEN_GATES = "skeleton.recheck_open_gates"
     SWEEP_GOVERNED_BRANCHES = "skeleton.sweep_governed_branches"
+    START_WORK_ITEM = "step.start_work_item"
+    OPEN_STEP = "step.open_step"
+    FINISH_STEP = "step.finish_step"
+    STOP_WORK_ITEM = "step.stop_work_item"
 
 
 class ActivityInput(BaseModel):
@@ -159,3 +165,68 @@ class WalkingSkeletonResult(ActivityOutput):
     l0_refusal: L0Refusal
     rechecks: tuple[RecheckReport, ...]
     sweeps: tuple[SweepReport, ...]
+
+
+class StartStepInput(ActivityInput):
+    """Start a work item at an entrypoint of the pinned workflow."""
+
+    work_item_id: UUID
+    programme: Programme
+    entrypoint: str = Field(min_length=1)
+
+
+class WorkItemStarted(ActivityOutput):
+    """The node the work item begins at and the contract pin it runs on."""
+
+    node: str
+    pin: WorkItemPin
+
+
+class OpenStepInput(ActivityInput):
+    """Open one visit of a node as a Paperclip issue for its role agent."""
+
+    work_item_id: UUID
+    programme: Programme
+    node: str = Field(min_length=1)
+    visit: int = Field(ge=1)
+
+
+class StepOpened(ActivityOutput):
+    """Who the node went to; a node that does not start by itself has no issue."""
+
+    node: str
+    handler: StepHandlerType
+    holder: str | None
+    issue_id: str | None
+    agent_id: str | None
+    automatic: bool
+
+
+class FinishStepInput(ActivityInput):
+    """A step's result, to be checked and moved along the workflow."""
+
+    work_item_id: UUID
+    programme: Programme
+    visit: int = Field(ge=1)
+    result: StepResultInput
+
+
+class StepFinished(ActivityOutput):
+    """What came of a result: what is missing, why it was refused, or the node it moves to."""
+
+    missing: tuple[str, ...]
+    refused: str | None
+    next_node: str | None
+
+
+class StopWorkItemInput(ActivityInput):
+    """The lead's stop of a work item."""
+
+    work_item_id: UUID
+    request: StopRequest
+
+
+class WorkItemStopped(ActivityOutput):
+    """False when the item was unknown or already stopped."""
+
+    stopped: bool

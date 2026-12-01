@@ -31,6 +31,7 @@ def configure_container() -> Injector:
     from src.di.modules.config_module import ConfigModule
     from src.di.modules.infra_module import InfraModule
     from src.di.modules.repository_module import RepositoryModule
+    from src.di.modules.runner_module import RunnerModule
 
     settings = AppSettings.get_instance()
     global _injector
@@ -42,6 +43,7 @@ def configure_container() -> Injector:
                 InfraModule(),
                 RepositoryModule(),
                 BusinessServicesModule(),
+                RunnerModule(),
             ]
         )
         logger.info("DI container configured successfully")

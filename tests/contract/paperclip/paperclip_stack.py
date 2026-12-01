@@ -2,7 +2,7 @@
 
 A board user is created and made first admin (the only way into a fresh authenticated
 instance), then a company, a project, Mandate's own agent with reduced permissions, and an
-ordinary second agent that Mandate must not be able to assign work to.
+ordinary second agent that Mandate may assign work to but not configure.
 """
 
 import secrets
@@ -83,15 +83,16 @@ def provision_mandate_identity(base_url: str, token_file: Path) -> MandateIdenti
         agent_id = _post_id(board, f"/api/companies/{company_id}/agents", _agent("Mandate"))
         other_id = _post_id(board, f"/api/companies/{company_id}/agents", _agent("Other"))
 
-        # The three permissions Mandate must not hold, one lever each (see the contract test):
-        # hiring agents, assigning work to agents, and authoring skills.
+        # Mandate may assign tasks to agents (KD, amending EOQ-07) and nothing more. The permissions
+        # it must not hold, one lever each (see the contract test): hiring agents, configuring
+        # other agents, and authoring skills.
         board.patch(
             f"/api/agents/{agent_id}/permissions",
-            json={"canCreateAgents": False, "canCreateSkills": False, "canAssignTasks": False},
+            json={"canCreateAgents": False, "canCreateSkills": False, "canAssignTasks": True},
         ).raise_for_status()
         board.patch(
             f"/api/agents/{agent_id}/interaction-permissions",
-            json={"canAssignTasksToAgents": False, "canConfigureOtherAgents": False},
+            json={"canAssignTasksToAgents": True, "canConfigureOtherAgents": False},
         ).raise_for_status()
         board.put(
             f"/api/companies/{company_id}/skill-policy",
@@ -149,3 +150,30 @@ def _agent(name: str) -> dict[str, object]:
 
 def _post_id(client: httpx.Client, path: str, body: dict[str, object]) -> str:
     return _Id.model_validate_json(client.post(path, json=body).raise_for_status().content).id
+
+
+def provision_agent(
+    identity: MandateIdentity, name: str, may_assign: bool, token_file: Path
+) -> str:
+    """Add an ordinary agent to the company, with or without the right to assign tasks to agents,
+    write its token to the file and return its id."""
+    with httpx.Client(
+        base_url=identity.base_url, headers={"Origin": identity.base_url}, timeout=60
+    ) as board:
+        board.post(
+            "/api/auth/sign-in/email",
+            json={"email": identity.board_email, "password": identity.board_password},
+        ).raise_for_status()
+        agent_id = _post_id(board, f"/api/companies/{identity.company_id}/agents", _agent(name))
+        board.patch(
+            f"/api/agents/{agent_id}/permissions",
+            json={"canCreateAgents": False, "canCreateSkills": False, "canAssignTasks": may_assign},
+        ).raise_for_status()
+        board.patch(
+            f"/api/agents/{agent_id}/interaction-permissions",
+            json={"canAssignTasksToAgents": may_assign, "canConfigureOtherAgents": False},
+        ).raise_for_status()
+        key = board.post(f"/api/agents/{agent_id}/keys", json={"name": name}).raise_for_status()
+        token_file.write_text(_Token.model_validate(key.json()).token, encoding="utf-8")
+        token_file.chmod(0o600)
+    return agent_id
