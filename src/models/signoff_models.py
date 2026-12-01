@@ -167,6 +167,11 @@ class GateRule(BaseModel):
         return GATE_UPSTREAM[self.gate]
 
     @property
+    def needs_readiness(self) -> bool:
+        """True for the PRD gate: it needs a finished readiness stage, or the skeleton exemption."""
+        return self.gate is GateIdType.PRD
+
+    @property
     def needs_evidence(self) -> bool:
         """True where the contract requires run-signed evidence (wave and release)."""
         return self.gate in EVIDENCE_GATES

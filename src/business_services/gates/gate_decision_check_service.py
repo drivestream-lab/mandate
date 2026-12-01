@@ -37,6 +37,7 @@ from src.engine.gates.gate_decision_rules import (
     upstream_not_linked,
     failure,
     failure_after_fault,
+    readiness_not_wired,
     ambiguous_gate,
     choose_rule,
     evidence_failure,
@@ -100,13 +101,20 @@ class ReadinessChecker(Protocol):
 
 
 class ReadinessRequirement(NamedTuple):
-    """The gate that needs a finished readiness stage, and the work item of each pull request
-    (keyed `repo#number`, fixed by the caller from the ledger, never from the pull request). The
-    PRD version is the head the gate decides on."""
+    """What the PRD gate needs: the work item of each pull request (keyed `repo#number`, fixed by
+    the caller from the ledger, never from the pull request) and the checker that says whether its
+    readiness stage finished. The PRD version is the head the gate decides on."""
 
     checker: ReadinessChecker
-    gate: str
     work_items: Mapping[str, UUID]
+
+
+class SkeletonExemption(NamedTuple):
+    """The walking skeleton's named exemption from readiness (it has no readiness stage): for one
+    work item and its PRD pull request only. Using it is recorded in the ledger."""
+
+    work_item_id: UUID
+    pull: PullRequestRef
 
 
 class _Scope(NamedTuple):
@@ -116,7 +124,7 @@ class _Scope(NamedTuple):
     links: tuple[ArtifactLink, ...]
     decision_links: tuple[DecisionLink, ...]
     wave: WaveEvidence | None = None
-    readiness: ReadinessRequirement | None = None
+    readiness: ReadinessRequirement | SkeletonExemption | None = None
 
 
 class GitHubGateClient(PullRequestReader, LabelClient, TreeReader, Protocol):
@@ -161,7 +169,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        readiness: ReadinessRequirement | None = None,
+        readiness: ReadinessRequirement | SkeletonExemption | None = None,
     ) -> GateDecisionOutcome:
         """Decide pass or fail by the rule, record the signoff, post on the head.
 
@@ -206,7 +214,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        readiness: ReadinessRequirement | None = None,
+        readiness: ReadinessRequirement | SkeletonExemption | None = None,
     ) -> RecheckReport:
         """Re-evaluate every open pull request into a governed branch of these repos.
 
@@ -335,7 +343,7 @@ class GateDecisionCheckService(BaseBusinessService):
         unresolved = await self._voiding.unresolved_no_failure(github, ref, scope.decision_links)
         if unresolved is not None:
             return failure(head, unresolved)
-        unfinished = await self.readiness_failure(scope.readiness, ref, rule, head)
+        unfinished = await self.readiness_failure(scope.readiness, ref, rule, head, stamp)
         if unfinished is not None:
             return unfinished
         passed = outcome_after_recording(head, rule, signoff, True)
@@ -363,15 +371,25 @@ class GateDecisionCheckService(BaseBusinessService):
 
     async def readiness_failure(
         self,
-        needed: ReadinessRequirement | None,
+        needed: ReadinessRequirement | SkeletonExemption | None,
         ref: PullRequestRef,
         rule: GateRule,
         head: str,
+        stamp: VersionStamp,
     ) -> GateDecisionOutcome | None:
-        """For the gate that needs readiness: failure unless the item's readiness stage finished
-        for this head. A pull request with no known work item fails: there is no default."""
-        if needed is None or rule.gate.value != needed.gate:
+        """For the PRD gate: failure unless the item's readiness stage finished for this head, or
+        the walking skeleton's exemption names this very pull request (and is recorded). With
+        neither, or with a pull request that has no known work item, the gate fails: there is no
+        default."""
+        if not rule.needs_readiness:
             return None
+        if isinstance(needed, SkeletonExemption):
+            if needed.pull != ref:
+                return readiness_not_wired(head, rule)
+            await self._signoffs.record_readiness_exemption(needed.work_item_id, head, stamp)
+            return None
+        if needed is None:
+            return readiness_not_wired(head, rule)
         work_item = needed.work_items.get(f"{ref.repo}#{ref.number}")
         if work_item is None:
             return failure(head, f"{rule.gate.value} has no work item, so readiness is unknown")

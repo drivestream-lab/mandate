@@ -7,12 +7,17 @@ from uuid import uuid4
 import pytest
 
 from src.business_services.readiness.readiness_service import ReadinessRefusedError
-from src.business_services.gates.gate_decision_check_service import ReadinessRequirement
+from src.business_services.gates.gate_decision_check_service import (
+    ReadinessRequirement,
+    SkeletonExemption,
+)
+from src.business_services.gates.signoff_service import READINESS_EXEMPTION_ROLE
+from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import PullRequestRef
-from src.models.ledger_models import RungType
+from src.models.ledger_models import DecisionRecord, LedgerEntryType, RungType
 from src.models.readiness_models import Difference, GroundedClaim
 from src.models.signoff_models import GateIdType, GateRule
 from tests.journeys.make_a_prd_engineering_ready.support import (
@@ -27,6 +32,7 @@ from tests.journeys.make_a_prd_engineering_ready.support import (
     refusals,
 )
 from tests.journeys.sign_a_gate.conftest import BoardUser
+from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.test_agents.conftest import AgentDesk
 
 
@@ -104,13 +110,18 @@ async def test_a_blocking_question_holds_the_stage_until_the_pm_answers(
     with pytest.raises(ReadinessRefusedError):
         await service.require_finished(item, PRD_VERSION)
     # The prd gate cannot pass for this item, and names why; other gates and other pulls differ.
-    needed = ReadinessRequirement(service, "prd", {f"{PULL.repo}#{PULL.number}": item})
+    needed = ReadinessRequirement(service, {f"{PULL.repo}#{PULL.number}": item})
     check = stage.services.check
-    refused = await check.readiness_failure(needed, PULL, _rule(GateIdType.PRD), PRD_VERSION)
+    refused = await check.readiness_failure(needed, PULL, _rule(GateIdType.PRD), PRD_VERSION, STAMP)
     assert refused is not None and "readiness has not finished" in refused.reason
-    assert await check.readiness_failure(needed, PULL, _rule(GateIdType.SPEC), PRD_VERSION) is None
+    assert (
+        await check.readiness_failure(needed, PULL, _rule(GateIdType.SPEC), PRD_VERSION, STAMP)
+        is None
+    )
     unknown = PullRequestRef(repo=PULL.repo, number=PULL.number + 1)
-    unlinked = await check.readiness_failure(needed, unknown, _rule(GateIdType.PRD), PRD_VERSION)
+    unlinked = await check.readiness_failure(
+        needed, unknown, _rule(GateIdType.PRD), PRD_VERSION, STAMP
+    )
     assert unlinked is not None and "no work item" in unlinked.reason
 
     board_user.answer(stage.issue_id, asked.id, "fan-out", "active")
@@ -127,7 +138,10 @@ async def test_a_blocking_question_holds_the_stage_until_the_pm_answers(
         1,
     )
     await service.require_finished(item, PRD_VERSION)
-    assert await check.readiness_failure(needed, PULL, _rule(GateIdType.PRD), PRD_VERSION) is None
+    assert (
+        await check.readiness_failure(needed, PULL, _rule(GateIdType.PRD), PRD_VERSION, STAMP)
+        is None
+    )
 
 
 @pytest.mark.req("REQ-28")
@@ -159,3 +173,39 @@ async def test_a_citation_that_does_not_resolve_is_refused_and_recorded(
     assert not (await service.state(item, PRD_VERSION)).grounded
     await service.ground(item, PRD_VERSION, (good,), PROGRAMME_REPOS)
     assert (await service.state(item, PRD_VERSION)).grounded
+
+
+@pytest.mark.req("REQ-27")
+async def test_the_prd_gate_fails_closed_unless_readiness_is_wired_or_the_skeleton_is_exempt(
+    postgres: PostgresService,
+) -> None:
+    check = Services(postgres).check
+    rule, other_gate = _rule(GateIdType.PRD), _rule(GateIdType.SPEC)
+    item = uuid4()
+    exempt = SkeletonExemption(work_item_id=item, pull=PULL)
+
+    # Nothing wired: the prd gate fails, and other gates are not asked.
+    missing = await check.readiness_failure(None, PULL, rule, PRD_VERSION, STAMP)
+    assert missing is not None and "readiness not wired" in missing.reason
+    assert await check.readiness_failure(None, PULL, other_gate, PRD_VERSION, STAMP) is None
+
+    # The exemption names one pull request; any other prd pull request still fails.
+    elsewhere = PullRequestRef(repo=PULL.repo, number=PULL.number + 1)
+    assert await check.readiness_failure(exempt, elsewhere, rule, PRD_VERSION, STAMP) is not None
+    assert await check.readiness_failure(exempt, PULL, rule, PRD_VERSION, STAMP) is None
+
+    # Using it is recorded with the work item id, once per head.
+    assert await check.readiness_failure(exempt, PULL, rule, PRD_VERSION, STAMP) is None
+    records = await _exemptions(postgres)
+    assert len(records) == 1 and str(item) in records[0].reasons[0]
+
+
+async def _exemptions(postgres: PostgresService) -> list[DecisionRecord]:
+    async with postgres.get_session() as session:
+        entries = await LedgerRepository().read_all(session)
+    records = [
+        DecisionRecord.model_validate(e.payload)
+        for e in entries
+        if e.entry_type == LedgerEntryType.DECISION
+    ]
+    return [r for r in records if r.role == READINESS_EXEMPTION_ROLE]

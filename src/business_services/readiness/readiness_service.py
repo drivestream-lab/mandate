@@ -50,6 +50,7 @@ from src.models.paperclip_models import (
     NewQuestion,
     PaperclipQuestion,
     QuestionOption,
+    ResolverPolicyType,
 )
 from src.models.readiness_models import (
     Citation,
@@ -526,7 +527,13 @@ class ReadinessService(BaseBusinessService):
             str(work_item_id),
             step,
             issue_id,
-            NewQuestion(question_id=question_id, title=title, prompt=prompt, options=options),
+            NewQuestion(
+                question_id=question_id,
+                title=title,
+                prompt=prompt,
+                options=options,
+                resolver_policy=ResolverPolicyType.BOARD_OR_AGENTS,
+            ),
         )
 
     async def _refuse(

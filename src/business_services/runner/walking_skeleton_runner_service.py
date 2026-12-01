@@ -34,6 +34,7 @@ from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.artifact_digest_reading import recompute_digests
 from src.business_services.gates.gate_decision_check_service import (
     GateDecisionCheckService,
+    SkeletonExemption,
     WaveEvidence,
 )
 from src.business_services.gates.gate_opening_service import GateOpeningService
@@ -276,6 +277,12 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         return item.prd_pull if stage is SkeletonStageType.PRD else item.wave_pull
 
     @staticmethod
+    def _exemption(item: SkeletonWorkItem) -> SkeletonExemption:
+        """The skeleton has no readiness stage: its PRD gate is exempt, for this item's PRD pull
+        request only, and each use is recorded with the work item id."""
+        return SkeletonExemption(work_item_id=item.work_item_id, pull=item.prd_pull)
+
+    @staticmethod
     def _links(
         item: SkeletonWorkItem, prd_gate_id: UUID | None
     ) -> tuple[tuple[ArtifactLink, ...], tuple[DecisionLink, ...]]:
@@ -512,6 +519,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             links,
             decision_links,
             await self._wave(item) if stage is SkeletonStageType.WAVE else None,
+            self._exemption(item),
         )
         return CheckedGate(state=outcome.state, head_sha=outcome.head_sha, reason=outcome.reason)
 
@@ -571,14 +579,30 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         links, decision_links = self._links(item, prd_gate_id)
         rules = await self._rules(item)
         outcome = await self._merges.settle(
-            self._github, ref, rule, stamp, rules, links, decision_links, wave
+            self._github,
+            ref,
+            rule,
+            stamp,
+            rules,
+            links,
+            decision_links,
+            wave,
+            self._exemption(item),
         )
         for _ in range(_EVIDENCE_ATTEMPTS - 1):
             moved = outcome.state is MergeStateType.CHECK_FAILED and _MOVED_SIGNER in outcome.reason
             if not moved:
                 break
             outcome = await self._merges.settle(
-                self._github, ref, rule, stamp, rules, links, decision_links, wave
+                self._github,
+                ref,
+                rule,
+                stamp,
+                rules,
+                links,
+                decision_links,
+                wave,
+                self._exemption(item),
             )
         if outcome.state is MergeStateType.MERGED:
             await self._sealed_calls.reveal(gate_id, True, stamp)
@@ -647,7 +671,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         if snapshot.is_draft:
             await self._github.mark_pull_ready(ref)
         outcome = await self._checks.evaluate_and_post(
-            self._github, ref, l0, self._wiring.stamp, (l0,)
+            self._github, ref, l0, self._wiring.stamp, (l0,), readiness=self._exemption(item)
         )
         return L0Refusal(state=outcome.state, reason=outcome.reason)
 
@@ -663,6 +687,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             links,
             decision_links,
             await self._wave(item),
+            self._exemption(item),
         )
         return RecheckResult(report=report)
 
