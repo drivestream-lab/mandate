@@ -37,6 +37,7 @@ from src.engine.gates.voiding_rules import revised_roles, stale_roles
 from src.infra_services.github_app_service import GitHubError
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
+from src.models.reviewers_models import ReviewersProgramme
 from src.models.signoff_models import (
     ArtifactLink,
     DecisionLink,
@@ -97,6 +98,7 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
+        reviewers: ReviewersProgramme | None = None,
     ) -> MergeOutcome:
         """Run the check and, at L2 and L3 only, sign as Mandate's App and merge.
 
@@ -106,7 +108,7 @@ class MergeService(BaseBusinessService):
         """
         if not mandate_merges(rule.rung):
             checked = await self._check(
-                github, ref, rule, stamp, all_rules, links, decision_links, wave
+                github, ref, rule, stamp, all_rules, links, decision_links, wave, reviewers
             )
             return MergeOutcome(
                 state=MergeStateType.LEFT_TO_MERGER, reason=LEFT_TO_MERGER, check=checked
@@ -144,7 +146,7 @@ class MergeService(BaseBusinessService):
         if snapshot.is_draft:
             await github.mark_pull_ready(ref)
         checked = await self._check(
-            github, ref, rule, stamp, all_rules, links, decision_links, wave
+            github, ref, rule, stamp, all_rules, links, decision_links, wave, reviewers
         )
         if checked.state is not GateDecisionStateType.SUCCESS:
             return MergeOutcome(
@@ -176,7 +178,8 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink],
         decision_links: Sequence[DecisionLink],
         wave: WaveEvidence | None,
+        reviewers: ReviewersProgramme | None,
     ) -> GateDecisionOutcome:
         return await self._checks.evaluate_and_post(
-            github, ref, rule, stamp, all_rules, links, decision_links, wave
+            github, ref, rule, stamp, all_rules, links, decision_links, wave, reviewers
         )

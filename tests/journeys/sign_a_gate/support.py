@@ -5,6 +5,7 @@ import uuid
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
 from src.business_services.gates.gate_opening_service import GateOpeningService
 from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
+from src.business_services.gates.reviewers_service import ReviewersService
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.gates.signoff_service import SignoffService
 from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
@@ -15,6 +16,7 @@ from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import BriefOption, GateBrief, GateClassType, RoleBrief
 from src.models.kernel_models import NamedVersion, VersionStamp
 from src.models.ledger_models import EvidenceReference
+from src.models.reviewers_models import EnforcementProfileType
 from tests.journeys.test_agents.conftest import AgentDesk
 
 STAMP = VersionStamp(
@@ -31,13 +33,20 @@ STAMP = VersionStamp(
 class Services:
     """The gate services over one database."""
 
-    def __init__(self, postgres: PostgresService) -> None:
+    def __init__(
+        self, postgres: PostgresService, reviewers: ReviewersService | None = None
+    ) -> None:
         repository = LedgerRepository()
         ledger = LedgerAppendService(postgres, repository)
         sealed = SealedCallService(postgres, ledger, repository)
         opening = GateOpeningService(postgres, GateRepository(), sealed)
         self.signoffs = SignoffService(ledger)
-        self.check = GateDecisionCheckService(self.signoffs, SignoffVoidingService(ledger))
+        self.check = GateDecisionCheckService(
+            self.signoffs,
+            SignoffVoidingService(ledger),
+            reviewers,
+            EnforcementProfileType.MANDATE if reviewers else EnforcementProfileType.GITHUB,
+        )
         self.non_merge = NonMergeDecisionService(
             postgres, GateRepository(), sealed, opening, ledger
         )
