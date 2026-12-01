@@ -83,6 +83,7 @@ from src.models.ledger_models import (  # noqa: E402
     SealedCallRecord,
     StoredLedgerEntry,
 )
+from src.models.reviewers_models import EnforcementProfileType  # noqa: E402
 from src.models.signoff_models import GateDecisionStateType, GateIdType, GateRule  # noqa: E402
 from src.engine.gates.voiding_rules import signoff_role  # noqa: E402
 from src.models.workflow_activity_models import (  # noqa: E402
@@ -288,7 +289,9 @@ async def runner(
     note = f"skeleton-note-{secrets.token_hex(6)}"
     ledger = LedgerAppendService(postgres, LedgerRepository())
     sealed = SealedCallService(postgres, ledger, LedgerRepository())
-    checks = GateDecisionCheckService(SignoffService(ledger), SignoffVoidingService(ledger))
+    checks = GateDecisionCheckService(
+        SignoffService(ledger), SignoffVoidingService(ledger), profile=EnforcementProfileType.GITHUB
+    )
     service = WalkingSkeletonRunnerService(
         paperclip,
         github_app,

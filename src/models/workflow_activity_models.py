@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.models.assignment_watch_models import AssignmentSweepReport
 from src.models.gate_models import PullRequestRef
 from src.models.programme_models import Programme
+from src.models.reviewers_models import ReviewersProgramme
 from src.models.signoff_models import GateDecisionStateType, RecheckReport
 from src.models.step_models import StepHandlerType, StepResultInput, StopRequest, WorkItemPin
 from src.models.sweep_models import RepoBaseline, SweepReport
@@ -74,6 +75,10 @@ class SkeletonWorkItem(BaseModel):
     refusal_pull: PullRequestRef | None = None
     sweep_repos: tuple[str, ...] = Field(min_length=1)
     baselines: tuple[RepoBaseline, ...]
+    programme: ReviewersProgramme | None = Field(
+        default=None,
+        description="Where the programme's configuration is pinned, so role agents can count for REVIEWERS",
+    )
 
 
 class WalkingSkeletonInput(ActivityInput):
