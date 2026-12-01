@@ -15,6 +15,13 @@ class _Pinned(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
 
 
+class Naming(_Pinned):
+    """The id convention every identifier of the contract, and every initiative id, follows."""
+
+    pattern: str = Field(min_length=1)
+    max_length: int = Field(gt=0)
+
+
 class MergeGate(_Pinned):
     """One merge gate: its class, the pull requests it governs, who decides, what it follows."""
 
@@ -57,8 +64,21 @@ class Attestation(_Pinned):
     digest: AttestationDigest
 
 
+class QuestionRecord(_Pinned):
+    """The fields a product question record has."""
+
+    fields: tuple[str, ...]
+
+
 class ContractRecords(_Pinned):
     attestation: Attestation
+    question: QuestionRecord | None = None
+
+
+class ContractDefaults(_Pinned):
+    """Limits the contract sets; a rule that needs one and finds none stops."""
+
+    max_rounds: int | None = Field(default=None, alias="max-rounds", ge=1)
 
 
 class Stamp(_Pinned):
@@ -77,6 +97,7 @@ class DeliveryContract(_Pinned):
     id: str = Field(min_length=1)
     version: int
     workflow: str = Field(min_length=1)
+    naming: Naming | None = None
     blocks: tuple[str, ...]
     roles: ContractRoles
     kinds: tuple[str, ...]
@@ -85,6 +106,7 @@ class DeliveryContract(_Pinned):
     artifacts: dict[str, Artifact]
     derived_labels: DerivedLabels
     records: ContractRecords
+    defaults: ContractDefaults = ContractDefaults()
     stamp: Stamp
 
     @property
@@ -98,11 +120,13 @@ class GraphBlock(_Pinned):
 
     block: str = Field(min_length=1)
     id: str | None = None
+    skill: str | None = None
     body: tuple["GraphBlock", ...] = ()
 
 
 class KindGraph(_Pinned):
     graph: tuple[GraphBlock, ...]
+    first_of_programme: str | None = None
 
 
 class WorkflowNodeType(StrEnum):

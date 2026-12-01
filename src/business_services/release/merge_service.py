@@ -21,6 +21,8 @@ from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.gate_decision_check_service import (
     GateDecisionCheckService,
     GitHubGateClient,
+    ReadinessRequirement,
+    SkeletonExemption,
     WaveEvidence,
 )
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
@@ -98,6 +100,7 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
+        readiness: ReadinessRequirement | SkeletonExemption | None = None,
         reviewers: ReviewersProgramme | None = None,
     ) -> MergeOutcome:
         """Run the check and, at L2 and L3 only, sign as Mandate's App and merge.
@@ -108,7 +111,16 @@ class MergeService(BaseBusinessService):
         """
         if not mandate_merges(rule.rung):
             checked = await self._check(
-                github, ref, rule, stamp, all_rules, links, decision_links, wave, reviewers
+                github,
+                ref,
+                rule,
+                stamp,
+                all_rules,
+                links,
+                decision_links,
+                wave,
+                readiness,
+                reviewers,
             )
             return MergeOutcome(
                 state=MergeStateType.LEFT_TO_MERGER, reason=LEFT_TO_MERGER, check=checked
@@ -146,7 +158,7 @@ class MergeService(BaseBusinessService):
         if snapshot.is_draft:
             await github.mark_pull_ready(ref)
         checked = await self._check(
-            github, ref, rule, stamp, all_rules, links, decision_links, wave, reviewers
+            github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
         )
         if checked.state is not GateDecisionStateType.SUCCESS:
             return MergeOutcome(
@@ -178,8 +190,9 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink],
         decision_links: Sequence[DecisionLink],
         wave: WaveEvidence | None,
+        readiness: ReadinessRequirement | SkeletonExemption | None,
         reviewers: ReviewersProgramme | None,
     ) -> GateDecisionOutcome:
         return await self._checks.evaluate_and_post(
-            github, ref, rule, stamp, all_rules, links, decision_links, wave, reviewers
+            github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
         )

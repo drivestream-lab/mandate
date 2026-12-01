@@ -34,6 +34,7 @@ from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.artifact_digest_reading import recompute_digests
 from src.business_services.gates.gate_decision_check_service import (
     GateDecisionCheckService,
+    SkeletonExemption,
     WaveEvidence,
 )
 from src.business_services.gates.gate_opening_service import GateOpeningService
@@ -86,6 +87,7 @@ from src.models.ledger_models import (
 from src.models.paperclip_models import NewIssue
 from src.models.role_output_models import DecidingRoleCall
 from src.models.signoff_models import (
+    WORK_ITEM_PIN_ROLE,
     ArtifactLink,
     Attestation,
     AttestedUpstream,
@@ -114,7 +116,6 @@ from src.models.signoff_models import (
 
 VERIFIER_COMMIT_EVIDENCE = "mandate-verify-commit"
 EVIDENCE_RUN_EVIDENCE = "evidence-run"
-WORK_ITEM_PIN_ROLE = "work-item-pin"
 GATE_OPENED_ROLE = "skeleton-gate-opened"
 UPSTREAM_HEAD_EVIDENCE = "upstream-head-at-open"
 HEAD_MOVED = "head_moved"
@@ -274,6 +275,17 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
     @staticmethod
     def _pull(item: SkeletonWorkItem, stage: SkeletonStageType) -> PullRequestRef:
         return item.prd_pull if stage is SkeletonStageType.PRD else item.wave_pull
+
+    async def _exemption(self, item: SkeletonWorkItem, issue_id: str) -> SkeletonExemption:
+        """The skeleton has no readiness stage: its PRD gate is exempt, for this item's PRD pull
+        request only. The check confirms the item is the one pinned in the ledger for this issue,
+        and each use is recorded with the work item id."""
+        return SkeletonExemption(
+            work_item_id=item.work_item_id,
+            pull=item.prd_pull,
+            issue_id=issue_id,
+            work_item_digest=_sha256((await self._paperclip.get_issue(issue_id)).description or ""),
+        )
 
     @staticmethod
     def _links(
@@ -512,6 +524,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             links,
             decision_links,
             await self._wave(item) if stage is SkeletonStageType.WAVE else None,
+            await self._exemption(item, issue_id),
             item.programme,
         )
         return CheckedGate(state=outcome.state, head_sha=outcome.head_sha, reason=outcome.reason)
@@ -572,7 +585,16 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         links, decision_links = self._links(item, prd_gate_id)
         rules = await self._rules(item)
         outcome = await self._merges.settle(
-            self._github, ref, rule, stamp, rules, links, decision_links, wave, item.programme
+            self._github,
+            ref,
+            rule,
+            stamp,
+            rules,
+            links,
+            decision_links,
+            wave,
+            await self._exemption(item, issue_id),
+            item.programme,
         )
         for _ in range(_EVIDENCE_ATTEMPTS - 1):
             moved = outcome.state is MergeStateType.CHECK_FAILED and _MOVED_SIGNER in outcome.reason
@@ -587,6 +609,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
                 links,
                 decision_links,
                 wave,
+                await self._exemption(item, issue_id),
                 item.programme,
             )
         if outcome.state is MergeStateType.MERGED:
@@ -656,7 +679,12 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         if snapshot.is_draft:
             await self._github.mark_pull_ready(ref)
         outcome = await self._checks.evaluate_and_post(
-            self._github, ref, l0, self._wiring.stamp, (l0,)
+            self._github,
+            ref,
+            l0,
+            self._wiring.stamp,
+            (l0,),
+            readiness=await self._exemption(item, issue_id),
         )
         return L0Refusal(state=outcome.state, reason=outcome.reason)
 
@@ -672,6 +700,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             links,
             decision_links,
             await self._wave(item),
+            await self._exemption(item, issue_id),
             item.programme,
         )
         return RecheckResult(report=report)

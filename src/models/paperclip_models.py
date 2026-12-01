@@ -1,5 +1,6 @@
 """Paperclip models: what Mandate sends to Paperclip and reads back from it."""
 
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -84,9 +85,12 @@ class ContinuationPolicyType(StrEnum):
 
 
 class ResolverPolicyType(StrEnum):
-    """Who may answer a card; Mandate's questions are for people only."""
+    """Who may answer a card. Mandate's questions are for people only, except readiness product
+    questions, which a role agent hired as product manager may also answer; Mandate's own filter
+    decides whose answer counts."""
 
     HUMAN_ONLY = "human_only"
+    BOARD_OR_AGENTS = "board_or_agents"
 
 
 class SelectionModeType(StrEnum):
@@ -130,6 +134,27 @@ class PaperclipIssue(_PaperclipRecord):
     assignee_agent_id: str | None = None
     created_by_agent_id: str | None = None
     origin_run_id: str | None = None
+
+
+class PaperclipRunRecord(_PaperclipRecord):
+    """One run on an issue, from the issue's run list. A run that was queued and cancelled has
+    no start time: it never started."""
+
+    run_id: str
+    agent_id: str
+    status: RunStatusType
+    started_at: datetime | None = None
+
+
+class PaperclipActivity(_PaperclipRecord):
+    """One entry of an issue's activity log: who did what, and what changed."""
+
+    id: str
+    actor_type: str
+    actor_id: str
+    action: str
+    details: dict[str, object] = {}
+    created_at: datetime
 
 
 class PaperclipComment(_PaperclipRecord):
@@ -269,6 +294,7 @@ class NewQuestion(BaseModel):
     prompt: str = Field(min_length=1)
     options: tuple[QuestionOption, ...] = Field(min_length=2)
     addressee_user_id: str | None = None
+    resolver_policy: ResolverPolicyType = ResolverPolicyType.HUMAN_ONLY
 
 
 class PaperclipRequest(BaseModel):
@@ -301,9 +327,13 @@ class IssueRequest(PaperclipRequest):
 
 
 class AssignRequest(PaperclipRequest):
-    """Assign an issue to an agent."""
+    """Assign an issue to an agent. An issue filed with no assignee is in the backlog, and
+    Paperclip wakes an assignee only for an issue that is not in the backlog, so a backlog issue
+    is handed over as a todo. The status is left out for any other issue, so a retry never
+    resets work that has begun."""
 
     assignee_agent_id: str
+    status: IssueStatusType | None = None
 
 
 class CommentRequest(PaperclipRequest):

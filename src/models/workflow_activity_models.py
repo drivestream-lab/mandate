@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.models.assignment_watch_models import AssignmentSweepReport
 from src.models.gate_models import PullRequestRef
 from src.models.programme_models import Programme
 from src.models.reviewers_models import ReviewersProgramme
@@ -32,6 +33,7 @@ class ActivityNameType(StrEnum):
     OPEN_STEP = "step.open_step"
     FINISH_STEP = "step.finish_step"
     STOP_WORK_ITEM = "step.stop_work_item"
+    SWEEP_STEP_ASSIGNMENTS = "step.sweep_step_assignments"
 
 
 class ActivityInput(BaseModel):
@@ -236,3 +238,13 @@ class WorkItemStopped(ActivityOutput):
     """False when the item was unknown or already stopped."""
 
     stopped: bool
+
+
+class AssignmentWatchInput(ActivityInput):
+    """Nothing to say: the sweep reads every issue Mandate's agent filed."""
+
+
+class AssignmentWatchResult(ActivityOutput):
+    """What one sweep of the assignments found."""
+
+    report: AssignmentSweepReport
