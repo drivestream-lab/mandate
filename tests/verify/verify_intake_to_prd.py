@@ -34,12 +34,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import base64  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
 import time  # noqa: E402
 from collections.abc import AsyncIterator, Sequence  # noqa: E402
 from uuid import UUID  # noqa: E402
 
 import pytest  # noqa: E402
 import yaml  # noqa: E402
+from temporalio.client import Client  # noqa: E402
 
 from src.business_services.gates.gate_opening_service import GateOpeningService  # noqa: E402
 from src.business_services.gates.outside_content_service import (  # noqa: E402
@@ -66,6 +68,10 @@ from src.business_services.release.merge_service import MergeService  # noqa: E4
 from src.business_services.release.unguarded_merge_sweep_service import (  # noqa: E402
     UnguardedMergeSweepService,
 )
+from src.business_services.runner.gate_resume_service import (  # noqa: E402
+    GateResumeService,
+    resume_run_name,
+)
 from src.business_services.runner.step_runner_service import (  # noqa: E402
     StepRunnerService,
     StepWiring,
@@ -81,6 +87,7 @@ from src.database.postgres.repository.runner.work_item_repository import (  # no
 from src.engine.gates.brief import render_role_brief  # noqa: E402
 from src.engine.gates.reviewers_rules import agent_decision_key  # noqa: E402
 from src.engine.gates.untrusted_rules import UNTRUSTED_MARK  # noqa: E402
+from src.engine.intake.outline_rules import outline_gate  # noqa: E402
 from src.engine.issue_copies.issue_copy_rules import marker  # noqa: E402
 from src.infra_services.attestation_service import AttestationService  # noqa: E402
 from src.infra_services.github_app_service import GitHubAppService  # noqa: E402
@@ -89,6 +96,9 @@ from src.infra_services.github_repository_access_service import (  # noqa: E402
 )
 from src.infra_services.paperclip_service import PaperclipService  # noqa: E402
 from src.infra_services.postgres_service import PostgresService  # noqa: E402
+from src.infra_services.temporal_step_starter_service import (  # noqa: E402
+    TemporalStepStarterService,
+)
 from src.models.gate_models import (  # noqa: E402
     BriefOption,
     GateBrief,
@@ -109,6 +119,7 @@ from src.models.readiness_models import Difference  # noqa: E402
 from src.models.reviewers_models import ReviewersProgramme  # noqa: E402
 from src.models.role_models import RoleCard  # noqa: E402
 from src.models.signoff_models import GateDecisionStateType  # noqa: E402
+from src.models.step_models import StepRunStateType, StepWorkflowResult  # noqa: E402
 from src.models.workflow_activity_models import (  # noqa: E402
     SkeletonStageType,
     SkeletonWorkItem,
@@ -133,6 +144,7 @@ from tests.journeys.hire_a_role.conftest import (  # noqa: E402,F401
 )
 from tests.journeys.hire_a_role.support import role_service  # noqa: E402
 from tests.journeys.journey_support import (  # noqa: E402
+    StackAddresses,
     SANDBOX_REPOS,
     AppCredentials,
     RunNamespace,
@@ -162,6 +174,9 @@ from tests.journeys.outline_to_initiative.support import (  # noqa: E402
     OWNER,
     result,
     role_cards,
+    running_worker,
+    signal_result,
+    until,
 )
 from tests.journeys.release_a_wave.conftest import (  # noqa: E402,F401
     attestations,
@@ -495,6 +510,35 @@ def _runner(
     )
 
 
+@dataclass(frozen=True)
+class Engine:
+    """The step engine as the running app has it: a worker on the real Temporal, the runner, the
+    issue copies and the service that carries a work item on once a gate is decided."""
+
+    runner: StepRunnerService
+    copies: IssueCopyService
+    client: Client
+    resume: GateResumeService
+
+
+@pytest.fixture
+async def engine(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    repository_access: GitHubRepositoryAccessService,
+    github_app: GitHubAppService,
+    board_user: BoardUser,
+    journey_stack: StackAddresses,
+) -> AsyncIterator[Engine]:
+    services = Services(postgres)
+    copies = IssueCopyService(github_app, services.ledger, postgres, STAMP)
+    holders = frozenset({board_user.user_id})
+    runner = _runner(services, postgres, paperclip, repository_access, holders, copies)
+    async with running_worker(runner, journey_stack) as (client, queue):
+        starter = TemporalStepStarterService(journey_stack.temporal_address, queue)
+        yield Engine(runner, copies, client, GateResumeService(runner, starter))
+
+
 @pytest.mark.req("REQ-10")
 @pytest.mark.req("REQ-11")
 @pytest.mark.req("REQ-12")
@@ -517,6 +561,7 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
     author_token: str,
     signer_token: str,
     mandate_token: str,
+    engine: Engine,
 ) -> None:
     run = run_namespace.run_id
     slug = programme.config.programme_slug
@@ -537,9 +582,14 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
     )
 
     # J-03: an outline missing its success measure comes back naming the gap, and nothing starts.
-    copies = IssueCopyService(github_app, services.ledger, postgres, STAMP)
     intake = intake_service(
-        services, postgres, paperclip, repository_access, board_user, issue_copies=copies
+        services,
+        postgres,
+        paperclip,
+        repository_access,
+        board_user,
+        issue_copies=engine.copies,
+        resume=engine.resume,
     )
     role = ScriptedRole(desk)
     missing = _text("outline_missing_success_measures.md", run)
@@ -571,10 +621,18 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
     copy = _copies(mandate_token, f"{slug}/{item}")
     assert len(copy) == 1
 
-    # The step engine gives write-prd to the hired PM agent, as a Paperclip issue.
-    runner = _runner(services, postgres, paperclip, repository_access, holders, copies)
-    write = await runner.open_step(programme, item, "write-prd", 1)
-    assert write.automatic and write.agent_id == pm and write.issue_id is not None
+    # Nobody opens a step: the accepted outline starts write-prd by itself, as a Paperclip issue
+    # assigned to the hired PM agent.
+    pinned = await ProgrammeReadinessService(paperclip, repository_access).pinned_contract(
+        programme
+    )
+    assert accepted.gate_id is not None
+    gate = outline_gate(pinned.workflow)
+    flow = engine.client.get_workflow_handle(
+        resume_run_name(item, gate, str(accepted.gate_id)), result_type=StepWorkflowResult
+    )
+    write = await until(flow, lambda p: p.node == "write-prd" and p.issue_id is not None)
+    assert write.issue_id is not None
     assigned = await paperclip.get_issue(write.issue_id)
     assert assigned.assignee_agent_id == pm and str(item) in (assigned.description or "")
 
@@ -591,17 +649,16 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
             http.post(
                 f"/issues/{pull.ref.number}/labels", json={"labels": ["prd/revised"]}
             ).raise_for_status()
-        wrote = await runner.finish_step(
-            programme, item, 1, result("write-prd", write.issue_id, pm, paths_found=(prd_path,))
+        # The PM's result goes to the engine, which opens run-readiness for the engineer itself.
+        await signal_result(flow, result("write-prd", write.issue_id, pm, paths_found=(prd_path,)))
+        readiness_step = await until(
+            flow, lambda p: p.node == "run-readiness" and p.issue_id is not None
         )
-        assert wrote.next_node == "run-readiness" and not wrote.missing
-        readiness_step = await runner.open_step(programme, item, "run-readiness", 1)
-        assert readiness_step.agent_id == engineer and readiness_step.issue_id is not None
+        assert readiness_step.issue_id is not None
+        engineer_issue = await paperclip.get_issue(readiness_step.issue_id)
+        assert engineer_issue.assignee_agent_id == engineer
 
         # The PRD gate on a real initiative: filed, opened, and checked before any signoff.
-        pinned = await ProgrammeReadinessService(paperclip, repository_access).pinned_contract(
-            programme
-        )
         readiness = build_service(postgres, paperclip, repository_access, holders, holders)
         ledger_repository = services.repository
         sealed = SealedCallService(postgres, services.ledger, ledger_repository)
@@ -628,8 +685,6 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
             prd_pull=pull.ref,
             prd_path=prd_path,
             wave_paths=(prd_path,),
-            wave_pull=pull.ref,
-            refusal_pull=pull.ref,
             sweep_repos=(META,),
             baselines=(),
             programme=ReviewersProgramme(
@@ -710,10 +765,8 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
         await readiness.bind_outputs(item, pushed, META, outputs_of(files, pushed))
         await readiness.finish(item, pushed)
         assert await readiness.unfinished_reason(item, pushed) is None
-        done = await runner.finish_step(
-            programme,
-            item,
-            1,
+        await signal_result(
+            flow,
             result(
                 "run-readiness",
                 readiness_step.issue_id,
@@ -724,7 +777,9 @@ async def test_an_outline_becomes_an_accepted_prd_only_through_readiness_and_the
                 ),
             ),
         )
-        assert done.next_node == "prd-pr-action" and not done.missing
+        ended = await flow.result()
+        assert ended.state is StepRunStateType.AWAITING_HOLDER and ended.node == "prd-pr-action"
+        assert ended.trail[-3:] == ("write-prd", "run-readiness", "prd-pr-action")
 
         # The gate again on the new head: its own call, the reviewer's own decision on this head,
         # then the v3 attested signoff, the check and the merge.

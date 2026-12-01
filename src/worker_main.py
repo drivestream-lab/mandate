@@ -57,6 +57,7 @@ from src.models.workflow_activity_models import (
     FileWorkItemInput,
     FinishStepInput,
     OpenStepInput,
+    ResumeStepInput,
     StartStepInput,
     StepFinished,
     StepOpened,
@@ -93,9 +94,13 @@ async def start_work_item(payload: StartStepInput) -> WorkItemStarted:
     )
 
 
+async def resume_work_item(payload: ResumeStepInput) -> WorkItemStarted:
+    return await _steps().resume_work_item(payload.programme, payload.work_item_id, payload.node)
+
+
 async def open_step(payload: OpenStepInput) -> StepOpened:
     return await _steps().open_step(
-        payload.programme, payload.work_item_id, payload.node, payload.visit
+        payload.programme, payload.work_item_id, payload.node, payload.visit, payload.resume_run
     )
 
 
@@ -159,6 +164,7 @@ ACTIVITY_REGISTRY: dict[ActivityNameType, ActivityHandler] = {
     ActivityNameType.RECHECK_OPEN_GATES: recheck_open_gates,
     ActivityNameType.SWEEP_GOVERNED_BRANCHES: sweep_governed_branches,
     ActivityNameType.START_WORK_ITEM: start_work_item,
+    ActivityNameType.RESUME_WORK_ITEM: resume_work_item,
     ActivityNameType.OPEN_STEP: open_step,
     ActivityNameType.FINISH_STEP: finish_step,
     ActivityNameType.STOP_WORK_ITEM: stop_work_item,

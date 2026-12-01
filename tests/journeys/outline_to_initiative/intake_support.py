@@ -11,6 +11,7 @@ from src.business_services.programmes.programme_readiness_service import (
 )
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.business_services.github.issue_copy_service import IssueCopyService
+from src.business_services.runner.gate_resume_service import GateResumeService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.engine.intake.outline_rules import outline_digest
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
@@ -78,6 +79,7 @@ def intake_service(
     leads: frozenset[str] = frozenset({LEAD}),
     holders: frozenset[str] | None = None,
     issue_copies: IssueCopyService | None = None,
+    resume: GateResumeService | None = None,
 ) -> OutlineIntakeService:
     """The intake service; the decision owners default to the board user, who answers questions."""
     holders = frozenset({board_user.user_id}) if holders is None else holders
@@ -92,6 +94,7 @@ def intake_service(
         paperclip,
         WorkItemRepository(),
         IntakeWiring(leads=leads, holders=holders, stamp=STAMP),
+        resume,
     )
 
 

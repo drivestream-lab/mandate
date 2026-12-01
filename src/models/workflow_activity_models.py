@@ -33,6 +33,7 @@ class ActivityNameType(StrEnum):
     OPEN_STEP = "step.open_step"
     FINISH_STEP = "step.finish_step"
     STOP_WORK_ITEM = "step.stop_work_item"
+    RESUME_WORK_ITEM = "step.resume_work_item"
     SWEEP_STEP_ASSIGNMENTS = "step.sweep_step_assignments"
 
 
@@ -70,8 +71,8 @@ class SkeletonWorkItem(BaseModel):
     prd_pull: PullRequestRef
     prd_path: str = Field(min_length=1)
     wave_paths: tuple[str, ...] = Field(min_length=1, description="The files the wave changes")
-    wave_pull: PullRequestRef
-    refusal_pull: PullRequestRef
+    wave_pull: PullRequestRef | None = None
+    refusal_pull: PullRequestRef | None = None
     sweep_repos: tuple[str, ...] = Field(min_length=1)
     baselines: tuple[RepoBaseline, ...]
     programme: ReviewersProgramme | None = Field(
@@ -187,6 +188,11 @@ class WorkItemStarted(ActivityOutput):
 
     node: str
     pin: WorkItemPin
+    visits: dict[str, int] = Field(
+        default_factory=dict,
+        description="The visits of each node already recorded, so the next visit of any node a "
+        "resumed run reaches is a new one",
+    )
 
 
 class OpenStepInput(ActivityInput):
@@ -196,6 +202,9 @@ class OpenStepInput(ActivityInput):
     programme: Programme
     node: str = Field(min_length=1)
     visit: int = Field(ge=1)
+    resume_run: str | None = Field(
+        default=None, description="The run a gate decision started; recorded once this step opens"
+    )
 
 
 class StepOpened(ActivityOutput):
@@ -224,6 +233,14 @@ class StepFinished(ActivityOutput):
     missing: tuple[str, ...]
     refused: str | None
     next_node: str | None
+
+
+class ResumeStepInput(ActivityInput):
+    """A work item that carries on at a node after a gate was decided."""
+
+    work_item_id: UUID
+    programme: Programme
+    node: str = Field(min_length=1)
 
 
 class StopWorkItemInput(ActivityInput):

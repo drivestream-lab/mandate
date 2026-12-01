@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.models.step_models import GateResumeResult
+
 _NON_BLANK = r"\S"
 
 
@@ -40,3 +42,4 @@ class OutlineIntakeResult(BaseModel):
     gate_id: UUID | None = None
     issue_id: str | None = None
     question_id: str | None = None
+    resume: GateResumeResult | None = None
