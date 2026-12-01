@@ -8,6 +8,7 @@ registered handler as a Temporal activity under its name.
 
 import asyncio
 import functools
+import sys
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
@@ -35,9 +36,11 @@ from src.business_services.runner.walking_skeleton_runner_service import (
 from src.configs.runner_settings import RunnerSettings
 from src.di.dependency_container import (
     close_all_services,
+    configure_container,
     initialize_all_services,
     provide_service,
 )
+from src.di.wiring import WiringError, verify_wiring
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.paperclip_service import PaperclipService
@@ -263,6 +266,7 @@ async def start_assignment_watch(client: Client, task_queue: str, every: timedel
 async def run_worker() -> None:
     """The worker entry point: start the poll schedules, then serve the workflows and activities."""
     settings = RunnerSettings.get_instance()
+    verify_wiring(configure_container())
     await initialize_all_services()
     clients = (
         provide_service(PaperclipService),
@@ -295,4 +299,7 @@ async def run_worker() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(run_worker())
+    try:
+        asyncio.run(run_worker())
+    except WiringError as refusal:
+        sys.exit(f"worker refuses to start: {refusal}")

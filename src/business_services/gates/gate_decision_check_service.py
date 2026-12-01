@@ -182,6 +182,15 @@ class GateDecisionCheckService(BaseBusinessService):
         self._voiding = voiding
         self._reviewers = reviewers
 
+    @property
+    def holds_reviewers(self) -> bool:
+        """Whether a REVIEWERS service is wired; the start-up wiring check reads it."""
+        return self._reviewers is not None
+
+    @property
+    def profile(self) -> EnforcementProfileType:
+        return self._profile
+
     async def evaluate_and_post(
         self,
         github: GitHubGateClient,

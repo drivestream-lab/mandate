@@ -21,6 +21,7 @@ from src.di.dependency_container import (
     configure_container,
     initialize_all_services,
 )
+from src.di.wiring import WiringError, verify_wiring
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.telemetry_service import TelemetryService
 from src.logging import LoggingContext, get_logger, setup_logging
@@ -37,6 +38,11 @@ async def lifespan(app: FastAPI):
         container = configure_container()
         await asyncio.to_thread(container.get(TelemetryService).warn_if_collector_unreachable)
         app.state.container = container
+        try:
+            app.state.wiring = verify_wiring(container)
+        except WiringError:
+            logger.exception("Deployment is not wired, refusing to start")
+            raise
         try:
             await initialize_all_services()
             container.get(TelemetryService).instrument_app(app)
