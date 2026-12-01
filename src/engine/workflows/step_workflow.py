@@ -34,6 +34,7 @@ with workflow.unsafe.imports_passed_through():
         AssignmentWatchResult,
         FinishStepInput,
         OpenStepInput,
+        ResumeStepInput,
         RecheckResult,
         SkeletonStepInput,
         StartStepInput,
@@ -85,15 +86,27 @@ class StepWorkflow:
 
     @workflow.run
     async def run(self, start: StepWorkflowInput) -> StepWorkflowResult:
-        started = await _call(
-            ActivityNameType.START_WORK_ITEM,
-            StartStepInput(
-                work_item_id=start.work_item_id,
-                programme=start.programme,
-                entrypoint=start.entrypoint,
-            ),
-            WorkItemStarted,
-        )
+        if start.resume_at is not None:
+            started = await _call(
+                ActivityNameType.RESUME_WORK_ITEM,
+                ResumeStepInput(
+                    work_item_id=start.work_item_id,
+                    programme=start.programme,
+                    node=start.resume_at,
+                ),
+                WorkItemStarted,
+            )
+        else:
+            assert start.entrypoint is not None
+            started = await _call(
+                ActivityNameType.START_WORK_ITEM,
+                StartStepInput(
+                    work_item_id=start.work_item_id,
+                    programme=start.programme,
+                    entrypoint=start.entrypoint,
+                ),
+                WorkItemStarted,
+            )
         node = started.node
         trail = [node]
         visits: dict[str, int] = {}

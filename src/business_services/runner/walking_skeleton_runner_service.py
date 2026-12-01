@@ -273,13 +273,18 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
 
     @staticmethod
     def _pull(item: SkeletonWorkItem, stage: SkeletonStageType) -> PullRequestRef:
-        return item.prd_pull if stage is SkeletonStageType.PRD else item.wave_pull
+        pull = item.prd_pull if stage is SkeletonStageType.PRD else item.wave_pull
+        if pull is None:
+            raise SkeletonError(f"the work item has no pull request for the {stage.value} stage")
+        return pull
 
     @staticmethod
     def _links(
         item: SkeletonWorkItem, prd_gate_id: UUID | None
     ) -> tuple[tuple[ArtifactLink, ...], tuple[DecisionLink, ...]]:
         """The PRD is upstream of the wave; its decision is held by the deciding role."""
+        if item.wave_pull is None:
+            return (), ()
         artifact = (ArtifactLink(upstream=item.prd_pull, downstream=item.wave_pull),)
         if prd_gate_id is None:
             return artifact, ()
@@ -612,6 +617,8 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         refuses it, because an L0 gate is decided by a person."""
         item = await self._item(issue_id)
         ref = item.refusal_pull
+        if ref is None:
+            raise SkeletonError("the work item has no pull request for the L0 refusal probe")
         l0 = GateRule(
             gate=GateIdType.PRD,
             branch="develop",

@@ -161,6 +161,43 @@ class StepRunnerService(BaseBusinessService):
         await self._mirror(programme, pinned, work_item_id, IssueStateType.PLANNED)
         return WorkItemStarted(node=first_node(pinned.workflow, entrypoint), pin=current)
 
+    async def resume_work_item(
+        self, programme: Programme, work_item_id: UUID, node: str
+    ) -> WorkItemStarted:
+        """Carry a started item on at a node after a gate was decided. The same readiness check as
+        a start applies, and the item must be running and on the pin it started on; a refusal is
+        recorded and nothing is opened. Resuming twice at one node is one resume."""
+        report = await self._readiness.check(programme)
+        if not report.ready:
+            failure = ProgrammeNotReadyError(report)
+            await self._record_decision(
+                f"{work_item_id}:resume:{node}", REFUSE_OPTION, failure.message, (), REFUSE_OPTION
+            )
+            raise failure
+        pinned = await self._running(programme, work_item_id)
+        if node not in pinned.workflow.nodes:
+            raise StepRefusedError(f"{node} is not a node of the pinned workflow")
+        return WorkItemStarted(node=node, pin=WorkItemPin(tag=pinned.ref, commit=pinned.commit))
+
+    async def node_after_gate(
+        self, programme: Programme, work_item_id: UUID, gate: str, outcome: str, decision: str
+    ) -> str | None:
+        """The node a decided gate leads to for this outcome. A node that is not a gate, an outcome
+        the gate does not define, or an item that is not running moves nothing: the cause is
+        recorded once under the decision and None comes back."""
+        target = f"{work_item_id}:{gate}:{decision}:resume"
+        try:
+            pinned = await self._running(programme, work_item_id)
+            definition = pinned.workflow.nodes.get(gate)
+            if definition is None or definition.type is not WorkflowNodeType.GATE:
+                raise StepRefusedError(f"{gate} is not a gate of the pinned workflow")
+            return next_node(pinned.workflow, gate, outcome)
+        except StepRefusedError as error:
+            await self._record_decision(
+                target, REFUSE_OPTION, f"{outcome} moves nothing: {error}", (), REFUSE_OPTION
+            )
+            return None
+
     async def open_step(
         self, programme: Programme, work_item_id: UUID, node: str, visit: int
     ) -> StepOpened:

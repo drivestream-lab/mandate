@@ -33,6 +33,7 @@ from src.business_services.programmes.programme_from_meta_service import (
 from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
+from src.business_services.runner.gate_resume_service import PASS_OUTCOME, GateResumeService
 from src.business_services.runner.step_runner_service import StepRunnerService
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
@@ -45,6 +46,7 @@ from src.engine.intake.outline_rules import (
     initiative_entrypoint,
     initiative_id,
     outline_brief,
+    outline_gate,
     outline_digest,
     outline_gaps,
     parse_outline_standard,
@@ -142,6 +144,7 @@ class OutlineIntakeService(BaseBusinessService):
         paperclip: PaperclipService,
         items: WorkItemRepository,
         wiring: IntakeWiring,
+        resume: GateResumeService | None = None,
     ) -> None:
         super().__init__()
         self._postgres = postgres
@@ -154,6 +157,7 @@ class OutlineIntakeService(BaseBusinessService):
         self._paperclip = paperclip
         self._items = items
         self._wiring = wiring
+        self._resume = resume
 
     async def submit(
         self, programme: Programme, submission: OutlineSubmission, source: DecidingRoleCallSource
@@ -251,7 +255,31 @@ class OutlineIntakeService(BaseBusinessService):
         slug = programme.config.programme_slug
         digest = outline_digest(submission.text)
         async with self._exclusive(f"{slug}:{digest}"):
-            return await self._settle(programme, submission, slug, digest)
+            settled = await self._settle(programme, submission, slug, digest)
+        await self._carry_on(programme, settled)
+        return settled
+
+    async def _carry_on(self, programme: Programme, settled: OutlineIntakeResult) -> None:
+        """Once the intent decision is recorded, the work item moves along the outline gate's
+        outcome for it: an acceptance is a pass and starts the next step for its role; a decline
+        is no outcome of the gate, so it moves nothing and that is recorded. Settling again sends
+        the same decision again, which starts nothing twice; an acceptance whose first resume
+        failed is resumed by the next settle."""
+        decided = settled.outcome in (OutlineOutcomeType.ACCEPTED, OutlineOutcomeType.DECLINED)
+        if not decided or self._resume is None:
+            return
+        if settled.initiative_id is None or settled.gate_id is None:
+            return
+        pinned = await self._readiness.pinned_contract(programme)
+        item = work_item_for(programme.config.programme_slug, settled.initiative_id)
+        accepted = settled.outcome is OutlineOutcomeType.ACCEPTED
+        await self._resume.resume(
+            programme,
+            item,
+            outline_gate(pinned.workflow),
+            PASS_OUTCOME if accepted else _DECLINED,
+            str(settled.gate_id),
+        )
 
     async def _settle(
         self, programme: Programme, submission: OutlineSubmission, slug: str, digest: str
