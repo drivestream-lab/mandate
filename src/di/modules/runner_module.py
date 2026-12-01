@@ -95,7 +95,10 @@ class RunnerModule(Module):
     def walking_skeleton_runner(self, injector: Injector) -> WalkingSkeletonRunnerService:
         roles: DecidingRoleCallSource = NoDecidingRoleSource()
         wiring = SkeletonWiring(
-            roles=roles, stamp=runner_stamp(), owner=GitHubAppSettings.get_instance().owner
+            roles=roles,
+            stamp=runner_stamp(),
+            owner=GitHubAppSettings.get_instance().owner,
+            skeletons=RunnerSettings.get_instance().walking_skeletons,
         )
         return injector.create_object(
             WalkingSkeletonRunnerService,

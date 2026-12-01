@@ -65,13 +65,16 @@ from src.engine.gates.merge_rules import (
 )
 from src.engine.gates.non_merge_rules import decision_role
 from src.engine.gates.readiness_rules import (
-    SKELETON_INITIATIVE,
     SKELETON_REFUSED_ROLE,
     SKELETON_ROLE,
-    WORK_ITEM_EVIDENCE,
+    ReadinessChoiceType,
+    SkeletonBinding,
+    binding_evidence,
+    binding_from,
+    is_trusted_skeleton,
     is_walking_skeleton,
+    readiness_choice,
     readiness_key,
-    skeleton_programme,
 )
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.attestation_service import AttestationService
@@ -106,6 +109,7 @@ from src.models.signoff_models import (
     GateRule,
     MANDATE_ACTOR,
 )
+from src.models.skeleton_models import TrustedSkeleton
 from src.models.sweep_models import SweepConfig
 from src.models.workflow_activity_models import (
     CheckedGate,
@@ -144,6 +148,8 @@ class SkeletonWiring:
     roles: DecidingRoleCallSource
     stamp: VersionStamp
     owner: str
+    skeletons: Sequence[TrustedSkeleton] = ()
+    """The programmes' walking skeletons, from deployed configuration only."""
 
 
 class SkeletonError(BaseAppException):
@@ -225,8 +231,10 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         description = issue.description or ""
         if SkeletonWorkItem.model_validate_json(description) != item:
             raise SkeletonError("Paperclip did not keep the work item as filed")
-        if item.initiative == SKELETON_INITIATIVE:
-            await self._register_skeleton(item)
+        if is_trusted_skeleton(
+            self._wiring.skeletons, self._programme_of(item), item.work_item_id, item.prd_pull
+        ):
+            await self._register_skeleton(item, _sha256(description))
         await self._ledger.record_decision_once(
             DecisionRecord(
                 actor=MANDATE_ACTOR,
@@ -309,60 +317,98 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         self, item: SkeletonWorkItem, issue_id: str
     ) -> ReadinessRequirement | SkeletonExemption | None:
         """What the PRD gate needs for this work item, for every evaluation of it (the check
-        before a signoff, the settle and the re-check). The walking skeleton's item has the named
-        exemption. Any other item needs its readiness stage finished for the head the gate decides
-        on, asked of the readiness service for exactly this item's PRD pull request; where no
-        readiness service is wired the gate gets nothing and so fails, never passes."""
-        if await self._is_skeleton(item):
+        before a signoff, the settle, the re-check and the L0 probe). The walking skeleton's item
+        has the named exemption. Any other item needs its readiness stage finished for the head
+        the gate decides on, asked of the readiness service for exactly this item's PRD pull
+        request; where no readiness service is wired the gate gets nothing and so fails."""
+        choice = readiness_choice(
+            await self._is_skeleton(item, issue_id), self._readiness is not None
+        )
+        if choice is ReadinessChoiceType.EXEMPTION:
             return await self._exemption(item, issue_id)
-        if self._readiness is None:
+        if choice is ReadinessChoiceType.NOT_WIRED or self._readiness is None:
             return None
         return ReadinessRequirement(
             self._readiness, {readiness_key(item.prd_pull): item.work_item_id}
         )
 
-    async def _registered_skeleton(self, item: SkeletonWorkItem) -> str | None:
-        """The work item the ledger names as this programme's walking skeleton, if any."""
-        record = await self._ledger.latest_decision_record(
-            MANDATE_ACTOR, SKELETON_ROLE, skeleton_programme(self._programme_of(item))
-        )
-        if record is None:
+    async def _skeleton_records(self, programme: str) -> list[DecisionRecord]:
+        """The records that name this programme's skeleton, oldest first (the ledger's order)."""
+        async with self._postgres.get_session() as session:
+            entries = await self._ledger_repository.read_all(session)
+        found = [
+            DecisionRecord.model_validate(entry.payload)
+            for entry in entries
+            if entry.entry_type == LedgerEntryType.DECISION
+        ]
+        return [
+            r
+            for r in found
+            if r.role == SKELETON_ROLE and r.target_version.startswith(f"{programme}:")
+        ]
+
+    async def _first_binding(self, programme: str) -> SkeletonBinding | None:
+        records = await self._skeleton_records(programme)
+        if not records:
             return None
-        named = [e.reference for e in record.evidence if e.kind == WORK_ITEM_EVIDENCE]
-        return named[0] if len(named) == 1 else None
+        return binding_from((e.kind, e.reference) for e in records[0].evidence)
 
     async def is_walking_skeleton(self, issue_id: str) -> bool:
-        """True when the ledger's walking-skeleton record names the filed work item."""
-        return await self._is_skeleton(await self._item(issue_id))
+        """True when the work item filed under this issue is its programme's skeleton."""
+        return await self._is_skeleton(await self._item(issue_id), issue_id)
 
     @staticmethod
     def _programme_of(item: SkeletonWorkItem) -> str | None:
         return None if item.programme is None else item.programme.programme
 
-    async def _is_skeleton(self, item: SkeletonWorkItem) -> bool:
-        """True only for the item the ledger's walking-skeleton record names."""
-        return is_walking_skeleton(await self._registered_skeleton(item), str(item.work_item_id))
-
-    async def _register_skeleton(self, item: SkeletonWorkItem) -> None:
-        """Record, once per programme, that this item is its walking skeleton. The same item again
-        changes nothing; a different item for a programme that has one is refused and the refusal
-        recorded."""
-        key = skeleton_programme(self._programme_of(item))
-        named = await self._registered_skeleton(item)
-        if named == str(item.work_item_id):
-            return
-        if named is not None:
-            reason = f"{key} already has walking skeleton {named}; {item.work_item_id} is refused"
-            await self._record_skeleton(
-                SKELETON_REFUSED_ROLE, f"{key}:{item.work_item_id}", "refused", item, reason
-            )
-            raise SkeletonError(reason)
-        await self._record_skeleton(
-            SKELETON_ROLE, key, "registered", item, f"{item.work_item_id} is the walking skeleton"
+    async def _is_skeleton(self, item: SkeletonWorkItem, issue_id: str) -> bool:
+        """True only for the item that deployed configuration names and the ledger's first record
+        for the programme binds, at the digest and PRD pull request it bound."""
+        programme = self._programme_of(item)
+        if programme is None or not is_trusted_skeleton(
+            self._wiring.skeletons, programme, item.work_item_id, item.prd_pull
+        ):
+            return False
+        description = (await self._paperclip.get_issue(issue_id)).description or ""
+        return is_walking_skeleton(
+            await self._first_binding(programme),
+            str(item.work_item_id),
+            _sha256(description),
+            readiness_key(item.prd_pull),
         )
 
+    async def _register_skeleton(self, item: SkeletonWorkItem, digest: str) -> None:
+        """Record that this trusted item is its programme's walking skeleton, bound to its digest
+        and PRD pull request. The same item again changes nothing. When two items register at
+        once the ledger's first record wins; the loser's refusal is recorded and it is refused."""
+        programme = self._programme_of(item)
+        if programme is None:
+            return
+        binding = SkeletonBinding(str(item.work_item_id), digest, readiness_key(item.prd_pull))
+        await self._record_skeleton(
+            SKELETON_ROLE,
+            f"{programme}:{item.work_item_id}",
+            "registered",
+            binding,
+            f"{item.work_item_id} is the walking skeleton of {programme}",
+        )
+        winner = await self._first_binding(programme)
+        if winner is not None and winner.work_item_id != binding.work_item_id:
+            reason = (
+                f"{programme} already has walking skeleton {winner.work_item_id}; "
+                f"{item.work_item_id} is refused"
+            )
+            await self._record_skeleton(
+                SKELETON_REFUSED_ROLE,
+                f"{programme}:{item.work_item_id}",
+                "refused",
+                binding,
+                reason,
+            )
+            raise SkeletonError(reason)
+
     async def _record_skeleton(
-        self, role: str, target: str, choice: str, item: SkeletonWorkItem, reason: str
+        self, role: str, target: str, choice: str, binding: SkeletonBinding, reason: str
     ) -> None:
         await self._ledger.record_decision_once(
             DecisionRecord(
@@ -372,12 +418,9 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
                 options_offered=(DecisionOption(option_id=choice, description=choice),),
                 choice=choice,
                 reasons=(reason,),
-                evidence=(
-                    EvidenceReference(
-                        kind=WORK_ITEM_EVIDENCE,
-                        reference=str(item.work_item_id),
-                        digest=_sha256(str(item.work_item_id)),
-                    ),
+                evidence=tuple(
+                    EvidenceReference(kind=kind, reference=ref, digest=_sha256(ref))
+                    for kind, ref in binding_evidence(binding)
                 ),
                 target_version=target,
                 workflow_version=_STEP_WORKFLOW,
@@ -618,7 +661,9 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         """Run the check before any signoff exists; Mandate posts failure with its reason."""
         item = await self._item(issue_id)
         rule = await self._rule(item, stage)
-        links, decision_links = self._links(item, prd_gate_id, await self._is_skeleton(item))
+        links, decision_links = self._links(
+            item, prd_gate_id, await self._is_skeleton(item, issue_id)
+        )
         outcome = await self._checks.evaluate_and_post(
             self._github,
             self._pull(item, stage),
@@ -686,7 +731,9 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             )
             record = record.model_copy(update={"evidence": record.evidence + extra})
         await self._ledger.record_decision_once(record, stamp, "the deciding role decided again")
-        links, decision_links = self._links(item, prd_gate_id, await self._is_skeleton(item))
+        links, decision_links = self._links(
+            item, prd_gate_id, await self._is_skeleton(item, issue_id)
+        )
         rules = await self._rules(item)
         outcome = await self._merges.settle(
             self._github,
@@ -790,14 +837,16 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             l0,
             self._wiring.stamp,
             (l0,),
-            readiness=await self._exemption(item, issue_id),
+            readiness=await self._readiness_for(item, issue_id),
         )
         return L0Refusal(state=outcome.state, reason=outcome.reason)
 
     async def recheck_open_gates(self, issue_id: str, prd_gate_id: UUID | None) -> RecheckResult:
         """Re-evaluate every open pull request into a governed branch of the work item's repos."""
         item = await self._item(issue_id)
-        links, decision_links = self._links(item, prd_gate_id, await self._is_skeleton(item))
+        links, decision_links = self._links(
+            item, prd_gate_id, await self._is_skeleton(item, issue_id)
+        )
         report = await self._checks.recheck_open_gates(
             self._github,
             item.sweep_repos,
@@ -805,7 +854,7 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             self._wiring.stamp,
             links,
             decision_links,
-            await self._wave(item) if await self._is_skeleton(item) else None,
+            await self._wave(item) if await self._is_skeleton(item, issue_id) else None,
             await self._readiness_for(item, issue_id),
             item.programme,
         )

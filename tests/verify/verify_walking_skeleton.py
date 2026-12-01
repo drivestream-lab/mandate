@@ -76,6 +76,8 @@ from src.infra_services.github_app_service import GitHubAppService  # noqa: E402
 from src.infra_services.paperclip_service import PaperclipService  # noqa: E402
 from src.infra_services.postgres_service import PostgresService  # noqa: E402
 from src.models.gate_models import PullRequestRef, RoleBrief  # noqa: E402
+from src.models.reviewers_models import ReviewersProgramme  # noqa: E402
+from src.models.skeleton_models import TrustedSkeleton  # noqa: E402
 from src.models.ledger_models import (  # noqa: E402
     DecisionRecord,
     LedgerEntryType,
@@ -277,7 +279,15 @@ def _decisions(entries: list[StoredLedgerEntry], actor: str, role: str) -> list[
 
 
 @pytest.fixture
+def skeleton_config() -> list[TrustedSkeleton]:
+    """The deployment's trusted walking skeleton configuration, which this run fills in once its
+    pull requests exist."""
+    return []
+
+
+@pytest.fixture
 async def runner(
+    skeleton_config: list[TrustedSkeleton],
     postgres: PostgresService,
     github_app: GitHubAppService,
     paperclip: PaperclipService,
@@ -305,7 +315,9 @@ async def runner(
         UnguardedMergeSweepService(ledger),
         evidence_service,
         attestations,
-        SkeletonWiring(roles=_DecidingRole(desk, note), stamp=STAMP, owner=OWNER),
+        SkeletonWiring(
+            roles=_DecidingRole(desk, note), stamp=STAMP, owner=OWNER, skeletons=skeleton_config
+        ),
     )
     reset_container()
     configure_container()
@@ -335,6 +347,7 @@ async def runner(
 @pytest.mark.req("REQ-121")
 @pytest.mark.req("REQ-122")
 async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_end(
+    skeleton_config: list[TrustedSkeleton],
     runner: WalkingSkeletonRunnerService,
     mandate_identity: MandateIdentity,
     postgres: PostgresService,
@@ -381,8 +394,14 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
     wave_branch = built.branch
     wave = open_pull(SVC, wave_branch, author_token, "", mandate_token, f"[{run}] toy wave", True)
 
+    skeleton_id = uuid.uuid4()
+    skeleton_config.append(
+        TrustedSkeleton(
+            programme="walking-skeleton-verify", work_item_id=skeleton_id, prd_pull=prd.ref
+        )
+    )
     item = SkeletonWorkItem(
-        work_item_id=uuid.uuid4(),
+        work_item_id=skeleton_id,
         initiative="INIT-SKELETON",
         deciding_role=DECIDING_ROLE,
         prd_pull=prd.ref,
@@ -392,6 +411,13 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
         refusal_pull=refusal.ref,
         sweep_repos=(META, SVC),
         baselines=(await live_baseline(github_app, META), await live_baseline(github_app, SVC)),
+        programme=ReviewersProgramme(
+            meta_repo=META,
+            meta_commit="0" * 40,
+            programme="walking-skeleton-verify",
+            work_item_id=skeleton_id,
+            holders=frozenset({"verify"}),
+        ),
     )
     signer_head_before = await attestations.signer_head()
     moved_branch = sandbox_github.create_branch(META, "toy-prd-moved")

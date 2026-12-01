@@ -2,10 +2,11 @@
 
 from typing import ClassVar
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from src.configs.base_settings import BaseSettings
 from src.models.assignment_watch_models import MIN_STALL_SECONDS
+from src.models.skeleton_models import TrustedSkeleton
 
 
 class RunnerSettings(BaseSettings):
@@ -45,3 +46,21 @@ class RunnerSettings(BaseSettings):
         description="How long an assigned step may go without a run before it is escalated",
     )
     assignment_watch_interval_seconds: int = Field(default=300, ge=10)
+    walking_skeletons: tuple[TrustedSkeleton, ...] = Field(
+        default=(),
+        description=(
+            "The programmes' walking skeletons, from deployed configuration only: for each "
+            "programme slug, the work item and the PRD pull request that are its skeleton. A "
+            "work item that is not named here is never exempt from readiness"
+        ),
+    )
+
+    @field_validator("walking_skeletons")
+    @classmethod
+    def _one_skeleton_per_programme(
+        cls, named: tuple[TrustedSkeleton, ...]
+    ) -> tuple[TrustedSkeleton, ...]:
+        slugs = [entry.programme for entry in named]
+        if len(set(slugs)) != len(slugs):
+            raise ValueError("a programme has at most one walking skeleton")
+        return named
