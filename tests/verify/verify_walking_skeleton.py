@@ -76,6 +76,9 @@ from src.infra_services.github_app_service import GitHubAppService  # noqa: E402
 from src.infra_services.paperclip_service import PaperclipService  # noqa: E402
 from src.infra_services.postgres_service import PostgresService  # noqa: E402
 from src.models.gate_models import PullRequestRef, RoleBrief  # noqa: E402
+from src.models.reviewers_models import ReviewersProgramme  # noqa: E402
+from src.models.skeleton_models import TrustedSkeleton  # noqa: E402
+from tests.verify.programme_pin import commit_programme  # noqa: E402
 from src.models.ledger_models import (  # noqa: E402
     DecisionRecord,
     LedgerEntryType,
@@ -105,6 +108,7 @@ from tests.journeys.decide_blind_first.test_call_sealed_before_the_holder_sees_t
     throwaway_database,
 )
 from tests.journeys.journey_support import (  # noqa: E402
+    AppCredentials,
     SANDBOX_REPOS,
     RunNamespace,
     SandboxGitHub,
@@ -276,8 +280,26 @@ def _decisions(entries: list[StoredLedgerEntry], actor: str, role: str) -> list[
     ]
 
 
+@pytest.fixture(scope="session")
+def pinned_commit(
+    test_app_credentials: AppCredentials,
+    run_namespace: RunNamespace,
+    sandbox_github: SandboxGitHub,
+) -> str:
+    """A real pinned meta commit holding config/programme.yaml and the role cards."""
+    return commit_programme(test_app_credentials, run_namespace)
+
+
+@pytest.fixture
+def skeleton_config() -> list[TrustedSkeleton]:
+    """The deployment's trusted walking skeleton configuration, which this run fills in once its
+    pull requests exist."""
+    return []
+
+
 @pytest.fixture
 async def runner(
+    skeleton_config: list[TrustedSkeleton],
     postgres: PostgresService,
     github_app: GitHubAppService,
     paperclip: PaperclipService,
@@ -305,7 +327,9 @@ async def runner(
         UnguardedMergeSweepService(ledger),
         evidence_service,
         attestations,
-        SkeletonWiring(roles=_DecidingRole(desk, note), stamp=STAMP, owner=OWNER),
+        SkeletonWiring(
+            roles=_DecidingRole(desk, note), stamp=STAMP, owner=OWNER, skeletons=skeleton_config
+        ),
     )
     reset_container()
     configure_container()
@@ -335,6 +359,8 @@ async def runner(
 @pytest.mark.req("REQ-121")
 @pytest.mark.req("REQ-122")
 async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_end(
+    pinned_commit: str,
+    skeleton_config: list[TrustedSkeleton],
     runner: WalkingSkeletonRunnerService,
     mandate_identity: MandateIdentity,
     postgres: PostgresService,
@@ -381,8 +407,14 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
     wave_branch = built.branch
     wave = open_pull(SVC, wave_branch, author_token, "", mandate_token, f"[{run}] toy wave", True)
 
+    skeleton_id = uuid.uuid4()
+    skeleton_config.append(
+        TrustedSkeleton(
+            programme="walking-skeleton-verify", work_item_id=skeleton_id, prd_pull=prd.ref
+        )
+    )
     item = SkeletonWorkItem(
-        work_item_id=uuid.uuid4(),
+        work_item_id=skeleton_id,
         initiative="INIT-SKELETON",
         deciding_role=DECIDING_ROLE,
         prd_pull=prd.ref,
@@ -392,6 +424,13 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
         refusal_pull=refusal.ref,
         sweep_repos=(META, SVC),
         baselines=(await live_baseline(github_app, META), await live_baseline(github_app, SVC)),
+        programme=ReviewersProgramme(
+            meta_repo=META,
+            meta_commit=pinned_commit,
+            programme="walking-skeleton-verify",
+            work_item_id=skeleton_id,
+            holders=frozenset({"verify"}),
+        ),
     )
     signer_head_before = await attestations.signer_head()
     moved_branch = sandbox_github.create_branch(META, "toy-prd-moved")
@@ -399,14 +438,15 @@ async def test_a_toy_prd_and_a_toy_wave_are_signed_verified_and_merged_end_to_en
     moved = open_pull(META, moved_branch, author_token, "", mandate_token, f"[{run}] moved", True)
     try:
         # An edited work item stops the next step.
-        edited = await runner.file_work_item(item.model_copy(update={"work_item_id": uuid.uuid4()}))
+        probe = {"work_item_id": uuid.uuid4(), "initiative": "INIT-PROBE"}
+        edited = await runner.file_work_item(item.model_copy(update=probe))
         _board_edits_description(mandate_identity, edited, "{}")
         with pytest.raises(SkeletonError, match="work item was edited"):
             await runner.sweep_governed_branches(edited)
 
         # A push between open and settle: the role called on another head, so nothing is signed.
         moved_issue = await runner.file_work_item(
-            item.model_copy(update={"work_item_id": uuid.uuid4(), "prd_pull": moved.ref})
+            item.model_copy(update={**probe, "work_item_id": uuid.uuid4(), "prd_pull": moved.ref})
         )
         opened = await runner.open_gate(moved_issue, SkeletonStageType.PRD)
         pushed = moved.author_pushes("after-the-call")

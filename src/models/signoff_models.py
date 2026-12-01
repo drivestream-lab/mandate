@@ -334,10 +334,10 @@ class RecheckReport(BaseModel):
 
 
 MANDATE_ACTOR = "mandate[app]"
-WORK_ITEM_PIN_ROLE = "work-item-pin"
-"""The role under which the walking skeleton's work item is pinned in the ledger when filed."""
 """Who the ledger names for what Mandate itself records, such as a voided signoff. No GitHub
 login can contain brackets, so no account can be mistaken for it."""
+WORK_ITEM_PIN_ROLE = "work-item-pin"
+"""The role under which a filed work item is pinned in the ledger."""
 
 
 class ArtifactLink(BaseModel):

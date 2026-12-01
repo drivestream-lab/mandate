@@ -9,8 +9,8 @@ from src.business_services.gates.sealed_call_service import DecidingRoleCallSour
 from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.intake.outline_intake_service import IntakeWiring
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.business_services.readiness.readiness_service import ReadinessService, ReadinessWiring
 from src.business_services.runner.gate_resume_service import StepStarter
-from src.business_services.readiness.readiness_service import ReadinessWiring
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.business_services.runner.walking_skeleton_runner_service import (
@@ -95,10 +95,14 @@ class RunnerModule(Module):
     def walking_skeleton_runner(self, injector: Injector) -> WalkingSkeletonRunnerService:
         roles: DecidingRoleCallSource = NoDecidingRoleSource()
         wiring = SkeletonWiring(
-            roles=roles, stamp=runner_stamp(), owner=GitHubAppSettings.get_instance().owner
+            roles=roles,
+            stamp=runner_stamp(),
+            owner=GitHubAppSettings.get_instance().owner,
+            skeletons=RunnerSettings.get_instance().walking_skeletons,
         )
         return injector.create_object(
-            WalkingSkeletonRunnerService, additional_kwargs={"wiring": wiring}
+            WalkingSkeletonRunnerService,
+            additional_kwargs={"wiring": wiring, "readiness": injector.get(ReadinessService)},
         )
 
     @singleton
