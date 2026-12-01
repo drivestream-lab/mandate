@@ -155,6 +155,17 @@ class AgentDesk:
         response = self._http.post(f"/api/companies/{self.identity.company_id}/issues", json=body)
         return str(response.raise_for_status().json()["id"])
 
+    def reassign(self, issue_id: str, agent_id: str) -> None:
+        """Change an issue's assignee directly in Paperclip, as a person at the board would."""
+        self._http.patch(
+            f"/api/issues/{issue_id}", json={"assigneeAgentId": agent_id}
+        ).raise_for_status()
+
+    def stop_waking(self, agent_id: str) -> None:
+        """Tell Paperclip not to wake the agent on demand, so an issue assigned to it is not started."""
+        body = {"runtimeConfig": {"heartbeat": {"wakeOnDemand": False}}}
+        self._http.patch(f"/api/agents/{agent_id}", json=body).raise_for_status()
+
     def first_finished_run(self, agent_id: str, issue_id: str) -> RunDetail:
         """The earliest run on the issue that has reached an end state."""
         deadline = time.monotonic() + 90

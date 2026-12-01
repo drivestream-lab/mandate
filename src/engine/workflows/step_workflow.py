@@ -30,6 +30,8 @@ with workflow.unsafe.imports_passed_through():
     )
     from src.models.workflow_activity_models import (
         ActivityNameType,
+        AssignmentWatchInput,
+        AssignmentWatchResult,
         FinishStepInput,
         OpenStepInput,
         RecheckResult,
@@ -198,3 +200,12 @@ class GatePollingWorkflow:
     async def run(self, target: SkeletonStepInput) -> None:
         await _call(ActivityNameType.RECHECK_OPEN_GATES, target, RecheckResult)
         await _call(ActivityNameType.SWEEP_GOVERNED_BRANCHES, target, SweepResult)
+
+
+@workflow.defn
+class AssignmentWatchWorkflow:
+    """One sweep of Paperclip's assignments against the ledger, on a schedule."""
+
+    @workflow.run
+    async def run(self, target: AssignmentWatchInput) -> None:
+        await _call(ActivityNameType.SWEEP_STEP_ASSIGNMENTS, target, AssignmentWatchResult)

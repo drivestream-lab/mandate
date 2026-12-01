@@ -18,6 +18,7 @@ from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
 from src.business_services.roles.role_service import HIRE_OPTION
+from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.di.dependency_container import configure_container, get_container, reset_container
@@ -25,6 +26,7 @@ from src.engine.workflows.step_workflow import StepWorkflow
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
+from src.models.assignment_watch_models import StallPolicy
 from src.models.programme_models import Programme
 from src.models.role_models import RoleCard
 from src.models.step_models import (
@@ -171,6 +173,17 @@ def step_runner(
         role_service(services),
         services.ledger,
         StepWiring(stamp=STAMP, holders=holders),
+    )
+
+
+def assignment_watch(
+    services: Services, paperclip: PaperclipService, holders: frozenset[str], stall_after: timedelta
+) -> AssignmentWatchService:
+    return AssignmentWatchService(
+        paperclip,
+        services.ledger,
+        StepWiring(stamp=STAMP, holders=holders),
+        StallPolicy(after=stall_after),
     )
 
 

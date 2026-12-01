@@ -95,7 +95,7 @@ class ProgrammeReadinessService(BaseBusinessService):
             *await self._role_agents(programme),
             *await self._repositories_reachable(programme),
             *await self._workflow_loads(programme),
-            *await self._mandate_agent_limits(),
+            *await self.mandate_agent_limits(),
         ]
         return ReadinessReport(failures=tuple(failures))
 
@@ -192,7 +192,8 @@ class ProgrammeReadinessService(BaseBusinessService):
             [],
         )
 
-    async def _mandate_agent_limits(self) -> list[ReadinessFailure]:
+    async def mandate_agent_limits(self) -> list[ReadinessFailure]:
+        """Failures of the one check that can drift mid-item: Mandate's agent may assign and no more."""
         agent_id = self._paperclip.agent_id
         subject = ReadinessCheckType.MANDATE_AGENT_LIMITS
         try:

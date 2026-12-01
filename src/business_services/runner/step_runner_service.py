@@ -47,7 +47,7 @@ from src.models.contract_models import PinnedContract, WorkflowNodeType
 from src.models.kernel_models import VersionStamp
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
 from src.models.paperclip_models import NewIssue
-from src.models.programme_models import Programme
+from src.models.programme_models import Programme, ReadinessReport
 from src.models.role_models import RoleCard
 from src.models.signoff_models import MANDATE_ACTOR
 from src.models.step_models import (
@@ -181,6 +181,7 @@ class StepRunnerService(BaseBusinessService):
                 automatic=False,
             )
         step = step_key(node, visit)
+        await self._require_agent_limits(work_item_id, step)
         card = cards[assignment.holder]
         agent_id = await self._hired_agent(programme, work_item_id, step, assignment, card)
         run = await self._paperclip.open_run(str(work_item_id), step)
@@ -204,6 +205,19 @@ class StepRunnerService(BaseBusinessService):
             agent_id=agent_id,
             automatic=True,
         )
+
+    async def _require_agent_limits(self, work_item_id: UUID, step: str) -> None:
+        """Mandate's permission set can drift after an item started: every step that is about to
+        be assigned checks it again, and a failure refuses the step and records why."""
+        failures = await self._readiness.mandate_agent_limits()
+        if not failures:
+            return
+        report = ReadinessReport(failures=tuple(failures))
+        refusal = ProgrammeNotReadyError(report)
+        await self._record_decision(
+            f"{work_item_id}:{step}:permissions", REFUSE_OPTION, refusal.message, (), REFUSE_OPTION
+        )
+        raise refusal
 
     async def finish_step(
         self, programme: Programme, work_item_id: UUID, visit: int, result: StepResultInput

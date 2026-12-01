@@ -132,6 +132,15 @@ class PaperclipIssue(_PaperclipRecord):
     origin_run_id: str | None = None
 
 
+class PaperclipRunRecord(_PaperclipRecord):
+    """One row of the company's run list: which agent ran, on which issue, and how it stands."""
+
+    id: str
+    agent_id: str
+    issue_id: str | None = None
+    status: RunStatusType
+
+
 class PaperclipComment(_PaperclipRecord):
     """A comment on an issue."""
 

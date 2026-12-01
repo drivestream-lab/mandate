@@ -40,6 +40,7 @@ from src.models.paperclip_models import (
     PaperclipProject,
     PaperclipQuestion,
     PaperclipRun,
+    PaperclipRunRecord,
     QuestionPayload,
     ProjectRequest,
     QuestionRequest,
@@ -101,6 +102,8 @@ _COMMENTS = TypeAdapter(list[PaperclipComment])
 _CARDS = TypeAdapter(list[dict[str, object]])
 _PROJECTS = TypeAdapter(list[PaperclipProject])
 _AGENTS = TypeAdapter(list[PaperclipAgent])
+_ISSUES = TypeAdapter(list[PaperclipIssue])
+_RUNS = TypeAdapter(list[PaperclipRunRecord])
 
 
 class PaperclipService(BaseInfraService):
@@ -281,6 +284,16 @@ class PaperclipService(BaseInfraService):
     async def get_issue(self, issue_id: str) -> PaperclipIssue:
         path = f"/api/issues/{issue_id}"
         return self._parse(PaperclipIssue, await self._read(path), path)
+
+    async def list_issues(self) -> list[PaperclipIssue]:
+        """Every issue of Mandate's company, whoever created it."""
+        path = f"/api/companies/{self._settings.company_id}/issues"
+        return self._parse_list(_ISSUES, await self._read(path), path)
+
+    async def list_runs(self, agent_id: str) -> list[PaperclipRunRecord]:
+        """The runs one agent has had, on any issue."""
+        path = f"/api/companies/{self._settings.company_id}/heartbeat-runs?agentId={agent_id}"
+        return self._parse_list(_RUNS, await self._read(path), path)
 
     async def list_comments(self, issue_id: str) -> list[PaperclipComment]:
         path = f"/api/issues/{issue_id}/comments"

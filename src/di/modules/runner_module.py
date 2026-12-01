@@ -5,6 +5,7 @@ from importlib.metadata import PackageNotFoundError, version
 from injector import Injector, Module, provider, singleton
 
 from src.business_services.gates.sealed_call_service import DecidingRoleCallSource
+from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.business_services.runner.walking_skeleton_runner_service import (
     SkeletonWiring,
@@ -14,6 +15,9 @@ from src.configs.github_app_settings import GitHubAppSettings
 from src.configs.runner_settings import RunnerSettings
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
+from datetime import timedelta
+
+from src.models.assignment_watch_models import StallPolicy
 from src.models.gate_models import RoleBrief
 from src.models.kernel_models import VersionStamp
 
@@ -75,3 +79,15 @@ class RunnerModule(Module):
     @provider
     def step_runner(self, injector: Injector) -> StepRunnerService:
         return injector.create_object(StepRunnerService)
+
+    @singleton
+    @provider
+    def stall_policy(self) -> StallPolicy:
+        return StallPolicy(
+            after=timedelta(seconds=RunnerSettings.get_instance().stall_after_seconds)
+        )
+
+    @singleton
+    @provider
+    def assignment_watch(self, injector: Injector) -> AssignmentWatchService:
+        return injector.create_object(AssignmentWatchService)

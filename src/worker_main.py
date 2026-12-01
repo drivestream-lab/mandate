@@ -27,6 +27,7 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
+from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService
 from src.business_services.runner.walking_skeleton_runner_service import (
     WalkingSkeletonRunnerService,
@@ -40,12 +41,18 @@ from src.di.dependency_container import (
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.paperclip_service import PaperclipService
-from src.engine.workflows.step_workflow import GatePollingWorkflow, StepWorkflow
+from src.engine.workflows.step_workflow import (
+    AssignmentWatchWorkflow,
+    GatePollingWorkflow,
+    StepWorkflow,
+)
 from src.engine.workflows.walking_skeleton_workflow import WalkingSkeletonWorkflow
 from src.models.workflow_activity_models import (
     ActivityInput,
     ActivityNameType,
     ActivityOutput,
+    AssignmentWatchInput,
+    AssignmentWatchResult,
     CheckedGate,
     FileWorkItemInput,
     FinishStepInput,
@@ -102,6 +109,10 @@ async def stop_work_item(payload: StopWorkItemInput) -> WorkItemStopped:
     return WorkItemStopped(stopped=await _steps().stop_for(payload.work_item_id, payload.request))
 
 
+async def sweep_step_assignments(payload: AssignmentWatchInput) -> AssignmentWatchResult:
+    return AssignmentWatchResult(report=await provide_service(AssignmentWatchService).sweep())
+
+
 async def file_work_item(payload: FileWorkItemInput) -> WorkItemFiled:
     return WorkItemFiled(issue_id=await _runner().file_work_item(payload.work_item))
 
@@ -149,6 +160,7 @@ ACTIVITY_REGISTRY: dict[ActivityNameType, ActivityHandler] = {
     ActivityNameType.OPEN_STEP: open_step,
     ActivityNameType.FINISH_STEP: finish_step,
     ActivityNameType.STOP_WORK_ITEM: stop_work_item,
+    ActivityNameType.SWEEP_STEP_ASSIGNMENTS: sweep_step_assignments,
 }
 
 
@@ -172,7 +184,12 @@ def build_worker(client: Client, task_queue: str) -> Worker:
     return Worker(
         client,
         task_queue=task_queue,
-        workflows=[WalkingSkeletonWorkflow, StepWorkflow, GatePollingWorkflow],
+        workflows=[
+            WalkingSkeletonWorkflow,
+            StepWorkflow,
+            GatePollingWorkflow,
+            AssignmentWatchWorkflow,
+        ],
         workflow_runner=SandboxedWorkflowRunner(
             restrictions=SandboxRestrictions.default.with_passthrough_modules("pydantic")
         ),
@@ -212,6 +229,29 @@ async def start_poll_schedules(
             )
 
 
+ASSIGNMENT_WATCH_SCHEDULE_ID = "watch-step-assignments"
+
+
+async def start_assignment_watch(client: Client, task_queue: str, every: timedelta) -> None:
+    """Make sure one schedule sweeps the assignments every interval, outside any work item's run."""
+    schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            AssignmentWatchWorkflow.run,
+            AssignmentWatchInput(),
+            id=f"{ASSIGNMENT_WATCH_SCHEDULE_ID}-run",
+            task_queue=task_queue,
+        ),
+        spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=every)]),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+    try:
+        await client.create_schedule(ASSIGNMENT_WATCH_SCHEDULE_ID, schedule)
+    except ScheduleAlreadyRunningError:
+        await client.get_schedule_handle(ASSIGNMENT_WATCH_SCHEDULE_ID).update(
+            lambda _: ScheduleUpdate(schedule=schedule)
+        )
+
+
 async def run_worker() -> None:
     """The worker entry point: start the poll schedules, then serve the workflows and activities."""
     settings = RunnerSettings.get_instance()
@@ -232,6 +272,11 @@ async def run_worker() -> None:
             settings.task_queue,
             settings.poll_issue_ids,
             timedelta(seconds=settings.poll_interval_seconds),
+        )
+        await start_assignment_watch(
+            client,
+            settings.task_queue,
+            timedelta(seconds=settings.assignment_watch_interval_seconds),
         )
         async with build_worker(client, settings.task_queue):
             await asyncio.Event().wait()
