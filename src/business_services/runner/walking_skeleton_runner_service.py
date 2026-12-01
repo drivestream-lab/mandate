@@ -328,6 +328,10 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         named = [e.reference for e in record.evidence if e.kind == WORK_ITEM_EVIDENCE]
         return named[0] if len(named) == 1 else None
 
+    async def is_walking_skeleton(self, issue_id: str) -> bool:
+        """True when the ledger's walking-skeleton record names the filed work item."""
+        return await self._is_skeleton(await self._item(issue_id))
+
     @staticmethod
     def _programme_of(item: SkeletonWorkItem) -> str | None:
         return None if item.programme is None else item.programme.programme
