@@ -16,6 +16,7 @@ from uuid import UUID
 import yaml
 from injector import inject
 from pydantic import BaseModel, ConfigDict, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
@@ -347,16 +348,6 @@ class RoleService(BaseBusinessService):
         read = decision_from_answer(question, question_id, holders)
         if read is None:
             return None
-        if await self._already_decided(proposal):
-            detail = "this proposal already has a decision; a new hire needs a new proposal"
-            await self._record_refusal_once(target, f"{detail} (gate {gate_id})", stamp)
-            raise RefusedError(RefusalReasonType.ALREADY_DECIDED, detail)
-        if read.holder in (proposal.proposer, proposal.agent_id):
-            detail = "nobody decides on their own hire: the proposer and the agent hired never do"
-            await self._record_refusal_once(
-                target, f"{detail} ({read.holder} answered hiring gate {gate_id})", stamp
-            )
-            raise RefusedError(RefusalReasonType.SELF_DECISION, detail)
         card = proposal.card
         record = DecisionRecord(
             actor=read.holder,
@@ -385,9 +376,24 @@ class RoleService(BaseBusinessService):
             model_version="recorded-from-source",
             decided_at=decided_at,
         )
-        await self._ledger.record_decision_once(
-            record, stamp, f"{read.holder} changed their hiring decision to {read.option_id}"
-        )
+        # One decision per proposal: the look-up and the write share one transaction under the
+        # proposal's lock, so two answers racing on the same proposal cannot both pass.
+        async with self._postgres.transaction() as session:
+            await self._repository.lock_subject(session, f"hiring:{proposal.proposal_id}")
+            decided = await self._decided_in(session, proposal)
+            own_hire = read.holder in (proposal.proposer, proposal.agent_id)
+            if not decided and not own_hire:
+                await self._ledger.append_decision_in(session, record, stamp)
+        if decided:
+            detail = "this proposal already has a decision; a new hire needs a new proposal"
+            await self._record_refusal_once(target, f"{detail} (gate {gate_id})", stamp)
+            raise RefusedError(RefusalReasonType.ALREADY_DECIDED, detail)
+        if own_hire:
+            detail = "nobody decides on their own hire: the proposer and the agent hired never do"
+            await self._record_refusal_once(
+                target, f"{detail} ({read.holder} answered hiring gate {gate_id})", stamp
+            )
+            raise RefusedError(RefusalReasonType.SELF_DECISION, detail)
         return read.option_id
 
     async def assignments(self, holders: frozenset[str]) -> tuple[RoleAssignment, ...]:
@@ -429,10 +435,9 @@ class RoleService(BaseBusinessService):
             )
             raise RefusedError(refusal[0], refusal[1])
 
-    async def _already_decided(self, proposal: HiringProposal) -> bool:
+    async def _decided_in(self, session: AsyncSession, proposal: HiringProposal) -> bool:
         """True when the ledger holds a hiring decision, or a correction, for this proposal."""
-        async with self._postgres.get_session() as session:
-            entries = await self._repository.read_all(session)
+        entries = await self._repository.read_all(session)
         for entry in entries:
             if entry.entry_type == LedgerEntryType.DECISION:
                 record = DecisionRecord.model_validate(entry.payload)

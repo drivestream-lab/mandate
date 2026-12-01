@@ -1,5 +1,6 @@
 """Runner module: the step engine and the walking skeleton, wired for production."""
 
+from datetime import timedelta
 from importlib.metadata import PackageNotFoundError, version
 
 from injector import Injector, Module, provider, singleton
@@ -9,6 +10,7 @@ from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.intake.outline_intake_service import IntakeWiring
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.readiness.readiness_service import ReadinessWiring
+from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.business_services.runner.walking_skeleton_runner_service import (
     SkeletonWiring,
@@ -19,6 +21,7 @@ from src.configs.runner_settings import RunnerSettings
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.postgres_service import PostgresService
+from src.models.assignment_watch_models import StallPolicy
 from src.models.gate_models import RoleBrief
 from src.models.kernel_models import VersionStamp
 
@@ -103,6 +106,18 @@ class RunnerModule(Module):
             StepRunnerService,
             additional_kwargs={"issue_copies": injector.get(IssueCopyService)},
         )
+
+    @singleton
+    @provider
+    def stall_policy(self) -> StallPolicy:
+        return StallPolicy(
+            after=timedelta(seconds=RunnerSettings.get_instance().stall_after_seconds)
+        )
+
+    @singleton
+    @provider
+    def assignment_watch(self, injector: Injector) -> AssignmentWatchService:
+        return injector.create_object(AssignmentWatchService)
 
     @singleton
     @provider
