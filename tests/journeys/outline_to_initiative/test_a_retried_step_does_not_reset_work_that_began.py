@@ -5,7 +5,6 @@ Real Paperclip, Postgres and the sandbox meta repo; the step is driven through t
 workflow's activities call, so the same step can be opened twice.
 """
 
-import asyncio
 from uuid import uuid4
 
 import pytest
@@ -21,6 +20,18 @@ from tests.journeys.sign_a_gate.support import Services
 from tests.journeys.test_agents.conftest import AgentDesk
 
 pytestmark = pytest.mark.req("REQ-21")
+
+
+async def _status_changes_by_mandate(paperclip: PaperclipService, issue_id: str) -> int:
+    """How many times Mandate's agent changed the issue's status (once, backlog to todo)."""
+    log = await paperclip.list_issue_activity(issue_id)
+    return sum(
+        1
+        for entry in log
+        if entry.action == "issue.updated"
+        and "'status':" in str(entry.details.get("changes"))
+        and (entry.actor_type, entry.actor_id) == ("agent", paperclip.agent_id)
+    )
 
 
 async def test_a_step_opened_again_keeps_the_status_its_issue_reached(
@@ -44,12 +55,11 @@ async def test_a_step_opened_again_keeps_the_status_its_issue_reached(
     assert (await paperclip.get_issue(first.issue_id)).status is not IssueStatusType.BACKLOG
 
     desk.set_status(first.issue_id, "in_progress")
-    await asyncio.sleep(5)  # whatever the board's own change wakes settles first
-    runs_before = len(await paperclip.list_issue_runs(first.issue_id))
+    assert await _status_changes_by_mandate(paperclip, first.issue_id) == 1
     again = await runner.open_step(programme, item, "write-spec", 1)
-    await asyncio.sleep(5)
 
     assert again == first
     issue = await paperclip.get_issue(first.issue_id)
     assert issue.status is IssueStatusType.IN_PROGRESS and issue.assignee_agent_id == tech_lead
-    assert len(await paperclip.list_issue_runs(first.issue_id)) == runs_before
+    # Mandate's agent changed the status once, to hand the issue over, and not on the retry.
+    assert await _status_changes_by_mandate(paperclip, first.issue_id) == 1

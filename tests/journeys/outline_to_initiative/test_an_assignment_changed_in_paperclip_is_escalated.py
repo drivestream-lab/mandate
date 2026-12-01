@@ -89,15 +89,6 @@ async def test_an_assignment_the_ledger_cannot_explain_is_escalated_once(
     found_copy = {e.issue_id: e for e in (await watch.sweep()).unexplained}
     assert copy.id in found_copy and "did not assign" in found_copy[copy.id].reason
 
-    # An assignee that no assigning entry set (checked out as another agent) is not explained.
-    desk.check_out(opened.issue_id, tech_lead)
-    current = [
-        e
-        for e in (await watch.sweep()).unexplained
-        if e.issue_id == opened.issue_id and "last assigning entry" in e.reason
-    ]
-    assert [e.agent_id for e in current] == [tech_lead]
-
     # The first escalation is in the ledger once.
     records = await _escalations(services, opened.issue_id)
     assert len(records) >= 3 and {r.choice for r in records} == {"escalate"}

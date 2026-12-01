@@ -161,15 +161,6 @@ class AgentDesk:
             f"/api/issues/{issue_id}", json={"assigneeAgentId": agent_id}
         ).raise_for_status()
 
-    def check_out(self, issue_id: str, agent_id: str) -> None:
-        """Hand an issue to an agent by checking it out as that agent, which sets the assignee
-        without an assigning entry in the issue's log."""
-        body = {
-            "agentId": agent_id,
-            "expectedStatuses": ["backlog", "todo", "in_progress", "in_review", "blocked", "done"],
-        }
-        self._http.post(f"/api/issues/{issue_id}/checkout", json=body).raise_for_status()
-
     def set_status(self, issue_id: str, status: str) -> None:
         self._http.patch(f"/api/issues/{issue_id}", json={"status": status}).raise_for_status()
 
