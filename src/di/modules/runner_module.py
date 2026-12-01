@@ -7,6 +7,7 @@ from injector import Injector, Module, provider, singleton
 
 from src.business_services.gates.sealed_call_service import DecidingRoleCallSource
 from src.business_services.github.issue_copy_service import IssueCopyService
+from src.business_services.intake.outline_intake_service import IntakeWiring
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
@@ -59,6 +60,16 @@ class RunnerModule(Module):
     def step_wiring(self) -> StepWiring:
         return StepWiring(
             stamp=runner_stamp(), holders=frozenset(RunnerSettings.get_instance().hiring_holders)
+        )
+
+    @singleton
+    @provider
+    def intake_wiring(self) -> IntakeWiring:
+        settings = RunnerSettings.get_instance()
+        return IntakeWiring(
+            leads=frozenset(settings.outline_leads),
+            holders=frozenset(settings.outline_holders),
+            stamp=runner_stamp(),
         )
 
     @singleton
