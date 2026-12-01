@@ -55,6 +55,9 @@ class PullReview(BaseModel):
 
     review_id: int
     reviewer: str = Field(min_length=1)
+    reviewer_id: int | None = Field(
+        default=None, description="GitHub's numeric account id; None when it was not read"
+    )
     reviewer_kind: ReviewerKindType
     state: ReviewStateType
     commit_id: str = Field(pattern=_SHA)
