@@ -182,20 +182,26 @@ class StepRunnerService(BaseBusinessService):
         return WorkItemStarted(
             node=node,
             pin=WorkItemPin(tag=pinned.ref, commit=pinned.commit),
-            visit=await self._next_visit(work_item_id, node),
+            visits=await self._recorded_visits(work_item_id, tuple(pinned.workflow.nodes)),
         )
 
-    async def _next_visit(self, work_item_id: UUID, node: str) -> int:
-        """One more than the visits of the node the ledger shows were assigned, so a resume into
-        a node visited before opens a new visit (a new issue), never the earlier one."""
-        visit = 1
-        while True:
-            record = await self._ledger.latest_decision_record(
-                MANDATE_ACTOR, ASSIGNMENT_ROLE, f"{work_item_id}:{step_key(node, visit)}"
-            )
-            if record is None or not record.choice.startswith(f"{ASSIGN_OPTION}:"):
-                return visit
-            visit += 1
+    async def _recorded_visits(self, work_item_id: UUID, nodes: tuple[str, ...]) -> dict[str, int]:
+        """For each node, how many visits the ledger shows were assigned. A resumed run counts
+        on from these, so any node it reaches opens a new visit (a new issue), never an earlier
+        one, whichever node it is."""
+        visits: dict[str, int] = {}
+        for node in nodes:
+            count = 0
+            while True:
+                record = await self._ledger.latest_decision_record(
+                    MANDATE_ACTOR, ASSIGNMENT_ROLE, f"{work_item_id}:{step_key(node, count + 1)}"
+                )
+                if record is None or not record.choice.startswith(f"{ASSIGN_OPTION}:"):
+                    break
+                count += 1
+            if count:
+                visits[node] = count
+        return visits
 
     async def was_resumed(self, run_name: str) -> bool:
         """Whether the run a gate decision started has opened its next step."""

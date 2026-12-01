@@ -183,7 +183,11 @@ class WorkItemStarted(ActivityOutput):
 
     node: str
     pin: WorkItemPin
-    visit: int = Field(default=1, ge=1, description="The visit of the node that opens next")
+    visits: dict[str, int] = Field(
+        default_factory=dict,
+        description="The visits of each node already recorded, so the next visit of any node a "
+        "resumed run reaches is a new one",
+    )
 
 
 class OpenStepInput(ActivityInput):

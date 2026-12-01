@@ -41,7 +41,9 @@ from tests.journeys.outline_to_initiative.intake_support import (
 )
 from tests.journeys.outline_to_initiative.support import (
     hire_into,
+    result,
     running_worker,
+    signal_result,
     step_runner,
     until,
 )
@@ -140,12 +142,16 @@ async def test_a_resume_into_a_node_visited_before_opens_a_new_visit(
 ) -> None:
     services = Services(postgres)
     manager = await hire_into(services, programme, "product-manager", desk, paperclip, board_user)
+    engineer = await hire_into(
+        services, programme, "principal-engineer", desk, paperclip, board_user
+    )
     runner = step_runner(
         services, postgres, paperclip, repository_access, frozenset({board_user.user_id})
     )
     item = uuid4()
     await runner.start_work_item(programme, item, "meta-pm")
     first = await runner.open_step(programme, item, "write-prd", 1)
+    first_review = await runner.open_step(programme, item, "run-readiness", 1)
     async with running_worker(runner, journey_stack) as (client, queue):
         resume = GateResumeService(
             runner, TemporalStepStarterService(journey_stack.temporal_address, queue)
@@ -156,9 +162,21 @@ async def test_a_resume_into_a_node_visited_before_opens_a_new_visit(
             _handle(client, resume_run_name(item, GATE, "again")),
             lambda p: p.node == "write-prd" and p.issue_id is not None,
         )
-    assert progress.visit == 2 and progress.issue_id not in (None, first.issue_id)
-    assert progress.issue_id is not None
-    assert (await paperclip.get_issue(progress.issue_id)).assignee_agent_id == manager
+        assert progress.visit == 2 and progress.issue_id not in (None, first.issue_id)
+        assert progress.issue_id is not None
+        assert (await paperclip.get_issue(progress.issue_id)).assignee_agent_id == manager
+
+        # The next node the resumed run reaches was visited before too: it opens visit 2 as well,
+        # a new issue for the principal engineer, never the earlier one.
+        handle = _handle(client, resume_run_name(item, GATE, "again"))
+        await signal_result(
+            handle,
+            result("write-prd", progress.issue_id, manager, paths_found=(f"docs/prd/{item}.md",)),
+        )
+        review = await until(handle, lambda p: p.node == "run-readiness" and p.issue_id is not None)
+    assert review.visit == 2 and review.issue_id not in (None, first_review.issue_id)
+    assert review.issue_id is not None
+    assert (await paperclip.get_issue(review.issue_id)).assignee_agent_id == engineer
 
 
 async def test_a_resume_that_failed_leaves_the_decision_and_the_next_settle_retries(

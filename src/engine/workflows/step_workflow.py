@@ -109,7 +109,7 @@ class StepWorkflow:
             )
         node = started.node
         trail = [node]
-        visits: dict[str, int] = {node: started.visit - 1}
+        visits: dict[str, int] = dict(started.visits)
         resume_run = workflow.info().workflow_id if start.resume_at is not None else None
         while True:
             if self._stop is not None:
