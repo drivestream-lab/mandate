@@ -167,6 +167,11 @@ class GateRule(BaseModel):
         return GATE_UPSTREAM[self.gate]
 
     @property
+    def needs_readiness(self) -> bool:
+        """True for the PRD gate: it needs a finished readiness stage, or the skeleton exemption."""
+        return self.gate is GateIdType.PRD
+
+    @property
     def needs_evidence(self) -> bool:
         """True where the contract requires run-signed evidence (wave and release)."""
         return self.gate in EVIDENCE_GATES
@@ -326,6 +331,8 @@ class RecheckReport(BaseModel):
 
 
 MANDATE_ACTOR = "mandate[app]"
+WORK_ITEM_PIN_ROLE = "work-item-pin"
+"""The role under which the walking skeleton's work item is pinned in the ledger when filed."""
 """Who the ledger names for what Mandate itself records, such as a voided signoff. No GitHub
 login can contain brackets, so no account can be mistaken for it."""
 

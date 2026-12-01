@@ -85,9 +85,12 @@ class ContinuationPolicyType(StrEnum):
 
 
 class ResolverPolicyType(StrEnum):
-    """Who may answer a card; Mandate's questions are for people only."""
+    """Who may answer a card. Mandate's questions are for people only, except readiness product
+    questions, which a role agent hired as product manager may also answer; Mandate's own filter
+    decides whose answer counts."""
 
     HUMAN_ONLY = "human_only"
+    BOARD_OR_AGENTS = "board_or_agents"
 
 
 class SelectionModeType(StrEnum):
@@ -291,6 +294,7 @@ class NewQuestion(BaseModel):
     prompt: str = Field(min_length=1)
     options: tuple[QuestionOption, ...] = Field(min_length=2)
     addressee_user_id: str | None = None
+    resolver_policy: ResolverPolicyType = ResolverPolicyType.HUMAN_ONLY
 
 
 class PaperclipRequest(BaseModel):
