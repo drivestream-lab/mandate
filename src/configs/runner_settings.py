@@ -32,6 +32,9 @@ class RunnerSettings(BaseSettings):
             "same id here and in RUNNER_OUTLINE_LEADS"
         ),
     )
+    product_managers: tuple[str, ...] = Field(
+        default=(), description="Paperclip user ids of the people who hold the PM role"
+    )
     poll_issue_ids: tuple[str, ...] = Field(
         default=(), description="Work item issues whose gates and branches are polled"
     )

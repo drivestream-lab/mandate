@@ -9,6 +9,7 @@ from src.business_services.gates.sealed_call_service import DecidingRoleCallSour
 from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.intake.outline_intake_service import IntakeWiring
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.business_services.readiness.readiness_service import ReadinessService, ReadinessWiring
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.business_services.runner.step_runner_service import StepRunnerService, StepWiring
 from src.business_services.runner.walking_skeleton_runner_service import (
@@ -74,6 +75,16 @@ class RunnerModule(Module):
 
     @singleton
     @provider
+    def readiness_wiring(self) -> ReadinessWiring:
+        settings = RunnerSettings.get_instance()
+        return ReadinessWiring(
+            product_managers=frozenset(settings.product_managers),
+            hiring_holders=frozenset(settings.hiring_holders),
+            stamp=runner_stamp(),
+        )
+
+    @singleton
+    @provider
     def attestations(self, github: GitHubAppService) -> AttestationService:
         return AttestationService(github.installation_token)
 
@@ -85,7 +96,8 @@ class RunnerModule(Module):
             roles=roles, stamp=runner_stamp(), owner=GitHubAppSettings.get_instance().owner
         )
         return injector.create_object(
-            WalkingSkeletonRunnerService, additional_kwargs={"wiring": wiring}
+            WalkingSkeletonRunnerService,
+            additional_kwargs={"wiring": wiring, "readiness": injector.get(ReadinessService)},
         )
 
     @singleton
