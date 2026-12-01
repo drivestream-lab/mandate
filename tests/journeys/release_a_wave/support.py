@@ -8,6 +8,7 @@ signs, and Mandate's own test App reads, posts the check and, at L2, signs and m
 
 import base64
 import time
+from collections.abc import Sequence
 
 import httpx
 from pydantic import BaseModel, ConfigDict
@@ -15,11 +16,14 @@ from pydantic import BaseModel, ConfigDict
 from src.engine.gates.unguarded_merge_rules import protection_digest, ruleset_digest
 from src.infra_services.github_app_service import GitHubAppService
 from src.models.gate_models import PullRequestRef
+from tests.journeys.v3_signoff import signed_attestation_text
 from src.models.sweep_models import ProtectionBaseline, RepoBaseline, RulesetBaseline
 
 OWNER = "drivestream-lab"
 GOVERNED = ("develop", "main")
 AUTHOR_LOGIN = "mandate-builder[bot]"
+LAB_LOGIN = "mandate-lab[bot]"
+"""The bypass actor of the sandbox rulesets, who plays the admin override in the sweep journey."""
 VISIBLE_SECONDS = 240
 
 
@@ -69,15 +73,6 @@ def client(repo: str, token: str) -> httpx.Client:
             "X-GitHub-Api-Version": "2022-11-28",
         },
         timeout=30,
-    )
-
-
-def attestation_text(repo: str, number: int, head: str, gate: str) -> str:
-    """The attestation a holder's Approve carries for this head."""
-    return (
-        "attestation:\n  initiative: INIT-JOURNEY\n"
-        f"  head: {head}\n  gate: {gate}\n  repo: {repo}\n  pull_request: {number}\n"
-        f"  digests: ['{'c' * 64}']\n  artifact_paths: [journey.txt]\n"
     )
 
 
@@ -137,19 +132,21 @@ class SandboxPull:
             time.sleep(1)
         raise TimeoutError("the pull request did not move back to the commit")
 
-    def signer_signs(self, gate: str) -> str:
+    def signer_signs(self, gate: str, upstream: Sequence[tuple[PullRequestRef, str]] = ()) -> str:
         """Label, Approve with the attestation, ready; returns the head signed."""
         head = self.head_sha()
         with client(self.repo, self._signer) as http:
             http.post(
-                f"/issues/{self.ref.number}/labels", json={"labels": [gate]}
+                f"/issues/{self.ref.number}/labels", json={"labels": [f"{gate}/approved"]}
             ).raise_for_status()
             http.post(
                 f"/pulls/{self.ref.number}/reviews",
                 json={
                     "commit_id": head,
                     "event": "APPROVE",
-                    "body": attestation_text(self.repo, self.ref.number, head, gate),
+                    "body": signed_attestation_text(
+                        self.repo, self.ref.number, head, gate, self._signer, upstream
+                    ),
                 },
             ).raise_for_status()
             pull = self._pull()
@@ -169,9 +166,11 @@ class SandboxPull:
                 raise RuntimeError("the signer could not mark the pull request ready")
         return head
 
-    def author_merges(self, sha: str) -> str:
-        """The author merges with the sha pinned, as a person's merger would; returns the commit."""
-        with client(self.repo, self._author) as http:
+    def author_merges(self, sha: str, token: str | None = None) -> str:
+        """The author merges with the sha pinned, as a person's merger would; returns the commit.
+        With a token the merge is made as that account instead (only the sweep journey passes
+        mandate-lab's, the bypass actor)."""
+        with client(self.repo, token or self._author) as http:
             reply = http.put(
                 f"/pulls/{self.ref.number}/merge", json={"sha": sha, "merge_method": "merge"}
             ).raise_for_status()

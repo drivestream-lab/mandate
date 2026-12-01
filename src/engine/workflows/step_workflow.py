@@ -132,7 +132,11 @@ class StepWorkflow:
         if self._stop is not None:
             await _call(
                 ActivityNameType.STOP_WORK_ITEM,
-                StopWorkItemInput(work_item_id=start.work_item_id, request=self._stop),
+                StopWorkItemInput(
+                    work_item_id=start.work_item_id,
+                    programme=start.programme,
+                    request=self._stop,
+                ),
                 WorkItemStopped,
             )
 

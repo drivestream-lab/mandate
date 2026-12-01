@@ -9,14 +9,17 @@ import pytest
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.postgres_service import PostgresService
 from src.models.ledger_models import RungType
-from src.models.signoff_models import GateDecisionStateType, GateRule
-from tests.journeys.sign_a_gate.conftest import GATE_LABEL, GATE_RULE, SIGNER_LOGIN, SandboxDesk
+from src.models.signoff_models import ArtifactLink, GateDecisionStateType, GateRule
+from tests.journeys.sign_a_gate.conftest import GATE, GATE_RULE, SIGNER_LOGIN, SandboxDesk
+from tests.journeys.v3_signoff import ARTIFACT_PATH
 from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.work_changes_after_approval.support import (
     WAVE_RULE,
     remove_label,
     voids_recorded,
 )
+
+pytestmark = pytest.mark.gate_app_only
 
 
 @pytest.mark.req("REQ-42")
@@ -43,26 +46,26 @@ async def test_a_push_after_signoff_applies_revised_posts_failure_and_records_th
     ), voided.reason
     posted = pull.gate_decision()
     assert posted is not None and posted.state == "failure"
-    assert "spec-revised" in (await github_app.read_pull_request(pull.ref)).labels, voided.reason
-    voids = await voids_recorded(services, "spec-lgtm revised")
+    assert "closure/revised" in (await github_app.read_pull_request(pull.ref)).labels, voided.reason
+    voids = await voids_recorded(services, "void:closure:revised")
     assert len(voids) == 1
     assert voids[0].target_version == signed_head and new_head in voids[0].choice
 
     # The same push checked again records nothing more.
     await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
-    assert len(await voids_recorded(services, "spec-lgtm revised")) == 1
+    assert len(await voids_recorded(services, "void:closure:revised")) == 1
 
     # Anyone may remove the label; it decides nothing, so the check still fails.
-    remove_label(author_token, pull.ref, "spec-revised")
+    remove_label(author_token, pull.ref, "closure/revised")
     still = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert still.state is GateDecisionStateType.FAILURE
 
     # Only the holder's Approve on the new head restores it; Mandate clears the labels itself.
-    pull.add_label(author_token, "spec-revised")
+    pull.add_label(author_token, "closure/revised")
     pull.review(signer_token, "APPROVE", pull.attestation())
     again = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert again.state is GateDecisionStateType.SUCCESS and again.head_sha == new_head
-    assert "spec-revised" not in (await github_app.read_pull_request(pull.ref)).labels
+    assert "closure/revised" not in (await github_app.read_pull_request(pull.ref)).labels
     assert (await services.ledger.verify()).is_intact
 
 
@@ -72,19 +75,25 @@ async def test_a_wave_gate_needs_evidence_and_a_push_voids_it_under_the_wave_lab
 ) -> None:
     services = Services(postgres)
     pull = sandbox_desk.open_pull_request("wave-push-after-signoff")
-    pull.signer_signs("wave-accepted")
+    upstream = sandbox_desk.open_pull_request("wave-upstream-spec")
+    links = (ArtifactLink(upstream=upstream.ref, downstream=pull.ref),)
+    pull.signer_signs("wave", upstream=[(upstream.ref, upstream.head_sha())])
     # A wave gate with no evidence configured cannot pass, signed or not; the signoff itself is
     # still recorded, so a push after it is a void.
-    signed = await services.check.evaluate_and_post(github_app, pull.ref, WAVE_RULE, STAMP)
+    signed = await services.check.evaluate_and_post(
+        github_app, pull.ref, WAVE_RULE, STAMP, links=links
+    )
     assert signed.state is GateDecisionStateType.FAILURE
     assert "needs run-signed evidence" in signed.reason, signed.reason
 
     new_head = pull.author_pushes("after-wave-signoff")
 
-    voided = await services.check.evaluate_and_post(github_app, pull.ref, WAVE_RULE, STAMP)
+    voided = await services.check.evaluate_and_post(
+        github_app, pull.ref, WAVE_RULE, STAMP, links=links
+    )
     assert voided.state is GateDecisionStateType.FAILURE and voided.head_sha == new_head
-    assert "wave-revised" in (await github_app.read_pull_request(pull.ref)).labels
-    assert len(await voids_recorded(services, "wave-accepted revised")) == 1
+    assert "wave/revised" in (await github_app.read_pull_request(pull.ref)).labels
+    assert len(await voids_recorded(services, "void:wave:revised")) == 1
 
 
 @pytest.mark.req("REQ-42")
@@ -104,7 +113,7 @@ async def test_a_head_that_returns_to_a_signed_commit_needs_the_holder_to_sign_a
     pull.author_pushes("detour")
     voided = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert voided.state is GateDecisionStateType.FAILURE
-    assert len(await voids_recorded(services, "spec-lgtm revised")) == 1
+    assert len(await voids_recorded(services, "void:closure:revised")) == 1
 
     # The branch goes back to the very commit that was signed: the void still stands.
     pull.force_push_to(signed_head)
@@ -141,7 +150,7 @@ async def test_the_old_approve_on_a_returned_head_is_named_by_the_void_and_does_
     await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
 
     # The void names the Approve it covers, by review id.
-    voids = await voids_recorded(services, "spec-lgtm revised")
+    voids = await voids_recorded(services, "void:closure:revised")
     assert len(voids) == 1
     named = {item.reference for item in voids[0].evidence}
     assert {f"review {review_id}" for review_id in old_approves} <= named
@@ -173,10 +182,11 @@ async def test_a_second_holders_earlier_approve_does_not_revive_a_returned_head_
     }
     assert len(second) == 1
     rule = GateRule(
-        label=GATE_LABEL,
+        gate=GATE,
         branch="develop",
         rung=RungType.L2,
         holders=frozenset({SIGNER_LOGIN, *second}),
+        artifact_paths=(ARTIFACT_PATH,),
     )
     assert (
         await services.check.evaluate_and_post(github_app, pull.ref, rule, STAMP)
@@ -185,7 +195,7 @@ async def test_a_second_holders_earlier_approve_does_not_revive_a_returned_head_
     await services.check.evaluate_and_post(github_app, pull.ref, rule, STAMP)
 
     # Both holders' Approves on the voided head are named, so neither revives it.
-    voids = await voids_recorded(services, "spec-lgtm revised")
+    voids = await voids_recorded(services, "void:closure:revised")
     assert len(voids) == 1 and len(voids[0].evidence) == 2
     pull.force_push_to(signed_head)
     back = await services.check.evaluate_and_post(github_app, pull.ref, rule, STAMP)

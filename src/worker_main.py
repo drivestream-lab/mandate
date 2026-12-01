@@ -106,7 +106,9 @@ async def finish_step(payload: FinishStepInput) -> StepFinished:
 
 
 async def stop_work_item(payload: StopWorkItemInput) -> WorkItemStopped:
-    return WorkItemStopped(stopped=await _steps().stop_for(payload.work_item_id, payload.request))
+    return WorkItemStopped(
+        stopped=await _steps().stop_for(payload.programme, payload.work_item_id, payload.request)
+    )
 
 
 async def sweep_step_assignments(payload: AssignmentWatchInput) -> AssignmentWatchResult:

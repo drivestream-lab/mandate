@@ -225,6 +225,7 @@ class StopWorkItemInput(ActivityInput):
     """The lead's stop of a work item."""
 
     work_item_id: UUID
+    programme: Programme
     request: StopRequest
 
 

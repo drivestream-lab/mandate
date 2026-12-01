@@ -41,6 +41,7 @@ def _snapshot(who: str, state: ReviewStateType, commit: str = _HEAD) -> PullRequ
         edited=False,
     )
     return PullRequestSnapshot(
+        owner="o",
         ref=PullRequestRef(repo="r", number=1),
         base_ref="develop",
         head_sha=_HEAD,

@@ -17,12 +17,25 @@ class RoleOutput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class CallStamp(RoleOutput):
+    """What the deciding role says produced its call. Mandate copies it into the attestation it
+    applies at L2 and L3 and never fills any of it in: a call without it signs nothing."""
+
+    role: str = Field(min_length=1)
+    skill: str = Field(min_length=1)
+    skill_version: str = Field(min_length=1)
+    profile: str = Field(min_length=1)
+    kind: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+
+
 class DecidingRoleCall(RoleOutput):
     """A deciding role's structured call: the option it picks, why, and the evidence it cites."""
 
     option: str = Field(min_length=1)
     reasons: tuple[_Text, ...] = Field(min_length=1)
     evidence_cited: tuple[_Text, ...] = Field(min_length=1)
+    stamp: CallStamp | None = None
 
 
 class CoderResult(RoleOutput):

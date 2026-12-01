@@ -261,6 +261,21 @@ def wave_builder(
     return WaveBuilder(_Pusher(author_token, run_namespace), evidence_settings.signer_branch)
 
 
+@pytest.fixture
+def bypass_token() -> str:
+    """mandate-lab's installation token: the one bypass actor of the sandbox rulesets. Only the
+    sweep journey asks for it, to play the admin override the sweep exists to catch; every
+    other journey proves merges are blocked. Mint it with `scripts/swarm/app_token.sh lab`."""
+    token = os.environ.get("MANDATE_JOURNEY_BYPASS_TOKEN", "").strip()
+    if not token:
+        pytest.fail(
+            "MANDATE_JOURNEY_BYPASS_TOKEN is not set: the sweep journey merges as mandate-lab "
+            "(mint it with scripts/swarm/app_token.sh lab)",
+            pytrace=False,
+        )
+    return token
+
+
 @pytest.fixture(scope="session")
 def evidence_settings() -> EvidenceSettings:
     return EvidenceSettings()
