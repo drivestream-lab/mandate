@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationEr
 
 from src.configs.github_app_settings import GitHubAppSettings
 from src.engine.gates.gate_decision_rules import PAGE_SIZE, next_page
+from src.engine.gates.reviewers_rules import team_unreadable
 from src.engine.gates.unguarded_merge_rules import unreadable_ruleset
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
@@ -68,6 +69,16 @@ connection or a 5xx; comments and reviews never are."""
 
 class GitHubError(Exception):
     """GitHub refused a call or answered in a shape Mandate does not recognise."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class TeamNotReadableError(GitHubError):
+    """GitHub answered that the team is not there for this App (a missing team, or an App
+    without organisation Members read): the only answer under which membership is treated as
+    unreadable. Any other fault is a GitHubError and fails the check."""
 
 
 class _Record(BaseModel):
@@ -750,7 +761,12 @@ class GitHubAppService(BaseInfraService):
         GitHub answers under another slug (a rename) or a short listing is an error (role=all is the default: pending invitations are not members).
         """
         base = f"/orgs/{org}/teams/{quote(slug, safe='')}"
-        team = self._parse(_Team, await self._get(base))
+        try:
+            team = self._parse(_Team, await self._get(base))
+        except GitHubError as error:
+            if team_unreadable(error.status):
+                raise TeamNotReadableError(str(error), error.status) from error
+            raise
         if team.slug.lower() != slug.lower():
             raise GitHubError(f"team {slug} is now {team.slug}; REVIEWERS must name it")
         members, more = await self._all(f"{base}/members", _TEAM_MEMBERS, max_pages=_MEMBER_PAGES)
@@ -1072,7 +1088,9 @@ class GitHubAppService(BaseInfraService):
     @staticmethod
     def _raise_for_status(response: httpx.Response, path: str) -> None:
         if not response.is_success:
-            raise GitHubError(f"GitHub answered {response.status_code} for {path}")
+            raise GitHubError(
+                f"GitHub answered {response.status_code} for {path}", response.status_code
+            )
 
     @staticmethod
     def _parse[M: BaseModel](model: type[M], response: httpx.Response) -> M:

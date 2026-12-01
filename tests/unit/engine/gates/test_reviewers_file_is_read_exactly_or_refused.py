@@ -32,6 +32,7 @@ def test_the_sandbox_file_parses_with_a_trailing_advisory_catch_all() -> None:
         b"docs/ @drivestream-lab/t block\n",
         b"docs/ @other-org/t blocking\n",
         b"docs/ @drivestream-lab/t blocking threshold=0\n",
+        b"docs/ @drivestream-lab/t advisory threshold=0\n",
         b"docs/ @drivestream-lab/t blocking threshold=101\n",
         b"docs/ @drivestream-lab/t blocking threshold=1.5\n",
         b"docs/ @drivestream-lab/t blocking\ndocs/ @DRIVESTREAM-LAB/T blocking\n",
@@ -62,8 +63,7 @@ def test_an_advisory_catch_all_is_allowed(pattern: str) -> None:
 
 @pytest.mark.req("REQ-121")
 def test_a_crlf_file_and_an_advisory_threshold_of_any_size_are_accepted() -> None:
-    content = b"docs/ @drivestream-lab/t blocking threshold=2\r\nx/ @a threshold=0 advisory\r\n"
-    content = content.replace(b"@a threshold=0 advisory", b"@a advisory threshold=0")
+    content = b"docs/ @drivestream-lab/t blocking threshold=2\r\nx/ @a advisory threshold=500\r\n"
     entries = parse_reviewers(content, ORG)
     assert entries[0].needed == 2 and entries[1].threshold is None
 
