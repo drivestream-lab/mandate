@@ -13,7 +13,14 @@ from tests.journeys.journey_support import (
     repository_access_as_the_test_app,
 )
 from tests.journeys.make_a_prd_engineering_ready.support import Stage, open_stage
-from tests.journeys.sign_a_gate.conftest import BoardUser
+from tests.journeys.sign_a_gate.conftest import (
+    BoardUser,
+    author_token,
+    github_app,
+    mandate_token,
+    sandbox_desk,
+    signer_token,
+)
 from tests.journeys.test_agents.conftest import AgentDesk
 from tests.journeys.hire_a_role.conftest import (
     agent_host,
@@ -27,6 +34,11 @@ from tests.journeys.hire_a_role.conftest import (
 
 __all__ = [
     "agent_host",
+    "author_token",
+    "github_app",
+    "mandate_token",
+    "sandbox_desk",
+    "signer_token",
     "app_postgres",
     "board_user",
     "desk",
