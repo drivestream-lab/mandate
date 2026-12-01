@@ -17,6 +17,8 @@ from src.infra_services.attestation_service import AttestationService
 from src.models.evidence_models import EvidenceRefusal
 from tests.journeys.release_a_wave.conftest import FULL_REPO, EvidenceRun
 
+pytestmark = pytest.mark.gate_app_only
+
 
 @pytest.mark.req("REQ-60")
 @pytest.mark.req("REQ-61")

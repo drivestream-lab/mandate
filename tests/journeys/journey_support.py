@@ -6,9 +6,10 @@ printed; objects that hold one redact it in their repr.
 
 import base64
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 import httpx
@@ -88,6 +89,49 @@ class _Numbered(BaseModel):
 
 class _StateOnly(BaseModel):
     state: str
+
+
+GATE_APP_ID = "5832609"
+"""mandate-test: the only App the sandbox ruleset accepts mandate/gate-decision from."""
+
+
+class JourneyAppType(StrEnum):
+    """The test Apps a journey run may act as. Only the first holds the gate-decision role."""
+
+    TEST = "test"
+    TEST_2 = "test-2"
+    TEST_3 = "test-3"
+    TEST_4 = "test-4"
+
+
+def selected_test_app(environ: Mapping[str, str]) -> JourneyAppType:
+    """The App chosen by MANDATE_JOURNEY_TEST_APP (default test); anything else is refused."""
+    chosen = environ.get("MANDATE_JOURNEY_TEST_APP", JourneyAppType.TEST.value)
+    try:
+        return JourneyAppType(chosen)
+    except ValueError:
+        allowed = ", ".join(app.value for app in JourneyAppType)
+        raise RuntimeError(
+            f"MANDATE_JOURNEY_TEST_APP={chosen!r} is not one of: {allowed}"
+        ) from None
+
+
+def secrets_folder_for(app: JourneyAppType, environ: Mapping[str, str], home: Path) -> Path:
+    """The folder holding the App's id, installation id and key (MANDATE_TEST_SECRETS_DIR wins)."""
+    override = environ.get("MANDATE_TEST_SECRETS_DIR")
+    return Path(override) if override else home / ".mandate" / "secrets" / app.value
+
+
+def gate_app_refusal(app: JourneyAppType, app_id: str) -> str | None:
+    """Why a journey that needs mandate/gate-decision cannot run as this App, or None if it can."""
+    if app is not JourneyAppType.TEST or app_id != GATE_APP_ID:
+        return (
+            f"journeys that post or rely on mandate/gate-decision must run as mandate-test "
+            f"(App {GATE_APP_ID}): the sandbox ruleset accepts that check from no other App. "
+            f"Selected {app.value} (App {app_id}). Unset MANDATE_JOURNEY_TEST_APP or set it to "
+            f"test, or deselect the gate_app_only journeys."
+        )
+    return None
 
 
 class AppCredentials:

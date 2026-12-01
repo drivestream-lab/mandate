@@ -39,6 +39,8 @@ from tests.journeys.sign_a_gate.support import STAMP, Services
 
 META = "mandate-sandbox-meta"
 
+pytestmark = pytest.mark.gate_app_only
+
 
 async def _wait_until_listed(github: GitHubAppService, merge_commit: str) -> None:
     """GitHub is slow to list a new merge among the closed pull requests: wait for it."""

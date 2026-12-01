@@ -13,6 +13,8 @@ from tests.journeys.sign_a_gate.conftest import GATE_RULE, L0_GATE_RULE, REPO, S
 from tests.journeys.v3_signoff import ARTIFACT_PATH, file_digest_at
 from tests.journeys.sign_a_gate.support import STAMP, Services
 
+pytestmark = pytest.mark.gate_app_only
+
 
 @pytest.mark.req("REQ-40")
 async def test_label_ready_and_attested_approve_from_a_non_holder_fails_the_check(

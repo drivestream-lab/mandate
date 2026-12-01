@@ -12,7 +12,6 @@ import os
 import time
 from collections.abc import Sequence
 from collections.abc import AsyncIterator, Iterator
-from pathlib import Path
 
 import httpx
 import pytest
@@ -29,7 +28,11 @@ from tests.journeys.decide_blind_first.test_call_sealed_before_the_holder_sees_t
     throwaway_database,
 )
 from tests.journeys.v3_signoff import ARTIFACT_PATH, signed_attestation_text
-from tests.journeys.journey_support import SANDBOX_REPOS, AppCredentials, SandboxGitHub
+from tests.journeys.journey_support import (
+    SANDBOX_REPOS,
+    AppCredentials,
+    SandboxGitHub,
+)
 from tests.journeys.test_agents.conftest import agent_host, desk
 from tests.contract.paperclip.conftest import mandate_identity, paperclip
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
@@ -78,8 +81,6 @@ PUSH_VISIBLE_SECONDS = 240
 """How long to wait for GitHub to show a pushed head on the pull request."""
 STATUS_VISIBLE_SECONDS = 20
 """How long to wait for a posted status to be readable back."""
-
-_SECRETS = Path.home() / ".mandate" / "secrets" / "test"
 
 
 class _Created(BaseModel):
@@ -404,14 +405,14 @@ def sandbox_desk(
 
 
 @pytest_asyncio.fixture
-async def github_app() -> AsyncIterator[GitHubAppService]:
+async def github_app(test_app_credentials: AppCredentials) -> AsyncIterator[GitHubAppService]:
     """Mandate's GitHub client, built from the test App's credential files."""
-    key = next(_SECRETS.glob("*.pem"))
+    folder = test_app_credentials.private_key_path.parent
     service = GitHubAppService(
         GitHubAppSettings(
-            app_id_file=_SECRETS / "github-app-id",
-            installation_id_file=_SECRETS / "github-app-installation-id",
-            private_key_file=key,
+            app_id_file=folder / "github-app-id",
+            installation_id_file=folder / "github-app-installation-id",
+            private_key_file=test_app_credentials.private_key_path,
         )
     )
     await service.initialize()

@@ -20,6 +20,8 @@ from src.models.signoff_models import DecisionLink, GateDecisionStateType
 from tests.journeys.sign_a_gate.conftest import GATE_RULE, SIGNER_LOGIN, SandboxDesk
 from tests.journeys.sign_a_gate.support import STAMP, Services, review_brief
 
+pytestmark = pytest.mark.gate_app_only
+
 
 @pytest.mark.req("REQ-121")
 async def test_a_recorded_no_fails_the_next_downstream_merge_until_decided_again(

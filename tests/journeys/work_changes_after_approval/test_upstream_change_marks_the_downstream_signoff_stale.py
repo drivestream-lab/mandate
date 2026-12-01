@@ -21,6 +21,8 @@ from tests.journeys.work_changes_after_approval.support import (
     voids_recorded,
 )
 
+pytestmark = pytest.mark.gate_app_only
+
 
 @pytest.mark.req("REQ-121")
 async def test_an_upstream_change_applies_stale_and_the_downstream_is_signed_again_on_its_new_head(
