@@ -303,9 +303,9 @@ _CHANGED_FILES = TypeAdapter(list[_ChangedFile])
 _COMMITS = TypeAdapter(list[_PullCommit])
 
 _MAX_PAGES = 10
+"""Pages of 100 read from one listing. Beyond that the brief says entries were not read."""
 _ISSUE_PAGES = 100
 """Pages of 100 issues read when a copy has to be looked for among every issue."""
-"""Pages of 100 read from one listing. Beyond that the brief says entries were not read."""
 
 
 class GitHubAppService(BaseInfraService):
@@ -463,7 +463,7 @@ class GitHubAppService(BaseInfraService):
 
     async def create_issue(self, repo: str, write: IssueWrite) -> IssueSnapshot:
         """Open an issue. Never repeated on its own: the caller finds by marker before creating."""
-        path = f"/repos/{self._full_name(repo)}/issues"
+        path = f"/repos/{self._own_repo(repo)}/issues"
         body = {"title": write.title, "body": write.body, "labels": sorted(write.labels)}
         response = await self._send("POST", path, None, body, False)
         self._raise_for_status(response, path)
@@ -471,7 +471,8 @@ class GitHubAppService(BaseInfraService):
 
     async def update_issue(self, repo: str, number: int, write: IssueWrite) -> IssueSnapshot:
         """Set an issue's title, body, labels and open or closed state to exactly this."""
-        path = f"/repos/{self._full_name(repo)}/issues/{number}"
+        await self.read_issue(repo, number)  # refuses a pull request before anything is written
+        path = f"/repos/{self._own_repo(repo)}/issues/{number}"
         body: dict[str, object] = {
             "title": write.title,
             "body": write.body,
@@ -691,6 +692,13 @@ class GitHubAppService(BaseInfraService):
     async def read_repository(self, repo: str) -> None:
         """Return when Mandate's App can read the repository; raise GitHubError otherwise."""
         await self._get(f"/repos/{self._full_name(repo)}")
+
+    def _own_repo(self, repo: str) -> str:
+        """A repository of Mandate's own organisation, for a write; another owner is refused."""
+        full = self._full_name(repo)
+        if full.split("/", 1)[0].lower() != self._settings.owner.lower() or full.count("/") != 1:
+            raise GitHubError(f"{repo} is not a repository of {self._settings.owner}")
+        return full
 
     def _full_name(self, repo: str) -> str:
         return repo if "/" in repo else f"{self._settings.owner}/{repo}"

@@ -16,6 +16,7 @@ from src.configs.github_app_settings import GitHubAppSettings
 from src.configs.runner_settings import RunnerSettings
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import RoleBrief
 from src.models.kernel_models import VersionStamp
 
@@ -76,11 +77,14 @@ class RunnerModule(Module):
     @singleton
     @provider
     def step_runner(self, injector: Injector) -> StepRunnerService:
-        return injector.create_object(StepRunnerService)
+        return injector.create_object(
+            StepRunnerService,
+            additional_kwargs={"issue_copies": injector.get(IssueCopyService)},
+        )
 
     @singleton
     @provider
     def issue_copies(
-        self, github: GitHubAppService, ledger: LedgerAppendService
+        self, github: GitHubAppService, ledger: LedgerAppendService, postgres: PostgresService
     ) -> IssueCopyService:
-        return IssueCopyService(github, ledger, runner_stamp())
+        return IssueCopyService(github, ledger, postgres, runner_stamp())

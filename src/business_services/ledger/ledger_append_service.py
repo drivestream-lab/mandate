@@ -234,6 +234,20 @@ class LedgerAppendService(BaseBusinessService):
             found = await self._repository.find_decisions(session, actor, role, target_version)
         return [_record_of(entry) for entry in found]
 
+    async def latest_choices(self, actor: str, role: str) -> dict[str, str]:
+        """The choice this actor last recorded on every version of this role, corrections
+        included. Reads the whole chain, so it is for rare checks."""
+        async with self._postgres.get_session() as session:
+            entries = await self._repository.read_all(session)
+        latest: dict[str, str] = {}
+        for entry in entries:
+            if entry.entry_type not in (LedgerEntryType.DECISION, LedgerEntryType.CORRECTION):
+                continue
+            record = _record_of(entry)
+            if record.actor == actor and record.role == role:
+                latest[record.target_version] = record.choice
+        return latest
+
     async def latest_decision_sequence(
         self, actor: str, role: str, target_version: str
     ) -> int | None:

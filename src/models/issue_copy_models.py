@@ -26,7 +26,9 @@ class IssueCopyItem(BaseModel):
     initiative: str = Field(pattern=_PLAIN_ID, description="The initiative the item belongs to")
     item_id: str = Field(pattern=_PLAIN_ID, description="The work item id within the initiative")
     title: str = Field(min_length=1, max_length=240, pattern=_NON_BLANK)
-    kind: str = Field(min_length=1, pattern=_NON_BLANK, description="A kind the contract names")
+    kind: str | None = Field(
+        default=None, min_length=1, description="A kind the contract names, when one is known"
+    )
     attributes: tuple[str, ...] = Field(default=(), description="Attributes the contract names")
     gate: str | None = Field(default=None, description="The gate label the item is waiting on")
     hold: bool = Field(default=False, description="Whether the item carries the hold label")
