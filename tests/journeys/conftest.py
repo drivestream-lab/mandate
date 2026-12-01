@@ -51,14 +51,19 @@ def _secrets_folder() -> Path:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    try:
+        _selected_app()
+    except RuntimeError as refusal:
+        raise pytest.UsageError(str(refusal)) from None
     config.addinivalue_line(
         "markers",
         "gate_app_only: posts or relies on mandate/gate-decision; runs only as mandate-test",
     )
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Refuse the whole run, before any stack starts, if a gate journey meets a pool App."""
+    """Refuse the whole run (after -m and -k have deselected), before any stack starts, if a gate journey meets a pool App."""
     if not any(item.get_closest_marker("gate_app_only") for item in items):
         return
     app_id = (_secrets_folder() / "github-app-id").read_text(encoding="utf-8").strip()
