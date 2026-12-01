@@ -324,11 +324,12 @@ class IssueRequest(PaperclipRequest):
 
 class AssignRequest(PaperclipRequest):
     """Assign an issue to an agent. An issue filed with no assignee is in the backlog, and
-    Paperclip wakes an assignee only for an issue that is not in the backlog, so the step is
-    handed over as a todo."""
+    Paperclip wakes an assignee only for an issue that is not in the backlog, so a backlog issue
+    is handed over as a todo. The status is left out for any other issue, so a retry never
+    resets work that has begun."""
 
     assignee_agent_id: str
-    status: IssueStatusType = IssueStatusType.TODO
+    status: IssueStatusType | None = None
 
 
 class CommentRequest(PaperclipRequest):

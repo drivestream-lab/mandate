@@ -27,6 +27,7 @@ from src.business_services.runner.step_runner_service import (
 )
 from src.engine.workflows.assignment_rules import (
     assignment_changes,
+    current_assignee_cause,
     is_stalled,
     step_of,
     unexplained_cause,
@@ -88,14 +89,19 @@ class AssignmentWatchService(BaseBusinessService):
             step = step_of(issue)
             recorded = await self._recorded(step, issue.id)
             changes = assignment_changes(await self._paperclip.list_issue_activity(issue.id))
-            if not changes:
-                reason = "Paperclip shows no entry that assigned the issue"
-                if await self._escalate(UNEXPLAINED_ROLE, f"{issue.id}:none", issue, reason):
-                    unexplained.append(
-                        AssignmentEscalation(
-                            issue_id=issue.id, agent_id=str(issue.assignee_agent_id), reason=reason
-                        )
+            last = changes[-1].id if changes else "none"
+            mismatch = current_assignee_cause(issue, changes)
+            if mismatch is not None and await self._escalate(
+                UNEXPLAINED_ROLE,
+                f"{issue.id}:current:{issue.assignee_agent_id}:{last}",
+                issue,
+                mismatch,
+            ):
+                unexplained.append(
+                    AssignmentEscalation(
+                        issue_id=issue.id, agent_id=str(issue.assignee_agent_id), reason=mismatch
                     )
+                )
             for change in changes:
                 cause = unexplained_cause(issue.id, change, step, recorded, own)
                 if cause is not None and await self._escalate(

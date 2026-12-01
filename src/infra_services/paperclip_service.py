@@ -19,6 +19,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from src.configs.paperclip_settings import PINNED_PAPERCLIP_COMMIT, PaperclipSettings
 from src.engine.kernel.idempotency_key import derive_idempotency_key
+from src.engine.kernel.paging import PagingError, read_all_pages
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 from src.models.kernel_models import IdempotencyKey
@@ -28,6 +29,7 @@ from src.models.paperclip_models import (
     CommentRequest,
     IssueRequest,
     HealthStatusType,
+    IssueStatusType,
     InteractionKindType,
     InteractionPermissions,
     NewIssue,
@@ -204,11 +206,21 @@ class PaperclipService(BaseInfraService):
     async def assign_issue(
         self, run: PaperclipRun, work_item_id: str, step: str, issue_id: str, agent_id: str
     ) -> PaperclipIssue:
-        """Assign an issue to an agent. Who may be assigned is decided by the caller, from the ledger."""
+        """Assign an issue to an agent. Who may be assigned is decided by the caller, from the ledger.
+
+        Paperclip wakes an assignee only for an issue outside the backlog, so a backlog issue is
+        handed over as a todo; an issue that has moved on keeps its status, and so is not woken
+        again by a retry."""
         key = derive_idempotency_key(work_item_id, f"{step}:assign")
         path = f"/api/issues/{issue_id}"
+        current = await self.get_issue(issue_id)
+        status = IssueStatusType.TODO if current.status is IssueStatusType.BACKLOG else None
         response = await self._write(
-            run, path, key, AssignRequest(assignee_agent_id=agent_id), method="PATCH"
+            run,
+            path,
+            key,
+            AssignRequest(assignee_agent_id=agent_id, status=status),
+            method="PATCH",
         )
         return self._parse(PaperclipIssue, response, path)
 
@@ -290,27 +302,34 @@ class PaperclipService(BaseInfraService):
         return self._parse(PaperclipIssue, await self._read(path), path)
 
     async def list_issues(self) -> list[PaperclipIssue]:
-        """Every issue of Mandate's company, whoever created it. The list is paged (limit and
-        offset, a plain array back, sorted by id so pages do not shift) and read until a page
-        comes back short; a page that is not an array stops the read."""
-        issues: list[PaperclipIssue] = []
-        while True:
+        """Every issue of Mandate's company, whoever created it.
+
+        The pinned release pages this list with `limit` and `offset` and answers a plain array
+        (no total); it clamps `limit` to its own maximum, so pages are read by the size the
+        server actually returned. Sorted by id so pages do not shift. A page that repeats an
+        issue (an offset the server ignored) stops the read."""
+
+        async def page(offset: int, size: int) -> list[PaperclipIssue]:
             path = (
                 f"/api/companies/{self._settings.company_id}/issues"
-                f"?limit={ISSUE_PAGE_SIZE}&offset={len(issues)}&sortField=id&sortDir=asc"
+                f"?limit={size}&offset={offset}&sortField=id&sortDir=asc"
             )
-            page = self._parse_list(_ISSUES, await self._read(path), path)
-            issues.extend(page)
-            if len(page) < ISSUE_PAGE_SIZE:
-                return issues
+            return self._parse_list(_ISSUES, await self._read(path), path)
+
+        try:
+            return await read_all_pages(page, ISSUE_PAGE_SIZE, lambda issue: issue.id)
+        except PagingError as error:
+            raise PaperclipError(f"the issue list cannot be read in full: {error}") from error
 
     async def list_issue_runs(self, issue_id: str) -> list[PaperclipRunRecord]:
-        """Every run on one issue, whichever agent ran it."""
+        """Every run on one issue, whichever agent ran it. The pinned release answers this list in
+        full (its query has no limit unless `view=recent` is asked, which is never sent)."""
         path = f"/api/issues/{issue_id}/runs"
         return self._parse_list(_RUNS, await self._read(path), path)
 
     async def list_issue_activity(self, issue_id: str) -> list[PaperclipActivity]:
-        """The whole activity log of one issue."""
+        """The whole activity log of one issue. The pinned release answers it in full unless
+        `view=recent` is asked (then the last 50), which is never sent."""
         path = f"/api/issues/{issue_id}/activity"
         return self._parse_list(_ACTIVITY, await self._read(path), path)
 

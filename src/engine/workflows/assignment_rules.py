@@ -98,6 +98,23 @@ def unexplained_cause(
     return None
 
 
+def current_assignee_cause(issue: PaperclipIssue, changes: list[AssignmentChange]) -> str | None:
+    """Why the issue's assignee now is not the one its last assigning entry set, or None. An
+    assignee that no recognised entry set (another action, or an entry without an assignee) is
+    never explained."""
+    if issue.assignee_agent_id is None:
+        return None
+    if not changes:
+        return f"Paperclip shows no entry that assigned {issue.assignee_agent_id}"
+    last = changes[-1]
+    if last.agent_id != issue.assignee_agent_id:
+        return (
+            f"the issue is assigned to {issue.assignee_agent_id} but its last assigning entry "
+            f"{last.id} set {last.agent_id}"
+        )
+    return None
+
+
 def is_stalled(
     issue: PaperclipIssue,
     recorded: RecordedAssignment,

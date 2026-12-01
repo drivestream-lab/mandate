@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from src.engine.workflows.assignment_rules import (
     assignment_changes,
+    current_assignee_cause,
     is_stalled,
     step_of,
     unexplained_cause,
@@ -135,3 +136,9 @@ def test_the_stall_policy_has_a_minimum() -> None:
     StallPolicy(after=timedelta(seconds=MIN_STALL_SECONDS))
     with pytest.raises(ValidationError, match="at least"):
         StallPolicy(after=timedelta(seconds=MIN_STALL_SECONDS - 1))
+
+
+def test_an_assignee_the_last_assigning_entry_did_not_set_is_not_explained() -> None:
+    assert current_assignee_cause(_issue(), [_change("a")]) is None
+    assert "last assigning entry" in str(current_assignee_cause(_issue(), [_change("b")]))
+    assert "no entry that assigned" in str(current_assignee_cause(_issue(), []))
