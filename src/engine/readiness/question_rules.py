@@ -9,6 +9,7 @@ version. Mandate compares these facts and judges none of them.
 from collections.abc import Collection, Iterable
 
 from src.models.readiness_models import (
+    Citation,
     QUESTION_RECORD_FIELDS,
     DifferenceState,
     GroundedClaim,
@@ -30,10 +31,12 @@ _QUESTION_EVENTS = frozenset(
 
 __all__ = [
     "answer_refusal",
+    "citation_refusal",
     "current_round",
     "effective_blocks",
     "finish_blockers",
     "fold_events",
+    "lines_refusal",
     "measures",
     "question_format_refusal",
     "round_past_limit",
@@ -56,12 +59,36 @@ def question_format_refusal(contract_fields: Collection[str]) -> str | None:
     return None
 
 
-def answer_refusal(resolver: str | None, product_managers: frozenset[str]) -> str | None:
-    """None when a PM resolved the question; else why the answer does not count."""
+def answer_refusal(
+    resolver: str | None,
+    raiser: str | None,
+    people: frozenset[str],
+    hired_product_managers: frozenset[str],
+) -> str | None:
+    """None when the resolver is a configured PM person or an agent hired as product manager on
+    the programme; never the raiser. Else why the answer does not count."""
     if resolver is None:
-        return "the question was not answered by a person"
-    if resolver not in product_managers:
+        return "the question was not answered by anyone Mandate can identify"
+    if resolver == raiser:
+        return f"{resolver} raised the question and cannot answer it"
+    if resolver not in people and resolver not in hired_product_managers:
         return f"{resolver} does not hold the product manager role, so the answer does not count"
+    return None
+
+
+def citation_refusal(citation: Citation, programme_repos: Collection[str]) -> str | None:
+    """Why a citation names nowhere in the programme, or None (the commit, path and lines are read
+    from the repository by the caller)."""
+    if citation.repo not in programme_repos:
+        return f"{citation.repo} is not a repo of the programme"
+    return None
+
+
+def lines_refusal(citation: Citation, text: str) -> str | None:
+    """Why the cited lines are not within the file, or None."""
+    total = len(text.splitlines())
+    if citation.end_line is not None and citation.end_line > total:
+        return f"{citation.path} has {total} lines, not {citation.end_line}"
     return None
 
 

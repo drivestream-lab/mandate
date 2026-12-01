@@ -7,20 +7,40 @@ from uuid import uuid4
 import pytest
 
 from src.business_services.readiness.readiness_service import ReadinessRefusedError
+from src.business_services.gates.gate_decision_check_service import ReadinessRequirement
+from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
+from src.models.gate_models import PullRequestRef
+from src.models.ledger_models import RungType
 from src.models.readiness_models import Difference, GroundedClaim
+from src.models.signoff_models import GateIdType, GateRule
 from tests.journeys.make_a_prd_engineering_ready.support import (
     OPTIONS,
     PRD_VERSION,
+    PROGRAMME_REPOS,
     all_outputs,
-    cited_claims,
+    real_claims,
     new_issue,
     open_stage,
     question,
+    refusals,
 )
 from tests.journeys.sign_a_gate.conftest import BoardUser
 from tests.journeys.test_agents.conftest import AgentDesk
+
+
+PULL = PullRequestRef(repo="mandate-sandbox-meta", number=7)
+
+
+def _rule(gate: GateIdType) -> GateRule:
+    return GateRule(
+        gate=gate,
+        branch="develop",
+        rung=RungType.L0,
+        holders=frozenset({"someone"}),
+        artifact_paths=("docs/prd/x.md",),
+    )
 
 
 @pytest.mark.req("REQ-27")
@@ -34,8 +54,9 @@ async def test_a_blocking_question_holds_the_stage_until_the_pm_answers(
     paperclip: PaperclipService,
     desk: AgentDesk,
     board_user: BoardUser,
+    repository_access: GitHubRepositoryAccessService,
 ) -> None:
-    stage = await open_stage(postgres, paperclip, desk, board_user)
+    stage = await open_stage(postgres, paperclip, desk, board_user, repository_access)
     service, item = stage.service, stage.work_item_id
 
     # Readiness starts only on a validated PRD.
@@ -44,12 +65,13 @@ async def test_a_blocking_question_holds_the_stage_until_the_pm_answers(
     await service.begin(item, PRD_VERSION, stage.pinned)
 
     # A claim that cites nothing is refused.
+    good = await real_claims(repository_access)
     with pytest.raises(ReadinessRefusedError) as uncited:
         await service.ground(
-            item, PRD_VERSION, (*cited_claims(), GroundedClaim(statement="it exists"))
+            item, PRD_VERSION, (*good, GroundedClaim(statement="it exists")), PROGRAMME_REPOS
         )
     assert uncited.value.code == "CLAIM_NOT_CITED"
-    await service.ground(item, PRD_VERSION, cited_claims())
+    await service.ground(item, PRD_VERSION, good, PROGRAMME_REPOS)
 
     asked = await service.raise_question(
         item,
@@ -81,11 +103,22 @@ async def test_a_blocking_question_holds_the_stage_until_the_pm_answers(
     assert "fan-out-scope is not confirmed" in str(held.value)
     with pytest.raises(ReadinessRefusedError):
         await service.require_finished(item, PRD_VERSION)
+    # The prd gate cannot pass for this item, and names why; other gates and other pulls differ.
+    needed = ReadinessRequirement(service, "prd", {f"{PULL.repo}#{PULL.number}": item})
+    check = stage.services.check
+    refused = await check.readiness_failure(needed, PULL, _rule(GateIdType.PRD), PRD_VERSION)
+    assert refused is not None and "readiness has not finished" in refused.reason
+    assert await check.readiness_failure(needed, PULL, _rule(GateIdType.SPEC), PRD_VERSION) is None
+    unknown = PullRequestRef(repo=PULL.repo, number=PULL.number + 1)
+    unlinked = await check.readiness_failure(needed, unknown, _rule(GateIdType.PRD), PRD_VERSION)
+    assert unlinked is not None and "no work item" in unlinked.reason
 
     board_user.answer(stage.issue_id, asked.id, "fan-out", "active")
-    assert await service.record_answer(item, PRD_VERSION, "fan-out", asked) is True
+    assert await service.record_answer(item, PRD_VERSION, "alpha", "fan-out", asked) is True
     board_user.answer(difference_issue, confirmation.id, "fan-out-scope", "confirm")
-    assert await service.record_difference_answer(item, PRD_VERSION, "fan-out-scope", confirmation)
+    assert await service.record_difference_answer(
+        item, PRD_VERSION, "alpha", "fan-out-scope", confirmation
+    )
 
     measures = await service.finish(item, PRD_VERSION)
     assert (measures.rounds, measures.questions_per_round, measures.blocking_questions) == (
@@ -94,3 +127,35 @@ async def test_a_blocking_question_holds_the_stage_until_the_pm_answers(
         1,
     )
     await service.require_finished(item, PRD_VERSION)
+    assert await check.readiness_failure(needed, PULL, _rule(GateIdType.PRD), PRD_VERSION) is None
+
+
+@pytest.mark.req("REQ-28")
+async def test_a_citation_that_does_not_resolve_is_refused_and_recorded(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    desk: AgentDesk,
+    board_user: BoardUser,
+    repository_access: GitHubRepositoryAccessService,
+) -> None:
+    stage = await open_stage(postgres, paperclip, desk, board_user, repository_access)
+    service, item = stage.service, stage.work_item_id
+    await service.begin(item, PRD_VERSION, stage.pinned)
+    (good,) = await real_claims(repository_access)
+    cited = good.citations[0]
+    bad = {
+        "a file that is not there": cited.model_copy(update={"path": "no/such/file.py"}),
+        "lines past the end": cited.model_copy(update={"start_line": 9000, "end_line": 9001}),
+        "a commit that does not exist": cited.model_copy(update={"commit": "0" * 40}),
+        "a repo outside the programme": cited.model_copy(update={"repo": "other-repo"}),
+    }
+    for name, citation in bad.items():
+        claim = GroundedClaim(statement=name, citations=(citation,))
+        with pytest.raises(ReadinessRefusedError) as refused:
+            await service.ground(item, PRD_VERSION, (good, claim), PROGRAMME_REPOS)
+        assert refused.value.code == "CITATION_NOT_RESOLVED", name
+        assert name in str(refused.value)
+    assert len(await refusals(stage, item)) == len(bad)
+    assert not (await service.state(item, PRD_VERSION)).grounded
+    await service.ground(item, PRD_VERSION, (good,), PROGRAMME_REPOS)
+    assert (await service.state(item, PRD_VERSION)).grounded

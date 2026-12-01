@@ -20,13 +20,19 @@ from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.business_services.programmes.programme_from_meta_service import (
+    RepositoryAccess,
+    RepositoryAccessError,
+)
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.engine.readiness.question_rules import (
     answer_refusal,
+    citation_refusal,
     current_round,
     finish_blockers,
+    lines_refusal,
     fold_events,
     measures,
     question_format_refusal,
@@ -46,6 +52,7 @@ from src.models.paperclip_models import (
     QuestionOption,
 )
 from src.models.readiness_models import (
+    Citation,
     Difference,
     GroundedClaim,
     ProductQuestion,
@@ -60,6 +67,7 @@ from src.models.signoff_models import MANDATE_ACTOR
 
 PRD_ARTIFACT = "prd"
 RAISER_ROLE = "principal-engineer"
+PM_ROLE = "product-manager"
 CONFIRM_OPTION = "confirm"
 REJECT_OPTION = "reject"
 _WORKFLOW_VERSION = "readiness/1"
@@ -100,6 +108,7 @@ class ReadinessService(BaseBusinessService):
         roles: RoleService,
         items: WorkItemRepository,
         paperclip: PaperclipService,
+        repositories: RepositoryAccess,
         wiring: ReadinessWiring,
     ) -> None:
         super().__init__()
@@ -109,6 +118,7 @@ class ReadinessService(BaseBusinessService):
         self._roles = roles
         self._items = items
         self._paperclip = paperclip
+        self._repositories = repositories
         self._wiring = wiring
 
     async def begin(
@@ -137,18 +147,43 @@ class ReadinessService(BaseBusinessService):
         return await self.state(work_item_id, prd_version)
 
     async def ground(
-        self, work_item_id: UUID, prd_version: str, claims: Sequence[GroundedClaim]
+        self,
+        work_item_id: UUID,
+        prd_version: str,
+        claims: Sequence[GroundedClaim],
+        programme_repos: frozenset[str],
     ) -> None:
-        """Accept the grounding report only when every claim cites something."""
+        """Accept the grounding report only when every claim cites something and every citation
+        resolves: a repo of the programme, a commit that exists, a path at that commit and lines
+        within the file. Anything else is refused and recorded."""
         uncited = uncited_claims(claims)
-        if uncited or not claims:
-            detail = (
-                "uncited claims: " + "; ".join(uncited) if uncited else "the report has no claims"
-            )
-            raise await self._refuse(work_item_id, prd_version, "CLAIM_NOT_CITED", detail)
+        problems = [f"uncited claim: {statement}" for statement in uncited]
+        if not claims:
+            problems.append("the report has no claims")
+        for claim in claims:
+            for citation in claim.citations:
+                problem = await self._citation_problem(citation, programme_repos)
+                if problem is not None:
+                    problems.append(f"{claim.statement}: {problem}")
+        if problems:
+            code = "CLAIM_NOT_CITED" if uncited or not claims else "CITATION_NOT_RESOLVED"
+            raise await self._refuse(work_item_id, prd_version, code, "; ".join(problems))
         await self._record(
             work_item_id, ReadinessEvent(type=ReadinessEventType.GROUNDED, prd_version=prd_version)
         )
+
+    async def _citation_problem(self, citation: Citation, repos: frozenset[str]) -> str | None:
+        refusal = citation_refusal(citation, repos)
+        if refusal is not None:
+            return refusal
+        try:
+            resolved = await self._repositories.resolve_commit(citation.repo, citation.commit)
+            text = await self._repositories.read_file(citation.repo, citation.path, citation.commit)
+        except RepositoryAccessError as error:
+            return f"does not resolve: {error}"
+        if resolved != citation.commit:
+            return f"{citation.commit} is not a commit of {citation.repo}"
+        return lines_refusal(citation, text)
 
     async def raise_question(
         self,
@@ -218,12 +253,24 @@ class ReadinessService(BaseBusinessService):
         )
 
     async def confirm_blocking(
-        self, work_item_id: UUID, prd_version: str, confirmer: str, question_id: str, blocks: bool
+        self,
+        work_item_id: UUID,
+        prd_version: str,
+        programme: str,
+        confirmer: str,
+        question_id: str,
+        blocks: bool,
     ) -> None:
-        """Only the PM confirms whether a question blocks."""
-        await self._require_pm(
-            work_item_id, prd_version, confirmer, "confirm that a question blocks"
+        """Only the PM (a configured person or the agent hired as product manager) confirms
+        whether a question blocks, and never the one who raised it."""
+        state = await self.state(work_item_id, prd_version)
+        raiser = next(
+            (q.question.raiser for q in state.questions if q.question.question_id == question_id),
+            None,
         )
+        refusal = await self._pm_refusal(confirmer, raiser, programme)
+        if refusal is not None:
+            raise await self._refuse(work_item_id, prd_version, "ONLY_THE_PM_ANSWERS", refusal)
         await self._record(
             work_item_id,
             ReadinessEvent(
@@ -236,7 +283,12 @@ class ReadinessService(BaseBusinessService):
         )
 
     async def record_answer(
-        self, work_item_id: UUID, prd_version: str, question_id: str, asked: PaperclipQuestion
+        self,
+        work_item_id: UUID,
+        prd_version: str,
+        programme: str,
+        question_id: str,
+        asked: PaperclipQuestion,
     ) -> bool:
         """Record the answer Paperclip holds, if a PM gave it. Another person's answer is refused
         and recorded, and the question stays open. False while the question is unanswered."""
@@ -250,7 +302,8 @@ class ReadinessService(BaseBusinessService):
             raise await self._refuse(
                 work_item_id, prd_version, "ANSWER_NOT_FOR_QUESTION", f"no answer to {question_id}"
             )
-        refusal = answer_refusal(current.resolved_by_user_id, self._wiring.product_managers)
+        resolver = current.resolved_by_user_id or current.resolved_by_agent_id
+        refusal = await self._pm_refusal(resolver, found.question.raiser, programme)
         if refusal is not None:
             raise await self._refuse(work_item_id, prd_version, "ONLY_THE_PM_ANSWERS", refusal)
         label = next((o.label for o in found.options if o.id == chosen), None)
@@ -266,7 +319,7 @@ class ReadinessService(BaseBusinessService):
                 subject=question_id,
                 detail=label,
             ),
-            actor=str(current.resolved_by_user_id),
+            actor=str(resolver),
         )
         return True
 
@@ -281,6 +334,7 @@ class ReadinessService(BaseBusinessService):
     ) -> PaperclipQuestion:
         """Record a difference from product intent and ask the PM to confirm it."""
         await self._require_engineer(work_item_id, prd_version, programme, raiser, "list")
+        difference = difference.model_copy(update={"raiser": raiser})
         await self._record(
             work_item_id,
             ReadinessEvent(
@@ -304,14 +358,29 @@ class ReadinessService(BaseBusinessService):
         )
 
     async def record_difference_answer(
-        self, work_item_id: UUID, prd_version: str, difference_id: str, asked: PaperclipQuestion
+        self,
+        work_item_id: UUID,
+        prd_version: str,
+        programme: str,
+        difference_id: str,
+        asked: PaperclipQuestion,
     ) -> bool:
         """Record the PM's confirmation or rejection; anyone else's answer is refused."""
         current = await self._current(asked)
         if current.status is not InteractionStatusType.ANSWERED:
             return False
         chosen = _chosen(current, difference_id)
-        refusal = answer_refusal(current.resolved_by_user_id, self._wiring.product_managers)
+        state = await self.state(work_item_id, prd_version)
+        raiser = next(
+            (
+                d.difference.raiser
+                for d in state.differences
+                if d.difference.difference_id == difference_id
+            ),
+            None,
+        )
+        resolver = current.resolved_by_user_id or current.resolved_by_agent_id
+        refusal = await self._pm_refusal(resolver, raiser, programme)
         if refusal is not None or chosen not in (CONFIRM_OPTION, REJECT_OPTION):
             raise await self._refuse(
                 work_item_id,
@@ -327,7 +396,7 @@ class ReadinessService(BaseBusinessService):
                 subject=difference_id,
                 flag=chosen == CONFIRM_OPTION,
             ),
-            actor=str(current.resolved_by_user_id),
+            actor=str(resolver),
         )
         return True
 
@@ -372,15 +441,18 @@ class ReadinessService(BaseBusinessService):
             )
         return result
 
+    async def unfinished_reason(self, work_item_id: UUID, prd_version: str) -> str | None:
+        """Why PRD acceptance must wait, or None once readiness finished for this PRD version.
+        Reads only: the gate check asks this on every evaluation."""
+        if (await self.state(work_item_id, prd_version)).finished:
+            return None
+        return f"readiness has not finished for PRD version {prd_version}"
+
     async def require_finished(self, work_item_id: UUID, prd_version: str) -> None:
-        """PRD acceptance asks this: it opens only on a PRD version whose readiness finished."""
-        if not (await self.state(work_item_id, prd_version)).finished:
-            raise await self._refuse(
-                work_item_id,
-                prd_version,
-                "READINESS_NOT_FINISHED",
-                f"readiness has not finished for PRD version {prd_version}",
-            )
+        """Refuse, and record the refusal, unless readiness finished for this PRD version."""
+        reason = await self.unfinished_reason(work_item_id, prd_version)
+        if reason is not None:
+            raise await self._refuse(work_item_id, prd_version, "READINESS_NOT_FINISHED", reason)
 
     async def state(self, work_item_id: UUID, prd_version: str) -> ReadinessState:
         async with self._postgres.get_session() as session:
@@ -420,14 +492,17 @@ class ReadinessService(BaseBusinessService):
         )
         await self._roles.require_in_role(action, self._wiring.hiring_holders, self._wiring.stamp)
 
-    async def _require_pm(
-        self, work_item_id: UUID, prd_version: str, person: str, activity: str
-    ) -> None:
-        refusal = answer_refusal(person, self._wiring.product_managers)
-        if refusal is not None:
-            raise await self._refuse(
-                work_item_id, prd_version, "ONLY_THE_PM_ANSWERS", f"{refusal} ({activity})"
-            )
+    async def _pm_refusal(
+        self, resolver: str | None, raiser: str | None, programme: str
+    ) -> str | None:
+        """Why this is not the PM's word: a configured person, or an agent the ledger shows hired
+        into the product manager role on this programme, and never the one who raised it."""
+        hired = frozenset(
+            item.agent_id
+            for item in await self._roles.assignments(self._wiring.hiring_holders)
+            if item.programme == programme and item.role == PM_ROLE
+        )
+        return answer_refusal(resolver, raiser, self._wiring.product_managers, hired)
 
     async def _current(self, asked: PaperclipQuestion) -> PaperclipQuestion:
         for question in await self._paperclip.list_questions(asked.issue_id):

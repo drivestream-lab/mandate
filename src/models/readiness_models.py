@@ -81,6 +81,7 @@ class Difference(_Frozen):
     difference_id: str = Field(min_length=1, pattern=_NON_BLANK)
     intent: str = Field(min_length=1, pattern=_NON_BLANK)
     engineering_ready: str = Field(min_length=1, pattern=_NON_BLANK)
+    raiser: str | None = Field(default=None, description="Set when it is listed")
 
 
 class OutputType(StrEnum):

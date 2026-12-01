@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from src.business_services.programmes.programme_from_meta_service import RepositoryAccess
 from src.business_services.readiness.readiness_service import ReadinessService, ReadinessWiring
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
@@ -83,16 +84,18 @@ class Stage:
     pinned: PinnedContract
     postgres: PostgresService
     paperclip: PaperclipService
+    access: RepositoryAccess
 
     def service_for(
         self, product_managers: frozenset[str], holders: frozenset[str]
     ) -> ReadinessService:
-        return build_service(self.postgres, self.paperclip, product_managers, holders)
+        return build_service(self.postgres, self.paperclip, self.access, product_managers, holders)
 
 
 def build_service(
     postgres: PostgresService,
     paperclip: PaperclipService,
+    access: RepositoryAccess,
     product_managers: frozenset[str],
     holders: frozenset[str],
 ) -> ReadinessService:
@@ -104,6 +107,7 @@ def build_service(
         role_service(services),
         WorkItemRepository(),
         paperclip,
+        access,
         ReadinessWiring(product_managers=product_managers, hiring_holders=holders, stamp=STAMP),
     )
 
@@ -113,6 +117,7 @@ async def open_stage(
     paperclip: PaperclipService,
     desk: AgentDesk,
     board_user: BoardUser,
+    access: RepositoryAccess,
 ) -> Stage:
     """Hire a principal engineer for real, start a work item whose PRD is valid, file its issue."""
     services = Services(postgres)
@@ -156,7 +161,7 @@ async def open_stage(
     )
     pms = frozenset({board_user.user_id})
     return Stage(
-        build_service(postgres, paperclip, pms, pms),
+        build_service(postgres, paperclip, access, pms, pms),
         services,
         work_item_id,
         engineer,
@@ -164,6 +169,7 @@ async def open_stage(
         pinned_contract(),
         postgres,
         paperclip,
+        access,
     )
 
 
@@ -180,7 +186,33 @@ def question(question_id: str, raiser: str) -> ProductQuestion:
     )
 
 
-def cited_claims() -> tuple[GroundedClaim, ...]:
+PROGRAMME_REPOS = frozenset({"mandate-sandbox-svc", "mandate-sandbox-meta"})
+_CITED_REPO = "mandate-sandbox-svc"
+_CITED_FILE = "README.md"
+
+
+async def real_claims(access: RepositoryAccess) -> tuple[GroundedClaim, ...]:
+    """A claim that cites a real file of a sandbox repo at its current commit."""
+    commit = await access.resolve_commit(_CITED_REPO, "develop")
+    text = await access.read_file(_CITED_REPO, _CITED_FILE, commit)
+    return (
+        GroundedClaim(
+            statement="The service has a README",
+            citations=(
+                Citation(
+                    type=CitationType.CODE,
+                    repo=_CITED_REPO,
+                    path=_CITED_FILE,
+                    start_line=1,
+                    end_line=max(1, len(text.splitlines())),
+                    commit=commit,
+                ),
+            ),
+        ),
+    )
+
+
+def unused_cited_claims() -> tuple[GroundedClaim, ...]:
     return (
         GroundedClaim(
             statement="No event table exists for follows",

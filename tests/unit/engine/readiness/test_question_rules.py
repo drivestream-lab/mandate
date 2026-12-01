@@ -4,6 +4,8 @@ import pytest
 
 from src.engine.readiness.question_rules import (
     answer_refusal,
+    citation_refusal,
+    lines_refusal,
     current_round,
     finish_blockers,
     fold_events,
@@ -87,9 +89,13 @@ def test_a_claim_without_a_citation_is_refused() -> None:
 
 @pytest.mark.req("REQ-29")
 def test_only_a_product_manager_answers_and_the_contract_format_must_match() -> None:
-    assert answer_refusal("pm", frozenset({"pm"})) is None
-    assert answer_refusal("someone", frozenset({"pm"})) is not None
-    assert answer_refusal(None, frozenset({"pm"})) is not None
+    people, agents = frozenset({"pm"}), frozenset({"pm-agent"})
+    assert answer_refusal("pm", "pe", people, agents) is None
+    assert answer_refusal("pm-agent", "pe", people, agents) is None
+    assert answer_refusal("someone", "pe", people, agents) is not None
+    assert answer_refusal("tech-lead-agent", "pe", people, agents) is not None
+    assert answer_refusal(None, "pe", people, agents) is not None
+    assert answer_refusal("pm-agent", "pm-agent", people, agents) is not None
     assert question_format_refusal(QUESTION_RECORD_FIELDS) is None
     assert question_format_refusal(("question",)) is not None
 
@@ -151,3 +157,14 @@ def test_measures_count_rounds_questions_per_round_and_blocking_questions() -> N
     result = measures(state)
     assert (result.rounds, result.questions_per_round) == (2, (2, 1))
     assert result.blocking_questions == 2 and result.escalated_rounds == (2,)
+
+
+@pytest.mark.req("REQ-28")
+def test_a_citation_names_a_programme_repo_and_lines_within_the_file() -> None:
+    cited = Citation(
+        type=CitationType.CODE, repo="svc", path="a.py", start_line=2, end_line=3, commit="c" * 40
+    )
+    assert citation_refusal(cited, {"svc"}) is None
+    assert citation_refusal(cited, {"other"}) is not None
+    assert lines_refusal(cited, "one\ntwo\nthree\n") is None
+    assert lines_refusal(cited, "one\ntwo\n") is not None
