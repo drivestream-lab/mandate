@@ -65,11 +65,13 @@ from src.engine.gates.merge_rules import (
 )
 from src.engine.gates.non_merge_rules import decision_role
 from src.engine.gates.readiness_rules import (
-    CREATED_CHOICE,
+    SKELETON_INITIATIVE,
+    SKELETON_REFUSED_ROLE,
+    SKELETON_ROLE,
     WORK_ITEM_EVIDENCE,
-    intake_section,
     is_walking_skeleton,
     readiness_key,
+    skeleton_programme,
 )
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.attestation_service import AttestationService
@@ -223,6 +225,8 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
         description = issue.description or ""
         if SkeletonWorkItem.model_validate_json(description) != item:
             raise SkeletonError("Paperclip did not keep the work item as filed")
+        if item.initiative == SKELETON_INITIATIVE:
+            await self._register_skeleton(item)
         await self._ledger.record_decision_once(
             DecisionRecord(
                 actor=MANDATE_ACTOR,
@@ -314,24 +318,68 @@ class WalkingSkeletonRunnerService(BaseBusinessService):
             self._readiness, {readiness_key(item.prd_pull): item.work_item_id}
         )
 
+    async def _registered_skeleton(self, item: SkeletonWorkItem) -> str | None:
+        """The work item the ledger names as this programme's walking skeleton, if any."""
+        record = await self._ledger.latest_decision_record(
+            MANDATE_ACTOR, SKELETON_ROLE, skeleton_programme(self._programme_of(item))
+        )
+        if record is None:
+            return None
+        named = [e.reference for e in record.evidence if e.kind == WORK_ITEM_EVIDENCE]
+        return named[0] if len(named) == 1 else None
+
+    @staticmethod
+    def _programme_of(item: SkeletonWorkItem) -> str | None:
+        return None if item.programme is None else item.programme.programme
+
     async def _is_skeleton(self, item: SkeletonWorkItem) -> bool:
-        """True only if the ledger shows intake created this work item first for its programme.
-        An item with no programme, or one intake never created, is not the skeleton."""
-        if item.programme is None:
-            return False
-        role = intake_section(item.programme.programme)
-        async with self._postgres.get_session() as session:
-            entries = await self._ledger_repository.read_all(session)
-        created = [
-            evidence.reference
-            for entry in entries
-            if entry.entry_type == LedgerEntryType.DECISION
-            and (record := DecisionRecord.model_validate(entry.payload)).role == role
-            and record.choice == CREATED_CHOICE
-            for evidence in record.evidence
-            if evidence.kind == WORK_ITEM_EVIDENCE
-        ]
-        return is_walking_skeleton(created, str(item.work_item_id))
+        """True only for the item the ledger's walking-skeleton record names."""
+        return is_walking_skeleton(await self._registered_skeleton(item), str(item.work_item_id))
+
+    async def _register_skeleton(self, item: SkeletonWorkItem) -> None:
+        """Record, once per programme, that this item is its walking skeleton. The same item again
+        changes nothing; a different item for a programme that has one is refused and the refusal
+        recorded."""
+        key = skeleton_programme(self._programme_of(item))
+        named = await self._registered_skeleton(item)
+        if named == str(item.work_item_id):
+            return
+        if named is not None:
+            reason = f"{key} already has walking skeleton {named}; {item.work_item_id} is refused"
+            await self._record_skeleton(
+                SKELETON_REFUSED_ROLE, f"{key}:{item.work_item_id}", "refused", item, reason
+            )
+            raise SkeletonError(reason)
+        await self._record_skeleton(
+            SKELETON_ROLE, key, "registered", item, f"{item.work_item_id} is the walking skeleton"
+        )
+
+    async def _record_skeleton(
+        self, role: str, target: str, choice: str, item: SkeletonWorkItem, reason: str
+    ) -> None:
+        await self._ledger.record_decision_once(
+            DecisionRecord(
+                actor=MANDATE_ACTOR,
+                role=role,
+                rung=RungType.L0,
+                options_offered=(DecisionOption(option_id=choice, description=choice),),
+                choice=choice,
+                reasons=(reason,),
+                evidence=(
+                    EvidenceReference(
+                        kind=WORK_ITEM_EVIDENCE,
+                        reference=str(item.work_item_id),
+                        digest=_sha256(str(item.work_item_id)),
+                    ),
+                ),
+                target_version=target,
+                workflow_version=_STEP_WORKFLOW,
+                model_version="typed-rule",
+                decided_at=datetime.now(UTC),
+            ),
+            self._wiring.stamp,
+            "the skeleton record changed",
+        )
 
     @staticmethod
     def _links(

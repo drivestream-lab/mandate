@@ -50,7 +50,6 @@ from src.engine.intake.outline_rules import (
     parse_outline_standard,
     walking_skeleton_refusal,
 )
-from src.engine.gates.readiness_rules import CREATED_CHOICE, INTAKE_ROLE, WORK_ITEM_EVIDENCE
 from src.engine.intake.programme_change_rules import programme_changes
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.paperclip_service import PaperclipService
@@ -74,7 +73,7 @@ from src.models.programme_models import Programme, ProgrammeConfig
 from src.models.signoff_models import MANDATE_ACTOR
 
 _WORKFLOW_VERSION = "outline-intake/1"
-_INTAKE_ROLE = INTAKE_ROLE
+_INTAKE_ROLE = "outline-intake"
 _CONFIG_ROLE = "programme-config"
 _RELEASE_ROLE = "walking-skeleton-release"
 _IDENTITY_VERSION = "recorded-from-source"
@@ -83,7 +82,7 @@ _NAMESPACE = UUID("3b0d6f3e-6f0a-4a43-9d57-5a1c0f4a7e11")
 _REFUSED, _ASKED, _CREATED, _RETURNED, _DECLINED = (
     "refused",
     "asked",
-    CREATED_CHOICE,
+    "created",
     "returned",
     "declined",
 )
@@ -91,7 +90,7 @@ _SUBMITTER_EVIDENCE = "submitter"
 _BASELINE, _APPROVE_CHANGE = "baseline", "approve"
 _ISSUE_EVIDENCE, _GATE_EVIDENCE, _INITIATIVE_EVIDENCE = "issue", "gate", "initiative"
 _WORK_ITEM_EVIDENCE, _CONFIG_EVIDENCE, _RELEASE_EVIDENCE = (
-    WORK_ITEM_EVIDENCE,
+    "work-item",
     "programme-config",
     "release",
 )
