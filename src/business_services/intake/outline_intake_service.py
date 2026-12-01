@@ -33,7 +33,11 @@ from src.business_services.programmes.programme_from_meta_service import (
 from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
-from src.business_services.runner.gate_resume_service import PASS_OUTCOME, GateResumeService
+from src.business_services.runner.gate_resume_service import (
+    DECLINED_OUTCOME,
+    PASS_OUTCOME,
+    GateResumeService,
+)
 from src.business_services.runner.step_runner_service import StepRunnerService
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
@@ -73,6 +77,7 @@ from src.models.ledger_models import (
 from src.models.paperclip_models import InteractionStatusType, NewIssue, PaperclipQuestion
 from src.models.programme_models import Programme, ProgrammeConfig
 from src.models.signoff_models import MANDATE_ACTOR
+from src.models.step_models import GateResumeResult, GateResumeStateType
 
 _WORKFLOW_VERSION = "outline-intake/1"
 _INTAKE_ROLE = "outline-intake"
@@ -88,6 +93,7 @@ _REFUSED, _ASKED, _CREATED, _RETURNED, _DECLINED = (
     "returned",
     "declined",
 )
+_RESUME_FAILED = "resume-failed"
 _SUBMITTER_EVIDENCE = "submitter"
 _BASELINE, _APPROVE_CHANGE = "baseline", "approve"
 _ISSUE_EVIDENCE, _GATE_EVIDENCE, _INITIATIVE_EVIDENCE = "issue", "gate", "initiative"
@@ -256,30 +262,38 @@ class OutlineIntakeService(BaseBusinessService):
         digest = outline_digest(submission.text)
         async with self._exclusive(f"{slug}:{digest}"):
             settled = await self._settle(programme, submission, slug, digest)
-        await self._carry_on(programme, settled)
-        return settled
+        resume = await self._carry_on(programme, settled)
+        return settled if resume is None else settled.model_copy(update={"resume": resume})
 
-    async def _carry_on(self, programme: Programme, settled: OutlineIntakeResult) -> None:
+    async def _carry_on(
+        self, programme: Programme, settled: OutlineIntakeResult
+    ) -> GateResumeResult | None:
         """Once the intent decision is recorded, the work item moves along the outline gate's
         outcome for it: an acceptance is a pass and starts the next step for its role; a decline
-        is no outcome of the gate, so it moves nothing and that is recorded. Settling again sends
-        the same decision again, which starts nothing twice; an acceptance whose first resume
-        failed is resumed by the next settle."""
+        is no outcome of the gate unless the workflow defines one, so it moves nothing and that is
+        recorded. A failure to resume never hides the decision: it is recorded with its cause and
+        returned as a failed resume, and the next settle sends the decision again."""
         decided = settled.outcome in (OutlineOutcomeType.ACCEPTED, OutlineOutcomeType.DECLINED)
         if not decided or self._resume is None:
-            return
+            return None
         if settled.initiative_id is None or settled.gate_id is None:
-            return
-        pinned = await self._readiness.pinned_contract(programme)
-        item = work_item_for(programme.config.programme_slug, settled.initiative_id)
-        accepted = settled.outcome is OutlineOutcomeType.ACCEPTED
-        await self._resume.resume(
-            programme,
-            item,
-            outline_gate(pinned.workflow),
-            PASS_OUTCOME if accepted else _DECLINED,
-            str(settled.gate_id),
-        )
+            return None
+        slug = programme.config.programme_slug
+        digest_target = str(settled.gate_id)
+        try:
+            pinned = await self._readiness.pinned_contract(programme)
+            accepted = settled.outcome is OutlineOutcomeType.ACCEPTED
+            return await self._resume.resume(
+                programme,
+                work_item_for(slug, settled.initiative_id),
+                outline_gate(pinned.workflow),
+                PASS_OUTCOME if accepted else DECLINED_OUTCOME,
+                digest_target,
+            )
+        except Exception as error:  # the decision stands whatever the resume meets
+            reason = f"the work item could not be carried on: {error}"
+            await self._record_once(slug, digest_target, reason, _RESUME_FAILED)
+            return GateResumeResult(state=GateResumeStateType.FAILED, reason=reason)
 
     async def _settle(
         self, programme: Programme, submission: OutlineSubmission, slug: str, digest: str

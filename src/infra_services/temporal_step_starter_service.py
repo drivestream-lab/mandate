@@ -1,4 +1,4 @@
-"""Starts a work item's step workflow in Temporal at a node, once per run name."""
+"""Starts a work item's step workflow in Temporal at a node, once per run name unless that run failed."""
 
 from datetime import timedelta
 from uuid import UUID
@@ -17,7 +17,8 @@ _RUN_LIMIT = timedelta(days=30)
 
 
 class TemporalStepStarterService(BaseInfraService):
-    """Starts `StepWorkflow` on a task queue; a run name that already ran is not started again."""
+    """Starts `StepWorkflow` on a task queue. A run name that is running or finished is not started
+    again; one whose run failed may be started again."""
 
     def __init__(self, address: str, task_queue: str) -> None:
         super().__init__()
@@ -48,7 +49,7 @@ class TemporalStepStarterService(BaseInfraService):
                 id=run_name,
                 task_queue=self._task_queue,
                 execution_timeout=_RUN_LIMIT,
-                id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY,
             )
         except WorkflowAlreadyStartedError:
             return False

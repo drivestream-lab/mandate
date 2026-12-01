@@ -100,7 +100,7 @@ async def resume_work_item(payload: ResumeStepInput) -> WorkItemStarted:
 
 async def open_step(payload: OpenStepInput) -> StepOpened:
     return await _steps().open_step(
-        payload.programme, payload.work_item_id, payload.node, payload.visit
+        payload.programme, payload.work_item_id, payload.node, payload.visit, payload.resume_run
     )
 
 

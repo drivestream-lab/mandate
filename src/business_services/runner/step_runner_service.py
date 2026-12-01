@@ -71,6 +71,8 @@ from src.models.workflow_activity_models import StepFinished, StepOpened, WorkIt
 
 ROLE_CARD_PATH = "config/roles/{role}.yaml"
 ASSIGNMENT_ROLE = "step-assignment"
+RESUME_ROLE = "step-resume"
+RESUMED_OPTION = "resumed"
 ASSIGN_OPTION = "assign"
 REFUSE_OPTION = "refuse"
 _WORKFLOW_VERSION = "step-engine/1"
@@ -177,7 +179,28 @@ class StepRunnerService(BaseBusinessService):
         pinned = await self._running(programme, work_item_id)
         if node not in pinned.workflow.nodes:
             raise StepRefusedError(f"{node} is not a node of the pinned workflow")
-        return WorkItemStarted(node=node, pin=WorkItemPin(tag=pinned.ref, commit=pinned.commit))
+        return WorkItemStarted(
+            node=node,
+            pin=WorkItemPin(tag=pinned.ref, commit=pinned.commit),
+            visit=await self._next_visit(work_item_id, node),
+        )
+
+    async def _next_visit(self, work_item_id: UUID, node: str) -> int:
+        """One more than the visits of the node the ledger shows were assigned, so a resume into
+        a node visited before opens a new visit (a new issue), never the earlier one."""
+        visit = 1
+        while True:
+            record = await self._ledger.latest_decision_record(
+                MANDATE_ACTOR, ASSIGNMENT_ROLE, f"{work_item_id}:{step_key(node, visit)}"
+            )
+            if record is None or not record.choice.startswith(f"{ASSIGN_OPTION}:"):
+                return visit
+            visit += 1
+
+    async def was_resumed(self, run_name: str) -> bool:
+        """Whether the run a gate decision started has opened its next step."""
+        record = await self._ledger.latest_decision_record(MANDATE_ACTOR, RESUME_ROLE, run_name)
+        return record is not None and record.choice == RESUMED_OPTION
 
     async def node_after_gate(
         self, programme: Programme, work_item_id: UUID, gate: str, outcome: str, decision: str
@@ -199,11 +222,26 @@ class StepRunnerService(BaseBusinessService):
             return None
 
     async def open_step(
-        self, programme: Programme, work_item_id: UUID, node: str, visit: int
+        self,
+        programme: Programme,
+        work_item_id: UUID,
+        node: str,
+        visit: int,
+        resume_run: str | None = None,
     ) -> StepOpened:
         """Give the node to its holder (see _open_step), then show the item's new state on its
-        issue copy."""
+        issue copy. The run a gate decision started is recorded as resumed once its first step is
+        open, so a run that failed before that leaves nothing and the decision is tried again."""
         opened = await self._open_step(programme, work_item_id, node, visit)
+        if resume_run is not None:
+            await self._record_decision(
+                resume_run,
+                RESUMED_OPTION,
+                f"{node} visit {visit} opened for work item {work_item_id}",
+                (),
+                RESUMED_OPTION,
+                RESUME_ROLE,
+            )
         pinned = await self._readiness.pinned_contract(programme)
         state = state_for_node(pinned.workflow.nodes[node].type)
         await self._mirror(programme, pinned, work_item_id, state)
@@ -490,13 +528,14 @@ class StepRunnerService(BaseBusinessService):
         reason: str,
         evidence: tuple[EvidenceReference, ...],
         offered: str,
+        role: str = ASSIGNMENT_ROLE,
     ) -> None:
         """Record a typed rule's decision once; a changed choice for the target is a correction."""
         options = {REFUSE_OPTION, offered, choice}
         await self._ledger.record_decision_once(
             DecisionRecord(
                 actor=MANDATE_ACTOR,
-                role=ASSIGNMENT_ROLE,
+                role=role,
                 rung=RungType.L0,
                 options_offered=tuple(
                     DecisionOption(option_id=option, description="A step decision")

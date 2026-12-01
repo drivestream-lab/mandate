@@ -24,7 +24,6 @@ from src.business_services.gates.gate_decision_check_service import (
     WaveEvidence,
 )
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
-from src.business_services.runner.gate_resume_service import PASS_OUTCOME, GateResumeService
 from src.engine.gates.merge_rules import (
     LEFT_TO_MERGER,
     attestation_body,
@@ -38,7 +37,6 @@ from src.engine.gates.voiding_rules import revised_roles, stale_roles
 from src.infra_services.github_app_service import GitHubError
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
-from src.models.step_models import GateResumeTarget
 from src.models.signoff_models import (
     ArtifactLink,
     DecisionLink,
@@ -84,16 +82,10 @@ class MergeService(BaseBusinessService):
     """Settles a gate's merge by rung."""
 
     @inject
-    def __init__(
-        self,
-        checks: GateDecisionCheckService,
-        ledger: LedgerAppendService,
-        resume: GateResumeService | None = None,
-    ) -> None:
+    def __init__(self, checks: GateDecisionCheckService, ledger: LedgerAppendService) -> None:
         super().__init__()
         self._checks = checks
         self._ledger = ledger
-        self._resume = resume
 
     async def settle(
         self,
@@ -105,15 +97,12 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        resume: GateResumeTarget | None = None,
     ) -> MergeOutcome:
         """Run the check and, at L2 and L3 only, sign as Mandate's App and merge.
 
         At L2 and L3 the deciding role's recorded approve for this repository, pull request, head
         and gate is read from the ledger and its attestation is what Mandate's App signs with;
-        without that record, or with any other choice, nothing is applied. When the merge is done
-        and the caller names the work item and gate (`resume`), the item carries on along the
-        gate's pass outcome.
+        without that record, or with any other choice, nothing is applied.
         """
         if not mandate_merges(rule.rung):
             checked = await self._check(
@@ -169,11 +158,6 @@ class MergeService(BaseBusinessService):
                 state=MergeStateType.MERGE_REFUSED,
                 reason=f"GitHub refused the merge pinned to {checked.head_sha}: {error}",
                 check=checked,
-            )
-        if resume is not None and self._resume is not None:
-            # The signoff is recorded and the merge is done: the item moves along the gate's pass.
-            await self._resume.resume(
-                resume.programme, resume.work_item_id, resume.gate, PASS_OUTCOME, merged
             )
         return MergeOutcome(
             state=MergeStateType.MERGED,

@@ -109,7 +109,8 @@ class StepWorkflow:
             )
         node = started.node
         trail = [node]
-        visits: dict[str, int] = {}
+        visits: dict[str, int] = {node: started.visit - 1}
+        resume_run = workflow.info().workflow_id if start.resume_at is not None else None
         while True:
             if self._stop is not None:
                 await self._stop_item(start)
@@ -122,6 +123,7 @@ class StepWorkflow:
                     programme=start.programme,
                     node=node,
                     visit=visits[node],
+                    resume_run=resume_run,
                 ),
                 StepOpened,
             )
@@ -135,6 +137,7 @@ class StepWorkflow:
                     else StepRunStateType.AWAITING_HOLDER
                 )
                 return self._result(start, state, node, opened.holder, trail)
+            resume_run = None
             moved_to = await self._wait_for_the_step(start, node, visits[node], opened.issue_id)
             if moved_to is None:
                 return self._result(start, StepRunStateType.STOPPED, node, None, trail)

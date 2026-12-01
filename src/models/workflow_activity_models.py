@@ -183,6 +183,7 @@ class WorkItemStarted(ActivityOutput):
 
     node: str
     pin: WorkItemPin
+    visit: int = Field(default=1, ge=1, description="The visit of the node that opens next")
 
 
 class OpenStepInput(ActivityInput):
@@ -192,6 +193,9 @@ class OpenStepInput(ActivityInput):
     programme: Programme
     node: str = Field(min_length=1)
     visit: int = Field(ge=1)
+    resume_run: str | None = Field(
+        default=None, description="The run a gate decision started; recorded once this step opens"
+    )
 
 
 class StepOpened(ActivityOutput):

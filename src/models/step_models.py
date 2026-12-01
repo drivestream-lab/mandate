@@ -166,11 +166,13 @@ class StepWorkflowResult(BaseModel):
 
 
 class GateResumeStateType(StrEnum):
-    """What came of a decided gate: the item carried on, it had already, or nothing moved."""
+    """What came of a decided gate: the item carried on, it had already, nothing moved, or the
+    resume itself failed (the decision stands and the next settle tries again)."""
 
     RESUMED = "resumed"
     ALREADY_RESUMED = "already_resumed"
     NOT_MOVED = "not_moved"
+    FAILED = "failed"
 
 
 class GateResumeResult(BaseModel):
@@ -181,13 +183,3 @@ class GateResumeResult(BaseModel):
     state: GateResumeStateType
     node: str | None = None
     reason: str | None = None
-
-
-class GateResumeTarget(BaseModel):
-    """The work item and gate a merge belongs to, so that a finished merge carries the item on."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    programme: Programme
-    work_item_id: UUID
-    gate: str = Field(min_length=1)
