@@ -33,6 +33,8 @@ from tests.journeys.sign_a_gate.support import STAMP, Services
 SVC = "mandate-sandbox-svc"
 _OTHER_DIGEST = "e" * 64
 
+pytestmark = pytest.mark.gate_app_only
+
 
 def _config(app_login: str, *baselines: RepoBaseline) -> SweepConfig:
     return SweepConfig(

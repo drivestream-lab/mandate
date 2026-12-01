@@ -34,6 +34,8 @@ from tests.journeys.test_agents.conftest import AgentDesk
 
 __all__ = ["StackAddresses"]
 
+pytestmark = pytest.mark.gate_app_only
+
 
 @pytest.mark.req("REQ-121")
 async def test_review_decision_is_sealed_first_recorded_with_its_holder_and_blocks_nothing(

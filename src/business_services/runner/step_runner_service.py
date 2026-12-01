@@ -21,6 +21,7 @@ from injector import inject
 from pydantic import ValidationError
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.programmes.programme_from_meta_service import (
     RepositoryAccess,
@@ -32,6 +33,7 @@ from src.business_services.programmes.programme_readiness_service import (
 )
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
+from src.engine.issue_copies.issue_copy_rules import state_for_node
 from src.engine.workflows.step_rules import (
     StepRefusedError,
     artifact_path,
@@ -44,6 +46,7 @@ from src.engine.workflows.step_rules import (
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.contract_models import PinnedContract, WorkflowNodeType
+from src.models.issue_copy_models import IssueCopyItem, IssueStateType
 from src.models.kernel_models import VersionStamp
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
 from src.models.paperclip_models import NewIssue
@@ -112,6 +115,7 @@ class StepRunnerService(BaseBusinessService):
         roles: RoleService,
         ledger: LedgerAppendService,
         wiring: StepWiring,
+        issue_copies: IssueCopyService | None = None,
     ) -> None:
         super().__init__()
         self._paperclip = paperclip
@@ -122,6 +126,7 @@ class StepRunnerService(BaseBusinessService):
         self._roles = roles
         self._ledger = ledger
         self._wiring = wiring
+        self._issue_copies = issue_copies
 
     async def start_work_item(
         self, programme: Programme, work_item_id: UUID, entrypoint: str
@@ -153,14 +158,25 @@ class StepRunnerService(BaseBusinessService):
             else:
                 require_same_pin(_pin(existing), current)
                 _require_running(existing)
+        await self._mirror(programme, pinned, work_item_id, IssueStateType.PLANNED)
         return WorkItemStarted(node=first_node(pinned.workflow, entrypoint), pin=current)
 
     async def open_step(
         self, programme: Programme, work_item_id: UUID, node: str, visit: int
     ) -> StepOpened:
-        """Give the node to its holder. A skill step becomes a Paperclip issue assigned to the
-        role's hired agent, with the assignment recorded first; a gate or an action is only named.
-        """
+        """Give the node to its holder (see _open_step), then show the item's new state on its
+        issue copy."""
+        opened = await self._open_step(programme, work_item_id, node, visit)
+        pinned = await self._readiness.pinned_contract(programme)
+        state = state_for_node(pinned.workflow.nodes[node].type)
+        await self._mirror(programme, pinned, work_item_id, state)
+        return opened
+
+    async def _open_step(
+        self, programme: Programme, work_item_id: UUID, node: str, visit: int
+    ) -> StepOpened:
+        """A skill step becomes a Paperclip issue assigned to the role's hired agent, with the
+        assignment recorded first; a gate or an action is only named."""
         pinned = await self._running(programme, work_item_id)
         definition = pinned.workflow.nodes.get(node)
         if definition is None:
@@ -244,6 +260,9 @@ class StepRunnerService(BaseBusinessService):
         await self._attach(work_item_id, pinned, result, report.checks)
         if report.missing:
             return StepFinished(missing=report.missing, refused=None, next_node=None)
+        await self._mirror(
+            programme, pinned, work_item_id, state_for_node(pinned.workflow.nodes[target].type)
+        )
         return StepFinished(missing=(), refused=None, next_node=target)
 
     async def stop_work_item(self, stop: WorkItemStop) -> bool:
@@ -252,11 +271,43 @@ class StepRunnerService(BaseBusinessService):
         async with self._postgres.transaction() as session:
             return await self._items.stop(session, stop)
 
-    async def stop_for(self, work_item_id: UUID, request: StopRequest) -> bool:
-        return await self.stop_work_item(
+    async def stop_for(
+        self, programme: Programme, work_item_id: UUID, request: StopRequest
+    ) -> bool:
+        """Stop the item and show it stopped on its issue copy. A retry after a failed mirror
+        finds the item already stopped and still mirrors it."""
+        stopped = await self.stop_work_item(
             WorkItemStop(
                 work_item_id=work_item_id, reason=request.reason, stopped_by=request.stopped_by
             )
+        )
+        async with self._postgres.get_session() as session:
+            record = await self._items.get(session, work_item_id)
+        if record is not None and record.state is WorkItemStateType.STOPPED:
+            pinned = await self._readiness.pinned_contract(programme)
+            await self._mirror(programme, pinned, work_item_id, IssueStateType.STOPPED)
+        return stopped
+
+    async def _mirror(
+        self,
+        programme: Programme,
+        pinned: PinnedContract,
+        work_item_id: UUID,
+        state: IssueStateType,
+    ) -> None:
+        """One-way: the work item's issue copy shows the state the engine derived. What the copy
+        shows is a function of the programme, the item and its state, nothing read from GitHub."""
+        if self._issue_copies is None:
+            return
+        await self._issue_copies.sync(
+            programme,
+            pinned,
+            IssueCopyItem(
+                initiative=programme.config.programme_slug,
+                item_id=str(work_item_id),
+                title=f"Work item {work_item_id}",
+                state=state,
+            ),
         )
 
     # Reads and checks.

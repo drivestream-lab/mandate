@@ -21,6 +21,8 @@ from tests.journeys.sign_a_gate.conftest import (
 )
 from tests.journeys.sign_a_gate.support import STAMP, Services
 
+pytestmark = pytest.mark.gate_app_only
+
 
 @pytest.mark.req("REQ-63")
 @pytest.mark.req("REQ-40")
