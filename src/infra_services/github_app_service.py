@@ -10,6 +10,7 @@ nothing is guessed.
 """
 
 import base64
+import binascii
 import time
 from collections.abc import Mapping
 from datetime import datetime
@@ -43,6 +44,7 @@ from src.models.signoff_models import (
     PullReview,
     ReviewerKindType,
     ReviewStateType,
+    TreeEntry,
 )
 
 logger = get_logger()
@@ -72,6 +74,27 @@ class _Token(_Record):
 
 class _Head(_Record):
     sha: str
+
+
+class _CommitTree(_Record):
+    tree: _Head
+
+
+class _TreeItem(_Record):
+    path: str
+    mode: str
+    type: str
+    sha: str
+
+
+class _TreeListing(_Record):
+    tree: list[_TreeItem]
+    truncated: bool
+
+
+class _BlobBody(_Record):
+    content: str
+    encoding: str
 
 
 class _Label(_Record):
@@ -341,6 +364,7 @@ class GitHubAppService(BaseInfraService):
             page += 1
         edited, listed = await self._edited_reviews(ref)
         return PullRequestSnapshot(
+            owner=self._settings.owner,
             ref=ref,
             base_ref=pull.base.ref,
             head_sha=pull.head.sha,
@@ -385,6 +409,36 @@ class GitHubAppService(BaseInfraService):
             if not page.pageInfo.hasNextPage:
                 return frozenset(edited), frozenset(listed)
             cursor = page.pageInfo.endCursor
+
+    async def read_commit_tree(self, repo: str, commit: str) -> str:
+        """The id of the commit's root tree."""
+        path = f"/repos/{self._settings.owner}/{repo}/git/commits/{commit}"
+        return self._parse(_CommitTree, await self._get(path)).tree.sha
+
+    async def read_tree(self, repo: str, tree_sha: str) -> tuple[TreeEntry, ...]:
+        """One level of a tree, entry by entry. A cut-off listing raises, never a partial answer."""
+        path = f"/repos/{self._settings.owner}/{repo}/git/trees/{tree_sha}"
+        listing = self._parse(_TreeListing, await self._get(path))
+        if listing.truncated:
+            raise GitHubError(f"the tree {tree_sha} is too large to list")
+        try:
+            return tuple(
+                TreeEntry(name=item.path, mode=item.mode, type=item.type, sha=item.sha)
+                for item in listing.tree
+            )
+        except ValidationError as error:
+            raise GitHubError("unexpected tree entry from GitHub") from error
+
+    async def read_blob(self, repo: str, blob_sha: str) -> bytes:
+        """The stored bytes of a blob."""
+        path = f"/repos/{self._settings.owner}/{repo}/git/blobs/{blob_sha}"
+        blob = self._parse(_BlobBody, await self._get(path))
+        if blob.encoding != "base64":
+            raise GitHubError("a blob came in an unexpected encoding")
+        try:
+            return base64.b64decode(blob.content, validate=False)
+        except binascii.Error as error:
+            raise GitHubError("a blob could not be decoded") from error
 
     async def read_head_sha(self, ref: PullRequestRef) -> str:
         """Only the pull request's head commit (when the rest of it cannot be read)."""

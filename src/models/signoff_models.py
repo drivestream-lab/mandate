@@ -4,12 +4,21 @@ import re
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasGenerator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import RungType
 
 _NON_BLANK = r"\S"
+CONTRACT_VERSION = "3"
+"""The delivery-contract version Mandate reads; any other is a stop (ER-09)."""
+
+
+def _serialised(name: str) -> str:
+    """The contract spells fields with hyphens."""
+    return name.replace("_", "-")
+
+
 _SHA = r"^[0-9a-f]{40}$"
 
 GATE_DECISION_CONTEXT = "mandate/gate-decision"
@@ -61,6 +70,11 @@ class PullRequestSnapshot(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    owner: str = Field(
+        min_length=1,
+        pattern=_NON_BLANK,
+        description="The programme's organisation, owner of ref.repo",
+    )
     ref: PullRequestRef
     base_ref: str = Field(min_length=1, description="The branch the pull request merges into")
     head_sha: str = Field(pattern=_SHA)
@@ -80,22 +94,53 @@ class OpenPull(BaseModel):
     labels: tuple[str, ...] = ()
 
 
-WAVE_GATE_LABEL = "wave-accepted"
-"""The label of the wave gate: a gate with it is a wave gate whatever its rule says."""
+class GateIdType(StrEnum):
+    """The merge gates of the delivery contract (prayog-skills v3.0.0-rc.1). Until Mandate
+    loads the contract itself these ids are fixed here; `outline` is advisory and not one."""
+
+    PRD = "prd"
+    SPEC = "spec"
+    WAVE = "wave"
+    RELEASE = "release"
+    ROLLOUT = "rollout"
+    CLOSURE = "closure"
+
+
+GATE_UPSTREAM: dict[GateIdType, GateIdType | None] = {
+    GateIdType.PRD: None,
+    GateIdType.SPEC: GateIdType.PRD,
+    GateIdType.WAVE: GateIdType.SPEC,
+    GateIdType.RELEASE: GateIdType.WAVE,
+    GateIdType.ROLLOUT: GateIdType.RELEASE,
+    GateIdType.CLOSURE: None,
+}
+"""Each gate's `upstream` in the contract's merge_gates."""
+
+EVIDENCE_GATES = frozenset({GateIdType.WAVE, GateIdType.RELEASE})
+"""The gates the contract marks `evidence: required`."""
+
+ADVISORY_GATE = "outline"
+"""Named by sign-gate as an advisory decision; never a merge gate."""
+
+_OWNER_NAME = r"^[^/\s]+/[^/\s]+$"
 
 
 class GateRule(BaseModel):
-    """A gate as the check knows it: its label, its rung and who holds it at that rung."""
+    """A gate as the check knows it: its contract id, its rung and who holds it at that rung.
+
+    The labels are derived from the id ({gate}/approved, {gate}/revised, {gate}/stale) and are
+    never read to decide anything except that the approved one names the gate.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    label: str = Field(min_length=1, pattern=_NON_BLANK)
+    gate: GateIdType
     branch: str = Field(min_length=1, description="The branch whose merge this gate decides")
     rung: RungType
     holders: frozenset[str] = Field(min_length=1, description="Logins that may sign this gate")
-    wave: bool = Field(
-        default=False,
-        description="True for a wave gate: the check then also needs run-signed evidence for the head",
+    artifact_paths: tuple[str, ...] = Field(
+        min_length=1,
+        description="The artifact paths the attestation must cover, as written in the attestation",
     )
     deciding_role: str | None = Field(
         default=None,
@@ -103,57 +148,121 @@ class GateRule(BaseModel):
         description="Who the ledger names for the deciding role's decision at L2 and L3, which "
         "Mandate's App carries out",
     )
-    revised_label: str | None = Field(
-        default=None,
-        pattern=_NON_BLANK,
-        description="The label shown when a push voids the signoff; None takes the usual name",
-    )
-    stale_label: str | None = Field(
-        default=None,
-        pattern=_NON_BLANK,
-        description="The label shown when an upstream change voids the signoff; None takes the usual name",
-    )
 
     @property
-    def is_wave(self) -> bool:
-        """True for a wave gate: marked by the rule, or by the wave-accepted label."""
-        return self.wave or self.label == WAVE_GATE_LABEL
+    def approved_label(self) -> str:
+        return f"{self.gate.value}/approved"
+
+    @property
+    def revised_label(self) -> str:
+        return f"{self.gate.value}/revised"
+
+    @property
+    def stale_label(self) -> str:
+        return f"{self.gate.value}/stale"
+
+    @property
+    def upstream(self) -> GateIdType | None:
+        """The gate upstream of this one in the contract, or None."""
+        return GATE_UPSTREAM[self.gate]
+
+    @property
+    def needs_evidence(self) -> bool:
+        """True where the contract requires run-signed evidence (wave and release)."""
+        return self.gate in EVIDENCE_GATES
 
 
 class AttestedUpstream(BaseModel):
     """An upstream pull request and the head the holder reviewed the signed artifact against."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", alias_generator=AliasGenerator(serialization_alias=_serialised)
+    )
 
-    repo: str = Field(min_length=1, pattern=_NON_BLANK)
+    repo: str = Field(pattern=_OWNER_NAME, description="owner/name")
     pull_request: int = Field(gt=0)
     head: str = Field(pattern=_SHA)
+
+
+class AttestationStamp(BaseModel):
+    """The stamp of a v3 attestation: all eight fields, as the signer wrote them."""
+
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", alias_generator=AliasGenerator(serialization_alias=_serialised)
+    )
+
+    contract_version: str = Field(pattern=_NON_BLANK)
+    skill: str = Field(pattern=_NON_BLANK)
+    skill_version: str = Field(pattern=_NON_BLANK)
+    profile: str = Field(pattern=_NON_BLANK)
+    kind: str = Field(pattern=_NON_BLANK)
+    repo: str = Field(pattern=_OWNER_NAME, description="owner/name")
+    role: str = Field(pattern=_NON_BLANK)
+    model: str = Field(pattern=_NON_BLANK)
+
+    @field_validator("contract_version")
+    @classmethod
+    def _version_three(cls, value: str) -> str:
+        if value != CONTRACT_VERSION:
+            raise ValueError(f"Mandate reads contract version {CONTRACT_VERSION} only")
+        return value
 
 
 class Attestation(BaseModel):
-    """What an Approve's body must carry: initiative, head, digests, artifact paths, and the
-    gate, repository and pull request it signs. Every field is required, except `upstream`:
-    the pull requests upstream of this one, each with the head the holder reviewed against
-    (empty for a gate with none). A pull request linked to an upstream one that is missing from
-    the list, or listed at another head than it has now, is stale. No other field may be added."""
+    """The record `records.attestation` of delivery-contract v3, read from an Approve body.
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    Every field is required and no other may be added. Python names are snake_case; the contract
+    spells them with hyphens, which `model_dump(by_alias=True)` writes and the reader requires.
+    """
+
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", alias_generator=AliasGenerator(serialization_alias=_serialised)
+    )
 
     initiative: str = Field(min_length=1, pattern=_NON_BLANK)
-    head: str = Field(pattern=_SHA)
-    gate: str = Field(min_length=1, pattern=_NON_BLANK)
-    repo: str = Field(min_length=1, pattern=_NON_BLANK)
+    gate: str = Field(description="The merge-gate id, never a label")
+    repo: str = Field(pattern=_OWNER_NAME, description="owner/name")
     pull_request: int = Field(gt=0)
-    digests: tuple[str, ...] = Field(min_length=1, description="Hex SHA-256 of each artifact")
+    head: str = Field(pattern=_SHA)
+    digests: dict[str, str] = Field(min_length=1, description="Hex SHA-256 by artifact path")
     artifact_paths: tuple[str, ...] = Field(min_length=1)
-    upstream: tuple[AttestedUpstream, ...] = ()
+    upstream_heads: tuple[AttestedUpstream, ...] = Field(
+        description="Each upstream pull request and the head reviewed against (empty if none)"
+    )
+    stamp: AttestationStamp
 
-    @field_validator("digests")
+    @field_validator("pull_request", mode="before")
     @classmethod
-    def _digests_are_sha256(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        if any(re.fullmatch(r"[0-9a-f]{64}", item) is None for item in value):
-            raise ValueError("a digest must be a lowercase hex SHA-256")
+    def _whole_number(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a whole number")
+        if isinstance(value, str):
+            if re.fullmatch(r"[1-9][0-9]*", value) is None:
+                raise ValueError("must be a positive whole number")
+            return int(value)
         return value
+
+    @field_validator("gate")
+    @classmethod
+    def _merge_gate(cls, value: str) -> str:
+        if value == ADVISORY_GATE:
+            raise ValueError("outline is advisory and not a merge gate; it cannot be signed here")
+        if value not in {gate.value for gate in GateIdType}:
+            raise ValueError("is not a merge gate id of the contract")
+        return value
+
+    @model_validator(mode="after")
+    def _paths_digests_and_upstreams_agree(self) -> "Attestation":
+        if len(set(self.artifact_paths)) != len(self.artifact_paths):
+            raise ValueError("artifact-paths names a path twice")
+        if set(self.digests) != set(self.artifact_paths):
+            raise ValueError("digests and artifact-paths do not name the same paths")
+        if any(re.fullmatch(r"[0-9a-f]{64}", item) is None for item in self.digests.values()):
+            raise ValueError("a digest must be a lowercase hex SHA-256")
+        keys = [f"{item.repo.casefold()}#{item.pull_request}" for item in self.upstream_heads]
+        if len(set(keys)) != len(keys):
+            raise ValueError("upstream-heads names a pull request twice")
+        return self
 
 
 class SignoffReading(BaseModel):
@@ -257,5 +366,17 @@ class UpstreamHead(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    owner: str = Field(min_length=1, pattern=_NON_BLANK, description="Owner of upstream.repo")
     upstream: PullRequestRef
     head_sha: str = Field(pattern=_SHA)
+
+
+class TreeEntry(BaseModel):
+    """One entry of a git tree as GitHub lists it: a name, a mode, a type and an object id."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(min_length=1)
+    mode: str
+    type: str
+    sha: str = Field(pattern=r"^[0-9a-f]{40}$")

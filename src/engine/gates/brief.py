@@ -24,7 +24,7 @@ def shows_deciding_role_call(gate_class: GateClassType) -> bool:
 def call_digest(gate_id: UUID, call: DecidingRoleCall, nonce: str) -> str:
     """Hex SHA-256 over the gate, the call and a nonce, so a short option cannot be guessed."""
     canonical = json.dumps(
-        [_SEAL_SCHEME, str(gate_id), call.model_dump(mode="json"), nonce],
+        [_SEAL_SCHEME, str(gate_id), call.model_dump(mode="json", exclude_none=True), nonce],
         sort_keys=True,
         separators=(",", ":"),
     )

@@ -19,14 +19,16 @@ from src.engine.gates.voiding_rules import (
     EDITED_FAILURE_REASON,
     NOT_PINNED_REASON,
     attestation_edited_role,
+    edited_roles,
+    revised_roles,
+    signoff_role,
+    stale_roles,
     attestation_evidence,
     attestation_key,
     attestation_role,
     body_digest,
     edited_approves,
     pinned_digest,
-    revised_role,
-    stale_role,
     voided_review_ids,
 )
 from src.models.gate_models import PullRequestRef
@@ -70,7 +72,7 @@ class SignoffService(BaseBusinessService):
         """
         snapshot = await reader.read_pull_request(ref)
         voided: set[int] = set()
-        for role in (revised_role(rule), stale_role(rule)):
+        for role in (*revised_roles(rule), *stale_roles(rule)):
             for record in await self._ledger.decision_records(
                 MANDATE_ACTOR, role, snapshot.head_sha
             ):
@@ -118,8 +120,9 @@ class SignoffService(BaseBusinessService):
         good.
         """
         key = attestation_key(signoff.head_sha, signoff.review_id)
-        if await self._ledger.latest_choice(MANDATE_ACTOR, attestation_edited_role(rule), key):
-            return EDITED_FAILURE_REASON
+        for role in edited_roles(rule):
+            if await self._ledger.latest_choice(MANDATE_ACTOR, role, key):
+                return EDITED_FAILURE_REASON
         pinned = await self._ledger.latest_decision_record(
             MANDATE_ACTOR, attestation_role(rule), key
         )
@@ -176,7 +179,9 @@ class SignoffService(BaseBusinessService):
 
     async def is_recorded(self, signoff: SignoffReading, rule: GateRule) -> bool:
         """True when the ledger holds this signer's decision on this head."""
-        choice = await self._ledger.latest_choice(signoff.signer, rule.label, signoff.head_sha)
+        choice = await self._ledger.latest_choice(
+            signoff.signer, signoff_role(rule), signoff.head_sha
+        )
         return choice == SIGNOFF_CHOICE
 
     async def record_signoff(
@@ -188,7 +193,7 @@ class SignoffService(BaseBusinessService):
         """Write the signer's decision once per head; None when it was already there."""
         record = DecisionRecord(
             actor=signoff.signer,
-            role=rule.label,
+            role=signoff_role(rule),
             rung=rule.rung,
             options_offered=(
                 DecisionOption(option_id=SIGNOFF_CHOICE, description="Sign the gate on this head"),

@@ -34,7 +34,7 @@ async def test_check_fails_until_signed_passes_when_signed_and_fails_after_a_pus
     # Nobody has signed: failure, however long it waits.
     first = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert first.state is GateDecisionStateType.FAILURE
-    posted = pull.gate_decision()
+    posted = pull.gate_decision("failure")
     assert posted is not None and posted.state == "failure"
     assert await services.entry_types() == []
 
@@ -43,7 +43,7 @@ async def test_check_fails_until_signed_passes_when_signed_and_fails_after_a_pus
     signed_head = pull.head_sha()
     second = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert second.state is GateDecisionStateType.SUCCESS and second.signer == SIGNER_LOGIN
-    posted = pull.gate_decision()
+    posted = pull.gate_decision("success")
     assert posted is not None and posted.state == "success"
     async with postgres.get_session() as session:
         entries = await services.repository.read_all(session)
@@ -65,7 +65,7 @@ async def test_check_fails_until_signed_passes_when_signed_and_fails_after_a_pus
     assert new_head != signed_head
     third = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert third.state is GateDecisionStateType.FAILURE and third.head_sha == new_head
-    posted = pull.gate_decision()
+    posted = pull.gate_decision("failure")
     assert posted is not None and posted.state == "failure"
     assert (await services.ledger.verify()).is_intact
 
@@ -85,7 +85,7 @@ async def test_a_signed_pull_request_retargeted_to_another_branch_fails_the_chec
 
     assert retargeted.state is GateDecisionStateType.FAILURE
     assert "merges into main" in retargeted.reason
-    posted = pull.gate_decision()
+    posted = pull.gate_decision("failure")
     assert posted is not None and posted.state == "failure"
 
 
@@ -148,12 +148,12 @@ async def test_recheck_fails_a_signed_pull_request_retargeted_without_a_new_eval
     signed = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP)
     assert signed.state is GateDecisionStateType.SUCCESS
     pull.retarget("main")
-    stale = pull.gate_decision()
+    stale = pull.gate_decision("success")
     assert stale is not None and stale.state == "success"  # GitHub still shows the old answer
 
     report = await services.check.recheck_open_gates(github_app, (REPO,), (GATE_RULE,), STAMP)
 
-    posted = pull.gate_decision()
+    posted = pull.gate_decision("failure")
     assert posted is not None and posted.state == "failure"
     assert [o for o in report.outcomes if o.head_sha == signed.head_sha][0].state is (
         GateDecisionStateType.FAILURE
@@ -172,7 +172,7 @@ async def test_a_second_gate_label_fails_the_event_check_and_the_recheck(
     signed = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP, rules)
     assert signed.state is GateDecisionStateType.SUCCESS
 
-    pull.author_adds_label("design-lgtm")
+    pull.author_adds_label("wave/approved")
 
     event = await services.check.evaluate_and_post(github_app, pull.ref, GATE_RULE, STAMP, rules)
     assert event.state is GateDecisionStateType.FAILURE
@@ -182,7 +182,7 @@ async def test_a_second_gate_label_fails_the_event_check_and_the_recheck(
     mine = [o for o in report.outcomes if o.head_sha == signed.head_sha]
     assert mine and all(o.state is GateDecisionStateType.FAILURE for o in mine)
     assert "more than one gate label" in mine[0].reason
-    posted = pull.gate_decision()
+    posted = pull.gate_decision("failure")
     assert posted is not None and posted.state == "failure"
 
 

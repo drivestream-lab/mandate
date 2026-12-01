@@ -33,7 +33,7 @@ from src.engine.gates.merge_rules import (
     signoff_problem,
     void_after_decision,
 )
-from src.engine.gates.voiding_rules import revised_role, stale_role
+from src.engine.gates.voiding_rules import revised_roles, stale_roles
 from src.infra_services.github_app_service import GitHubError
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
@@ -130,7 +130,7 @@ class MergeService(BaseBusinessService):
         )
         voids = [
             await self._ledger.latest_decision_sequence(MANDATE_ACTOR, role, snapshot.head_sha)
-            for role in (revised_role(rule), stale_role(rule))
+            for role in (*revised_roles(rule), *stale_roles(rule))
         ]
         voided = void_after_decision(decided_at, voids) if decided_at is not None else "no decision"
         if voided is not None:
@@ -138,8 +138,8 @@ class MergeService(BaseBusinessService):
         problem = signoff_problem(snapshot, rule, attestation)
         if problem is not None:
             return MergeOutcome(state=MergeStateType.NOT_SIGNED, reason=problem)
-        if rule.label not in snapshot.labels:
-            await github.add_label(ref, rule.label)
+        if rule.approved_label not in snapshot.labels:
+            await github.add_label(ref, rule.approved_label)
         await github.approve_pull(ref, snapshot.head_sha, attestation_body(attestation))
         if snapshot.is_draft:
             await github.mark_pull_ready(ref)

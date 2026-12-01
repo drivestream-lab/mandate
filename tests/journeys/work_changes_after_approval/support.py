@@ -4,9 +4,10 @@ import httpx
 
 from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import DecisionRecord, LedgerEntryType, RungType
-from src.models.signoff_models import MANDATE_ACTOR, GateRule
+from src.models.signoff_models import MANDATE_ACTOR, GateIdType, GateRule
 from tests.journeys.sign_a_gate.conftest import OWNER, SIGNER_LOGIN
 from tests.journeys.sign_a_gate.support import Services
+from tests.journeys.v3_signoff import ARTIFACT_PATH
 
 
 async def voids_recorded(services: Services, role: str) -> list[DecisionRecord]:
@@ -32,9 +33,13 @@ def remove_label(token: str, ref: PullRequestRef, label: str) -> None:
 
 
 WAVE_RULE = GateRule(
-    label="wave-accepted", branch="develop", rung=RungType.L2, holders=frozenset({SIGNER_LOGIN})
+    gate=GateIdType.WAVE,
+    branch="develop",
+    rung=RungType.L2,
+    holders=frozenset({SIGNER_LOGIN}),
+    artifact_paths=(ARTIFACT_PATH,),
 )
-"""The wave gate as the sandbox configures it: its own label, and its own -revised and -stale."""
+"""The wave gate as the sandbox configures it: wave/approved, wave/revised and wave/stale."""
 
 
 def edit_review_body(token: str, ref: PullRequestRef, review_id: int, body: str) -> None:

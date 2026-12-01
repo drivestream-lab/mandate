@@ -11,11 +11,21 @@ from collections.abc import Sequence
 from datetime import datetime
 
 import yaml
-from pydantic import ValidationError
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from src.engine.gates.signoff_rules import attestation_from_json, attestation_problem
 from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
-from src.models.signoff_models import Attestation, GateRule, PullRequestSnapshot
+from src.models.role_output_models import CallStamp
+from src.models.signoff_models import (
+    CONTRACT_VERSION,
+    Attestation,
+    AttestationStamp,
+    GateRule,
+    PullRequestSnapshot,
+)
+
+_JSON_DOCUMENT = TypeAdapter(dict[str, JsonValue])
 
 MANDATE_MERGES_AT = frozenset({RungType.L2, RungType.L3})
 """The rungs where Mandate's App applies the signoff and merges."""
@@ -24,12 +34,33 @@ APPROVE_CHOICE = "approve"
 REQUEST_CHANGES_CHOICE = "request_changes"
 ATTESTATION_EVIDENCE = "attestation"
 _DECISION_WORKFLOW = "merge-decision/1"
-_DECISION_MODEL = "deciding-role"
+
+LEGACY_DECISION = "the deciding role decided on contract v2; it must decide again on v3"
 
 LEFT_TO_MERGER = (
     "at this rung a person signs and the merger the workflow names merges once the check "
     "passes; Mandate does not merge"
 )
+
+
+NO_CALL_STAMP = "the deciding role's call carries no stamp, and Mandate does not write one"
+
+
+def attestation_stamp(call_stamp: CallStamp | None, repo: str) -> AttestationStamp | str:
+    """The stamp of the attestation Mandate applies at L2 and L3: the deciding role's own, or
+    the reason there is none. Only the contract version and the repository are Mandate's."""
+    if call_stamp is None:
+        return NO_CALL_STAMP
+    return AttestationStamp(
+        contract_version=CONTRACT_VERSION,
+        skill=call_stamp.skill,
+        skill_version=call_stamp.skill_version,
+        profile=call_stamp.profile,
+        kind=call_stamp.kind,
+        repo=repo,
+        role=call_stamp.role,
+        model=call_stamp.model,
+    )
 
 
 def mandate_merges(rung: RungType) -> bool:
@@ -40,7 +71,7 @@ def mandate_merges(rung: RungType) -> bool:
 def attestation_body(attestation: Attestation) -> str:
     """The Approve's body: the attestation as the check reads it."""
     return yaml.safe_dump(
-        {"attestation": attestation.model_dump(mode="json")},
+        {"attestation": attestation.model_dump(mode="json", by_alias=True)},
         sort_keys=False,
         default_flow_style=False,
     )
@@ -58,18 +89,12 @@ def signoff_problem(
         return LEFT_TO_MERGER
     if snapshot.base_ref != rule.branch:
         return f"the pull request merges into {snapshot.base_ref}, not {rule.branch}"
-    if attestation.head != snapshot.head_sha:
-        return "the attestation is for another head than the pull request has now"
-    if attestation.gate != rule.label:
-        return f"the attestation is for gate {attestation.gate}, not {rule.label}"
-    if attestation.repo != snapshot.ref.repo or attestation.pull_request != snapshot.ref.number:
-        return "the attestation is for another repository or pull request"
-    return None
+    return attestation_problem(snapshot, rule, attestation)
 
 
 def merge_decision_role(rule: GateRule, ref: PullRequestRef) -> str:
     """The role a deciding role's merge decision is recorded under: this gate on this pull request."""
-    return f"{rule.label} merge {ref.repo}#{ref.number}"
+    return f"merge:{rule.gate.value} {ref.repo}#{ref.number}"
 
 
 def merge_decision_record(
@@ -83,7 +108,7 @@ def merge_decision_record(
     sign with if the choice is to approve. The role that decided is `rule.deciding_role`."""
     if rule.deciding_role is None:
         raise ValueError("the gate names no deciding role")
-    text = attestation.model_dump_json()
+    text = attestation.model_dump_json(by_alias=True)
     return DecisionRecord(
         actor=rule.deciding_role,
         role=merge_decision_role(rule, ref),
@@ -105,7 +130,7 @@ def merge_decision_record(
         ),
         target_version=attestation.head,
         workflow_version=_DECISION_WORKFLOW,
-        model_version=_DECISION_MODEL,
+        model_version=attestation.stamp.model,
         decided_at=decided_at,
     )
 
@@ -126,10 +151,19 @@ def decided_attestation(record: DecisionRecord | None) -> Attestation | str:
     text = held[0].reference
     if hashlib.sha256(text.encode("utf-8")).hexdigest() != held[0].digest:
         return "the attestation in the deciding role's decision does not match its digest"
+    attestation = attestation_from_json(text)
+    if isinstance(attestation, str) and _is_before_v3(text):
+        return LEGACY_DECISION
+    return attestation
+
+
+def _is_before_v3(text: str) -> bool:
+    """True for the attestation of a decision recorded before contract v3: snake_case keys."""
     try:
-        return Attestation.model_validate_json(text)
+        document = _JSON_DOCUMENT.validate_json(text)
     except ValidationError:
-        return "the attestation in the deciding role's decision is not readable"
+        return False
+    return any("_" in key for key in document)
 
 
 def void_after_decision(decision_sequence: int, void_sequences: Sequence[int | None]) -> str | None:
