@@ -210,6 +210,22 @@ class PaperclipAgent(_PaperclipRecord):
     permissions: AgentPermissions = AgentPermissions()
 
 
+class InstructionsRevision(_PaperclipRecord):
+    """The saved revision of an agent's instructions entry file."""
+
+    id: str
+    content_hash: str
+
+
+class AgentInstructionsFile(_PaperclipRecord):
+    """An agent's instructions entry file (AGENTS.md) as Paperclip holds it now."""
+
+    path: str
+    content: str
+    content_hash: str
+    revision: InstructionsRevision
+
+
 class EffectiveInteractions(_PaperclipRecord):
     """What an agent may do to other agents' work once overrides are applied."""
 
@@ -334,6 +350,19 @@ class AssignRequest(PaperclipRequest):
 
     assignee_agent_id: str
     status: IssueStatusType | None = None
+
+
+class InstructionsFileRequest(PaperclipRequest):
+    """Set an agent's instructions entry file. The base revision (null for a new file) is what the
+    write was made against, so a change made in between is refused rather than overwritten."""
+
+    path: str
+    content: str
+    base_revision_id: str | None
+
+    def to_json(self) -> str:
+        """The base revision is sent even when null: null means the file is new."""
+        return self.model_dump_json(by_alias=True)
 
 
 class CommentRequest(PaperclipRequest):

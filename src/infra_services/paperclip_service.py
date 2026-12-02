@@ -7,8 +7,10 @@ Rules this client keeps:
 - A write takes a PaperclipRun that this client opened with POST /api/agents/:id/wakeup. It sends
   the run's id as X-Paperclip-Run-Id and an idempotency key derived from the work item and the
   step. A run this client did not open is refused before anything is sent.
-- It can assign an issue to an agent and nothing more: no call creates agents, creates skills or
-  configures other agents.
+- It can assign an issue to an agent, and set the instructions file (AGENTS.md) of an agent it
+  is told to, which Paperclip allows only when the operator has given Mandate's agent
+  canConfigureOtherAgents. No call creates agents, creates skills or configures an agent in any
+  other way.
 """
 
 import uuid
@@ -24,7 +26,9 @@ from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 from src.models.kernel_models import IdempotencyKey
 from src.models.paperclip_models import (
+    AgentInstructionsFile,
     AssignRequest,
+    InstructionsFileRequest,
     PaperclipRequest,
     CommentRequest,
     IssueRequest,
@@ -277,6 +281,37 @@ class PaperclipService(BaseInfraService):
     async def get_agent(self, agent_id: str) -> PaperclipAgent:
         path = f"/api/agents/{agent_id}"
         return self._parse(PaperclipAgent, await self._read(path), path)
+
+    async def read_instructions_file(
+        self, agent_id: str, path: str
+    ) -> AgentInstructionsFile | None:
+        """The agent's instructions file as Paperclip holds it now, or None when it has none."""
+        route = f"/api/agents/{agent_id}/instructions-bundle/file"
+        response = await self._ready().get(route, params={"path": path})
+        if response.status_code == 404:
+            return None
+        self._raise_for_status(response, route)
+        return self._parse(AgentInstructionsFile, response, route)
+
+    async def write_instructions_file(
+        self,
+        run: PaperclipRun,
+        work_item_id: str,
+        step: str,
+        agent_id: str,
+        path: str,
+        content: str,
+        base_revision_id: str | None,
+    ) -> AgentInstructionsFile:
+        """Set the agent's instructions file. A file changed since `base_revision_id` was read
+        is refused by Paperclip (409), never overwritten."""
+        key = derive_idempotency_key(work_item_id, f"{step}:instructions")
+        route = f"/api/agents/{agent_id}/instructions-bundle/file"
+        body = InstructionsFileRequest(
+            path=path, content=content, base_revision_id=base_revision_id
+        )
+        response = await self._write(run, route, key, body, method="PUT")
+        return self._parse(AgentInstructionsFile, response, route)
 
     async def get_interaction_permissions(self, agent_id: str) -> InteractionPermissions:
         path = f"/api/agents/{agent_id}/interaction-permissions"

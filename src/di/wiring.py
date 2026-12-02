@@ -43,6 +43,7 @@ from src.business_services.release.merge_service import MergeService
 from src.business_services.release.unguarded_merge_sweep_service import (
     UnguardedMergeSweepService,
 )
+from src.business_services.roles.persona_deploy_service import PersonaDeployService
 from src.business_services.roles.role_service import RoleService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.database.postgres.connection_manager import PostgresConnectionManager
@@ -123,6 +124,7 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (EvidenceVerificationService, EvidenceVerificationService),
     (MergeService, MergeService),
     (RoleService, RoleService),
+    (PersonaDeployService, PersonaDeployService),
     (ProgrammeFromMetaService, ProgrammeFromMetaService),
     (ProgrammeReadinessService, ProgrammeReadinessService),
     (IssueCopyService, IssueCopyService),

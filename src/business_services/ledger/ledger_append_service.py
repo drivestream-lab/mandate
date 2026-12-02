@@ -29,6 +29,7 @@ from src.engine.ledger.hash_chain import entry_hash_problem, seal_entry, verify_
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.postgres_service import PostgresService
 from src.models.kernel_models import VersionStamp
+from src.models.persona_models import PersonaDeploymentRecord
 from src.models.ledger_models import (
     GENESIS_HASH,
     ChainAnchor,
@@ -169,6 +170,18 @@ class LedgerAppendService(BaseBusinessService):
         draft = LedgerEntryDraft(
             entry_id=uuid4(),
             entry_type=LedgerEntryType.CALL_REVEAL,
+            payload=record.model_dump(mode="json"),
+            version_stamp=stamp,
+        )
+        return await self._append_in(session, draft, None)
+
+    async def append_persona_deployment_in(
+        self, session: AsyncSession, record: PersonaDeploymentRecord, stamp: VersionStamp
+    ) -> StoredLedgerEntry:
+        """Record a persona set into an agent's instructions, in the caller's transaction."""
+        draft = LedgerEntryDraft(
+            entry_id=uuid4(),
+            entry_type=LedgerEntryType.PERSONA_DEPLOYMENT,
             payload=record.model_dump(mode="json"),
             version_stamp=stamp,
         )

@@ -31,6 +31,7 @@ from src.business_services.release.merge_service import MergeService
 from src.business_services.release.unguarded_merge_sweep_service import (
     UnguardedMergeSweepService,
 )
+from src.business_services.roles.persona_deploy_service import PersonaDeployService
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.outbox.outbox_repository import OutboxRepository
 from src.engine.kernel.clock import Clock
@@ -59,6 +60,7 @@ class BusinessServicesModule(Module):
         binder.bind(MergeService, to=MergeService, scope=singleton)
         binder.bind(UnguardedMergeSweepService, to=UnguardedMergeSweepService, scope=singleton)
         binder.bind(RoleService, to=RoleService, scope=singleton)
+        binder.bind(PersonaDeployService, to=PersonaDeployService, scope=singleton)
         binder.bind(ProgrammeReadinessService, to=ProgrammeReadinessService, scope=singleton)
 
     @singleton
