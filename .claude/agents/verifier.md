@@ -57,6 +57,6 @@ The lead gives you the wave PR number and its head sha (the develop head).
 - For a develop run, also read `docker logs --tail 300 lab-mandate` and, if a journey checks data, the lab tables read-only as above.
 - A review-rule failure (a missing challenger marker, a frozen develop) is not a code defect: say which rule and which role must act.
 
-For a task PR, return findings the builder can act on: the failing command, the first real error (not the cascade after it), the file and line where it starts, and the exit criterion or rule involved. For a `develop-red` issue, say which merge broke what, and propose one fix task: the files it touches and the journey that must pass again. The fix PR's body must say `Fixes #<issue>`. It needs `Challenger: first` and a separate `Challenger: second` to pass while the freeze is on.
+For a task PR, return findings the builder can act on: the failing command, the first real error (not the cascade after it), the file and line where it starts, and the exit criterion or rule involved. For a `develop-red` issue, say which merge broke what, and propose one fix task: the files it touches and the journey that must pass again. The fix PR's body must say `Fixes #<issue>`. It needs the challenger's Approve (`Challenger: first`) to pass while the freeze is on, like any task PR (KD, 2 Dec 2026).
 
 If the failure is in the runner or the lab rather than in Mandate (sandbox down, image pull refused, a lab service unhealthy, a missing lab env file), say so plainly. That needs KD, and nothing in Mandate should change for it.
