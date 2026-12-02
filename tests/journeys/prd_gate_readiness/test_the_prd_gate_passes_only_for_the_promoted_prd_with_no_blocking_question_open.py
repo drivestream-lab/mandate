@@ -17,6 +17,8 @@ from tests.journeys.journey_support import SandboxGitHub
 from tests.journeys.prd_gate_readiness.support import (
     CANDIDATE_PATH,
     META,
+    OTHER_PATHS,
+    PATHS,
     PRD_PATH,
     PRD_RULE,
     QUESTION,
@@ -58,9 +60,7 @@ async def test_only_the_promoted_prd_with_every_blocking_question_answered_passe
         # Only a candidate is on the head: nothing is promoted, so nothing is recorded and the
         # gate cannot pass.
         with pytest.raises(ReadinessFactsRefusedError, match="unpromoted-prd"):
-            await readiness.facts.record_facts(
-                github_app, META, head, PRD_PATH, QUESTIONS_PATH, STAMP
-            )
+            await readiness.facts.record_facts(github_app, META, head, PATHS, STAMP)
         unpromoted = await services.check.preflight_failure(
             github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
         )
@@ -75,9 +75,7 @@ async def test_only_the_promoted_prd_with_every_blocking_question_answered_passe
         assert unrecorded is not None and "no readiness facts" in unrecorded, unrecorded
 
         # Record from the head: the blocking question has no answer, so the gate is held.
-        recorded = await readiness.facts.record_facts(
-            github_app, META, head, PRD_PATH, QUESTIONS_PATH, STAMP
-        )
+        recorded = await readiness.facts.record_facts(github_app, META, head, PATHS, STAMP)
         assert recorded.mark == "untrusted" and recorded.unanswered_blocking == 1
         assert [option.id for option in recorded.questions[0].options] == ["A", "B"]
         held = await services.check.preflight_failure(
@@ -88,7 +86,28 @@ async def test_only_the_promoted_prd_with_every_blocking_question_answered_passe
 
         # The PM answers; Mandate records again; the gate is no longer held.
         head = pull.write(QUESTIONS_PATH, QUESTION.format(answer="A, leave it ready"))
-        await readiness.facts.record_facts(github_app, META, head, PRD_PATH, QUESTIONS_PATH, STAMP)
+        await readiness.facts.record_facts(github_app, META, head, PATHS, STAMP)
+        assert (
+            await services.check.preflight_failure(
+                github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
+            )
+            is None
+        )
+
+        # The question record changes after the facts were recorded, while it is still on the
+        # head: the facts are stale, and a blank answer is the skill's own refusal.
+        head = pull.write(QUESTIONS_PATH, QUESTION.format(answer=""))
+        blanked = await services.check.preflight_failure(
+            github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
+        )
+        assert blanked is not None, blanked
+        assert blanked.startswith("unanswered-blocking-question"), blanked
+        head = pull.write(QUESTIONS_PATH, QUESTION.format(answer="A, with other words"))
+        reworded = await services.check.preflight_failure(
+            github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
+        )
+        assert reworded is not None and reworded.startswith("stale readiness facts"), reworded
+        head = pull.write(QUESTIONS_PATH, QUESTION.format(answer="A, leave it ready"))
         assert (
             await services.check.preflight_failure(
                 github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
@@ -102,7 +121,7 @@ async def test_only_the_promoted_prd_with_every_blocking_question_answered_passe
             github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
         )
         assert changed is not None and "no readiness facts" in changed, changed
-        await readiness.facts.record_facts(github_app, META, head, PRD_PATH, QUESTIONS_PATH, STAMP)
+        await readiness.facts.record_facts(github_app, META, head, PATHS, STAMP)
 
         # The sign drops the readiness papers in the same pull request, then the holder signs.
         pull.delete(QUESTIONS_PATH)
@@ -158,9 +177,7 @@ async def test_a_question_record_that_is_malformed_is_refused_and_nothing_is_rec
     ref = pull.open()
     try:
         with pytest.raises(ReadinessFactsRefusedError, match="malformed in blocks"):
-            await readiness.facts.record_facts(
-                github_app, META, head, PRD_PATH, QUESTIONS_PATH, STAMP
-            )
+            await readiness.facts.record_facts(github_app, META, head, PATHS, STAMP)
         reason = await services.check.preflight_failure(
             github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
         )
@@ -170,8 +187,40 @@ async def test_a_question_record_that_is_malformed_is_refused_and_nothing_is_rec
         # No question record at all is refused too.
         head = pull.delete(QUESTIONS_PATH)
         with pytest.raises(ReadinessFactsRefusedError, match="cannot be read"):
-            await readiness.facts.record_facts(
-                github_app, META, head, PRD_PATH, QUESTIONS_PATH, STAMP
-            )
+            await readiness.facts.record_facts(github_app, META, head, PATHS, STAMP)
+    finally:
+        pull.close()
+
+
+@pytest.mark.req("REQ-32")
+async def test_facts_recorded_for_another_initiative_never_satisfy_this_gate(
+    postgres: PostgresService,
+    github_app: GitHubAppService,
+    sandbox_github: SandboxGitHub,
+    author_token: str,
+    signer_token: str,
+    mandate_token: str,
+) -> None:
+    services = Services(postgres)
+    readiness = Readiness(services)
+    pull = PrdPull(
+        sandbox_github.create_branch(META, "prd-gate-other-initiative"),
+        author_token,
+        signer_token,
+        mandate_token,
+    )
+    prd = "# Journey PRD shared by two initiatives\n"
+    pull.write(PRD_PATH, prd)
+    pull.write(OTHER_PATHS.prd_path, prd)
+    pull.write(QUESTIONS_PATH, QUESTION.format(answer=""))
+    head = pull.write(OTHER_PATHS.questions_path, QUESTION.format(answer="A"))
+    ref = pull.open()
+    try:
+        recorded = await readiness.facts.record_facts(github_app, META, head, OTHER_PATHS, STAMP)
+        assert recorded.initiative == OTHER_PATHS.initiative and recorded.unanswered_blocking == 0
+        reason = await services.check.preflight_failure(
+            github_app, ref, PRD_RULE, STAMP, readiness=readiness.requirement
+        )
+        assert reason is not None and "no readiness facts" in reason, reason
     finally:
         pull.close()

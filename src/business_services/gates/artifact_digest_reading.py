@@ -111,3 +111,21 @@ async def _files(reader: TreeReader, repo: str, tree_sha: str, prefix: str) -> d
             return unsupported
         files[path] = file_digest(await reader.read_blob(repo, entry.sha))
     return files
+
+
+async def file_digest_if_present(
+    reader: TreeReader, repo: str, commit: str, path: str
+) -> str | None:
+    """The digest of a regular file at the commit, None when the path is not there; a path that is
+    there but is not a regular file raises."""
+    problem = artifact_path_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    root = await reader.read_commit_tree(repo, commit)
+    entry = await _find(reader, repo, root, lookup_path(path).split("/"))
+    if entry is None:
+        return None
+    unsupported = _unsupported(entry, path)
+    if unsupported is not None:
+        raise ValueError(unsupported)
+    return file_digest(await reader.read_blob(repo, entry.sha))

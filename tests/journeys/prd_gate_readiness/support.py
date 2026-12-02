@@ -14,6 +14,7 @@ from src.business_services.readiness.readiness_facts_service import ReadinessFac
 from src.engine.gates.merge_rules import attestation_body
 from src.models.gate_models import PullRequestRef
 from src.models.ledger_models import RungType
+from src.models.readiness_models import ReadinessPaths
 from src.models.signoff_models import GateIdType, GateRule
 from tests.journeys.sign_a_gate.conftest import SIGNER_LOGIN
 from tests.journeys.sign_a_gate.support import Services
@@ -21,9 +22,16 @@ from tests.journeys.v3_signoff import OWNER, file_digest_at, journey_attestation
 
 META = "mandate-sandbox-meta"
 INITIATIVE = "INIT-JOURNEY"
-PRD_PATH = f"docs/prd/{INITIATIVE}.md"
+PATHS = ReadinessPaths(
+    initiative=INITIATIVE,
+    prd_template="docs/prd/{id}.md",
+    questions_template="docs/readiness/{id}/questions.md",
+)
+OTHER_PATHS = PATHS.model_copy(update={"initiative": "INIT-OTHER"})
+"""Another initiative's paths, for the case where facts for it must never satisfy this gate."""
+PRD_PATH = PATHS.prd_path
 CANDIDATE_PATH = f"docs/prd/{INITIATIVE}/1.md"
-QUESTIONS_PATH = f"docs/readiness/{INITIATIVE}/questions.md"
+QUESTIONS_PATH = PATHS.questions_path
 REPORT_PATH = f"docs/readiness/{INITIATIVE}/report.md"
 VISIBLE_SECONDS = 240
 
@@ -212,4 +220,4 @@ class Readiness:
 
     def __init__(self, services: Services) -> None:
         self.facts = ReadinessFactsService(services.ledger)
-        self.requirement = ReadinessRequirement(self.facts, PRD_PATH)
+        self.requirement = ReadinessRequirement(self.facts, PATHS)

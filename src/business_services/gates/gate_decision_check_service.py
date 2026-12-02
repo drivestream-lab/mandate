@@ -24,7 +24,7 @@ from typing import NamedTuple, Protocol
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
-from src.business_services.gates.artifact_digest_reading import TreeReader, recompute_digests
+from src.business_services.gates.artifact_digest_reading import recompute_digests
 from src.business_services.gates.reviewers_service import ReviewersClient, ReviewersService
 from src.business_services.gates.signoff_service import PullRequestReader, SignoffService
 from src.business_services.gates.signoff_voiding_service import (
@@ -68,6 +68,8 @@ from src.models.evidence_models import (
 )
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
+from src.business_services.readiness.readiness_facts_service import ReadinessReader
+from src.models.readiness_models import ReadinessPaths
 from src.models.reviewers_models import EnforcementProfileType, ReviewersProgramme
 from src.models.signoff_models import (
     GOVERNED_BRANCHES,
@@ -109,17 +111,17 @@ class ReadinessChecker(Protocol):
     """Says why a promoted PRD's readiness does not allow the PRD gate on this head, or None."""
 
     async def unfinished_reason(
-        self, reader: TreeReader, repo: str, prd_path: str, head: str
+        self, reader: ReadinessReader, repo: str, paths: ReadinessPaths, head: str
     ) -> str | None: ...
 
 
 class ReadinessRequirement(NamedTuple):
-    """What the PRD gate needs: the checker, and the promoted PRD's path (fixed by the caller from
-    the pinned contract and the recorded initiative, never from the pull request). The gate must
-    cover that path."""
+    """What the PRD gate needs: the checker, and the paths of the one initiative (fixed by the
+    caller from the pinned contract and the recorded initiative id, never from the pull request).
+    The gate must cover the PRD path."""
 
     checker: ReadinessChecker
-    prd_path: str
+    paths: ReadinessPaths
 
 
 class _Scope(NamedTuple):
@@ -133,7 +135,7 @@ class _Scope(NamedTuple):
     reviewers: ReviewersProgramme | None = None
 
 
-class GitHubGateClient(PullRequestReader, ReviewersClient, TreeReader, Protocol):
+class GitHubGateClient(PullRequestReader, ReviewersClient, ReadinessReader, Protocol):
     """What the check needs from GitHub."""
 
     async def read_head_sha(self, ref: PullRequestRef) -> str: ...
@@ -503,7 +505,7 @@ class GateDecisionCheckService(BaseBusinessService):
     async def readiness_failure(
         self,
         needed: ReadinessRequirement | None,
-        github: TreeReader,
+        github: ReadinessReader,
         ref: PullRequestRef,
         rule: GateRule,
         head: str,
@@ -516,11 +518,12 @@ class GateDecisionCheckService(BaseBusinessService):
             return None
         if needed is None:
             return readiness_not_wired(head, rule)
-        if needed.prd_path not in rule.artifact_paths:
+        if needed.paths.prd_path not in rule.artifact_paths:
             return failure(
-                head, f"the promoted PRD {needed.prd_path} is not an artifact of {rule.gate.value}"
+                head,
+                f"the promoted PRD {needed.paths.prd_path} is not an artifact of {rule.gate.value}",
             )
-        reason = await needed.checker.unfinished_reason(github, ref.repo, needed.prd_path, head)
+        reason = await needed.checker.unfinished_reason(github, ref.repo, needed.paths, head)
         return None if reason is None else failure(head, reason)
 
     async def _wave_evidence(

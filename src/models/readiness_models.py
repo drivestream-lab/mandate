@@ -18,6 +18,52 @@ _SHA = r"^[0-9a-f]{40}$"
 _DIGITS = re.compile(r"^[0-9]+$")
 
 
+_INITIATIVE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+QUESTION_FIELDS = (
+    "question",
+    "scenario",
+    "example",
+    "recommendation",
+    "options",
+    "raiser",
+    "blocks",
+    "answer",
+    "round",
+)
+OPTION_FIELDS = ("id", "text", "pros", "cons")
+"""The closed sets of names a refusal may use for a field: nothing else from the file is echoed."""
+
+
+class ReadinessPaths(BaseModel):
+    """The promoted PRD's path and the question record's path of ONE initiative, derived from the
+    contract's artifact path templates (`prd`: docs/prd/{id}.md and `question-log`:
+    docs/readiness/{id}/questions.md in rc.5). Both come from the one id, so they cannot name two
+    initiatives."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    initiative: str
+    prd_template: str
+    questions_template: str
+
+    @model_validator(mode="after")
+    def _one_id_in_both(self) -> "ReadinessPaths":
+        if not _INITIATIVE.match(self.initiative):
+            raise ValueError("the initiative id is not a plain id")
+        for template in (self.prd_template, self.questions_template):
+            if template.count("{id}") != 1:
+                raise ValueError("an artifact path template must hold {id} exactly once")
+        return self
+
+    @property
+    def prd_path(self) -> str:
+        return self.prd_template.replace("{id}", self.initiative)
+
+    @property
+    def questions_path(self) -> str:
+        return self.questions_template.replace("{id}", self.initiative)
+
+
 class QuestionOption(BaseModel):
     """One option of a question: run-readiness's "A/B/C each with text, pros, cons"."""
 
@@ -91,6 +137,7 @@ class ReadinessFactsRecord(BaseModel):
 
     mark: Literal["untrusted"] = "untrusted"
     repo: str = Field(min_length=1, pattern=_NON_BLANK)
+    initiative: str = Field(pattern=_INITIATIVE.pattern)
     head_sha: str = Field(pattern=_SHA, description="The commit the papers were read at")
     prd_path: str = Field(min_length=1, pattern=_NON_BLANK)
     prd_digest: str = Field(pattern=_HEX_SHA256)
@@ -107,3 +154,12 @@ class ReadinessFactsRecord(BaseModel):
     def rounds(self) -> int:
         """The highest round any question was raised in."""
         return max(question.round for question in self.questions)
+
+
+def facts_binding_problem(facts: ReadinessFactsRecord, paths: ReadinessPaths) -> str | None:
+    """Why recorded facts are not those of this initiative's PRD and question record, or None."""
+    if facts.initiative != paths.initiative:
+        return "the recorded readiness facts are for another initiative"
+    if facts.prd_path != paths.prd_path or facts.questions_path != paths.questions_path:
+        return "the recorded readiness facts name other paths than this initiative's"
+    return None

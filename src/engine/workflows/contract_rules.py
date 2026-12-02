@@ -14,6 +14,7 @@ from collections.abc import Iterator
 import yaml
 from pydantic import ValidationError
 
+from src.models.readiness_models import ReadinessPaths
 from src.models.contract_models import (
     ArtifactLifecycleType,
     DeliveryContract,
@@ -194,3 +195,21 @@ def _walk(blocks: tuple[GraphBlock, ...]) -> Iterator[str]:
     for block in blocks:
         yield block.block
         yield from _walk(block.body)
+
+
+def readiness_paths(contract: DeliveryContract, initiative: str) -> ReadinessPaths:
+    """The promoted PRD's path and the question record's path of one initiative, from the
+    contract's artifact templates (`prd` and `question-log`). Raises ContractRefusedError when the
+    contract lacks either or the id is not a plain id."""
+    prd = contract.artifacts.get(PROMOTED_PRD_ARTIFACT)
+    questions = contract.artifacts.get(QUESTION_LOG_ARTIFACT)
+    if prd is None or questions is None:
+        raise ContractRefusedError("the contract defines no prd or question-log artifact")
+    try:
+        return ReadinessPaths(
+            initiative=initiative, prd_template=prd.path, questions_template=questions.path
+        )
+    except ValidationError as error:
+        raise ContractRefusedError(
+            f"the readiness paths cannot be derived ({len(error.errors())} problem(s))"
+        ) from error

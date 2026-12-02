@@ -53,9 +53,7 @@ def test_a_record_is_read_with_its_options_pros_and_cons() -> None:
 
 
 def test_records_in_fenced_yaml_blocks_and_in_a_list_are_both_read() -> None:
-    fenced = (
-        f"# Questions\n\n```yaml\n{_record()}```\n\ntext\n\n```yaml\n{_record('false', 'B')}```\n"
-    )
+    fenced = f"# Questions\n\n```yaml\n{_record()}```\n\n## Second\n\n```yaml\n{_record('false', 'B')}```\n"
     assert [q.blocks for q in _questions(fenced)] == [True, False]
     listed = "- " + _record().replace("\n", "\n  ").rstrip() + "\n"
     assert len(_questions(listed)) == 1
@@ -81,7 +79,7 @@ def test_only_a_blocking_row_with_an_empty_answer_holds_the_gate() -> None:
         (_record().replace("    cons: payments must document the SLA\n", ""), "options"),
         (_record(blocks="yes"), "blocks"),
         (_record().replace("round: 1", "round: first"), "round"),
-        (_record().replace("raiser: product-manager", "raiser: pm\nextra: 1"), "extra"),
+        (_record().replace("raiser: product-manager", "raiser: pm\nextra: 1"), "1 unknown key(s)"),
         (_record().replace("  - id: B", "  - id: A"), "more than once"),
         ("", "not exactly one YAML document"),
         ("just prose, no record", "not a mapping"),
