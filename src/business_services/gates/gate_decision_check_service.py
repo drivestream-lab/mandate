@@ -20,12 +20,11 @@ that runs Mandate's polling; nothing schedules it yet.
 
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple, Protocol
-from uuid import UUID
 
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
-from src.business_services.gates.artifact_digest_reading import TreeReader, recompute_digests
+from src.business_services.gates.artifact_digest_reading import recompute_digests
 from src.business_services.gates.reviewers_service import ReviewersClient, ReviewersService
 from src.business_services.gates.signoff_service import PullRequestReader, SignoffService
 from src.business_services.gates.signoff_voiding_service import (
@@ -69,6 +68,8 @@ from src.models.evidence_models import (
 )
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
+from src.business_services.readiness.readiness_facts_service import ReadinessReader
+from src.models.readiness_models import ReadinessPaths
 from src.models.reviewers_models import EnforcementProfileType, ReviewersProgramme
 from src.models.signoff_models import (
     GOVERNED_BRANCHES,
@@ -107,18 +108,20 @@ class WaveEvidence(NamedTuple):
 
 
 class ReadinessChecker(Protocol):
-    """Says why a PRD version's readiness stage is not finished, or None when it is."""
+    """Says why a promoted PRD's readiness does not allow the PRD gate on this head, or None."""
 
-    async def unfinished_reason(self, work_item_id: UUID, prd_version: str) -> str | None: ...
+    async def unfinished_reason(
+        self, reader: ReadinessReader, repo: str, paths: ReadinessPaths, head: str
+    ) -> str | None: ...
 
 
 class ReadinessRequirement(NamedTuple):
-    """What the PRD gate needs: the work item of each pull request (keyed `repo#number`, fixed by
-    the caller from the ledger, never from the pull request) and the checker that says whether its
-    readiness stage finished. The PRD version is the head the gate decides on."""
+    """What the PRD gate needs: the checker, and the paths of the one initiative (fixed by the
+    caller from the pinned contract and the recorded initiative id, never from the pull request).
+    The gate must cover the PRD path."""
 
     checker: ReadinessChecker
-    work_items: Mapping[str, UUID]
+    paths: ReadinessPaths
 
 
 class _Scope(NamedTuple):
@@ -132,7 +135,7 @@ class _Scope(NamedTuple):
     reviewers: ReviewersProgramme | None = None
 
 
-class GitHubGateClient(PullRequestReader, ReviewersClient, TreeReader, Protocol):
+class GitHubGateClient(PullRequestReader, ReviewersClient, ReadinessReader, Protocol):
     """What the check needs from GitHub."""
 
     async def read_head_sha(self, ref: PullRequestRef) -> str: ...
@@ -257,7 +260,7 @@ class GateDecisionCheckService(BaseBusinessService):
             unresolved = await self._voiding.unresolved_no_failure(github, ref, decision_links)
             if unresolved is not None:
                 return unresolved
-            unfinished = await self.readiness_failure(readiness, ref, rule, head, stamp)
+            unfinished = await self.readiness_failure(readiness, github, ref, rule, head)
             if unfinished is not None:
                 return unfinished.reason
             # The signer is not known yet, so no review is the signer's; the full check judges that.
@@ -450,7 +453,7 @@ class GateDecisionCheckService(BaseBusinessService):
         unresolved = await self._voiding.unresolved_no_failure(github, ref, scope.decision_links)
         if unresolved is not None:
             return failure(head, unresolved)
-        unfinished = await self.readiness_failure(scope.readiness, ref, rule, head, stamp)
+        unfinished = await self.readiness_failure(scope.readiness, github, ref, rule, head)
         if unfinished is not None:
             return unfinished
         held = await self._reviewers_failure(
@@ -502,22 +505,25 @@ class GateDecisionCheckService(BaseBusinessService):
     async def readiness_failure(
         self,
         needed: ReadinessRequirement | None,
+        github: ReadinessReader,
         ref: PullRequestRef,
         rule: GateRule,
         head: str,
-        stamp: VersionStamp,
     ) -> GateDecisionOutcome | None:
-        """For the PRD gate: failure unless the item's readiness stage finished for this head. With
-        no requirement, or with a pull request that has no known work item, the gate fails: there
-        is no default."""
+        """For the PRD gate: failure unless the promoted PRD is on the head and the readiness facts
+        recorded for it (read from the ledger, not from papers the sign drops) leave no blocking
+        question unanswered. With no requirement, or a PRD path the gate does not cover, the gate
+        fails: there is no default."""
         if not rule.needs_readiness:
             return None
         if needed is None:
             return readiness_not_wired(head, rule)
-        work_item = needed.work_items.get(f"{ref.repo}#{ref.number}")
-        if work_item is None:
-            return failure(head, f"{rule.gate.value} has no work item, so readiness is unknown")
-        reason = await needed.checker.unfinished_reason(work_item, head)
+        if needed.paths.prd_path not in rule.artifact_paths:
+            return failure(
+                head,
+                f"the promoted PRD {needed.paths.prd_path} is not an artifact of {rule.gate.value}",
+            )
+        reason = await needed.checker.unfinished_reason(github, ref.repo, needed.paths, head)
         return None if reason is None else failure(head, reason)
 
     async def _wave_evidence(

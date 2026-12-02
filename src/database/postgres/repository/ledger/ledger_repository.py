@@ -132,6 +132,25 @@ class LedgerRepository:
         row = result.first()
         return None if row is None else _to_stored(row)
 
+    async def find_latest_readiness_facts(
+        self, session: AsyncSession, repo: str, prd_path: str, prd_digest: str
+    ) -> StoredLedgerEntry | None:
+        """The latest readiness facts recorded for this promoted PRD (repository, path, digest)."""
+        content = _ENTRIES.c.payload["content"]
+        result = await session.execute(
+            select(_ENTRIES)
+            .where(
+                _ENTRIES.c.entry_type == "readiness_facts",
+                content["repo"].astext == repo,
+                content["prd_path"].astext == prd_path,
+                content["prd_digest"].astext == prd_digest,
+            )
+            .order_by(_ENTRIES.c.sequence.desc())
+            .limit(1)
+        )
+        row = result.first()
+        return None if row is None else _to_stored(row)
+
     async def find_decisions(
         self, session: AsyncSession, actor: str, role: str, target_version: str
     ) -> list[StoredLedgerEntry]:

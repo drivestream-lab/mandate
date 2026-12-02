@@ -95,7 +95,7 @@ async def test_a_wave_passes_only_with_evidence_for_the_exact_head_and_mandate_n
     wave = wave_builder.wave_branch("wave-merge")
     assert wave_builder.wait_for_run(wave.head) == "success"
     pull = open_pull(
-        SVC, wave.branch, author_token, signer_token, mandate_token, "[journey] wave", True
+        SVC, wave.branch, author_token, signer_token, mandate_token, "[journey] wave", False
     )
     extra: list[SandboxPull] = []
     try:
@@ -108,7 +108,7 @@ async def test_a_wave_passes_only_with_evidence_for_the_exact_head_and_mandate_n
             signer_token,
             mandate_token,
             "[journey] wave upstream",
-            True,
+            False,
             "wave-merge-upstream",
         )
         extra.append(upstream)
@@ -203,7 +203,7 @@ async def test_at_l2_mandates_app_applies_the_signoff_and_merges_at_the_verified
         signer_token,
         mandate_token,
         "[journey] mandate merges",
-        True,
+        False,
         "mandate-merges",
     )
     try:
@@ -273,7 +273,7 @@ async def test_a_void_after_the_deciding_roles_decision_is_not_revived_by_a_head
         signer_token,
         mandate_token,
         "[journey] no revival",
-        True,
+        False,
         "no-revival",
     )
     try:

@@ -33,17 +33,17 @@ class _TextLoader(yaml.BaseLoader):
         return found
 
 
-def _plain_problem(text: str) -> str | None:
+def _plain_problem(text: str, subject: str) -> str | None:
     """Why the text is not one plain YAML document: anchors, aliases, tags, none or several."""
     documents = 0
     for event in yaml.parse(text, Loader=yaml.BaseLoader):
         if isinstance(event, yaml.DocumentStartEvent):
             documents += 1
         elif isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
-            return "the Approve body uses a YAML anchor or alias"
+            return f"{subject} uses a YAML anchor or alias"
         elif getattr(event, "tag", None) is not None:
-            return "the Approve body uses a YAML tag"
-    return None if documents == 1 else "the Approve body is not exactly one YAML document"
+            return f"{subject} uses a YAML tag"
+    return None if documents == 1 else f"{subject} is not exactly one YAML document"
 
 
 class PlainDocument(NamedTuple):
@@ -54,15 +54,18 @@ class PlainDocument(NamedTuple):
     problem: str | None
 
 
-def read_plain_yaml(text: str) -> PlainDocument:
-    """The one plain YAML document in the text, or the reason it is refused."""
+def read_plain_yaml(
+    text: str, subject: str = "the Approve body", reading: str = "an attestation"
+) -> PlainDocument:
+    """The one plain YAML document in the text, or the reason it is refused. `subject` names the
+    text and `reading` what it was read as, in a reason."""
     try:
-        problem = _plain_problem(text)
+        problem = _plain_problem(text, subject)
         if problem is not None:
             return PlainDocument(None, problem)
         document: object = yaml.load(text, Loader=_TextLoader)
     except Exception:  # any parse failure refuses this one body and never raises past it
-        return PlainDocument(None, "the Approve body is not readable as an attestation")
+        return PlainDocument(None, f"{subject} is not readable as {reading}")
     return PlainDocument(document, None)
 
 

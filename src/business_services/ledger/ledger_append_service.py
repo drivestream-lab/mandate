@@ -41,6 +41,7 @@ from src.models.ledger_models import (
     SealedCallRecord,
     StoredLedgerEntry,
 )
+from src.models.readiness_models import ReadinessFactsRecord
 
 
 class LedgerHeadUnverifiableError(BaseAppException):
@@ -173,6 +174,29 @@ class LedgerAppendService(BaseBusinessService):
             version_stamp=stamp,
         )
         return await self._append_in(session, draft, None)
+
+    async def append_readiness_facts(
+        self, record: ReadinessFactsRecord, stamp: VersionStamp
+    ) -> StoredLedgerEntry:
+        """Record the readiness facts of one promoted PRD as the next entry."""
+        draft = LedgerEntryDraft(
+            entry_id=uuid4(),
+            entry_type=LedgerEntryType.READINESS_FACTS,
+            payload=record.model_dump(mode="json"),
+            version_stamp=stamp,
+        )
+        return await self._append(draft, None)
+
+    async def latest_readiness_facts(
+        self, repo: str, prd_path: str, prd_digest: str
+    ) -> ReadinessFactsRecord | None:
+        """The facts last recorded for this promoted PRD (repository, path and digest), or None.
+        A stored entry that does not read back as facts raises: it is never skipped."""
+        async with self._postgres.get_session() as session:
+            found = await self._repository.find_latest_readiness_facts(
+                session, repo, prd_path, prd_digest
+            )
+        return None if found is None else ReadinessFactsRecord.model_validate(found.payload)
 
     async def record_decision_once(
         self, record: DecisionRecord, stamp: VersionStamp, change_reason: str
