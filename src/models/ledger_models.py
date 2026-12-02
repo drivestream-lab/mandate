@@ -24,6 +24,7 @@ class LedgerEntryType(StrEnum):
     CORRECTION = "correction"
     SEALED_CALL = "sealed_call"
     CALL_REVEAL = "call_reveal"
+    READINESS_FACTS = "readiness_facts"
 
 
 class RungType(StrEnum):

@@ -20,7 +20,6 @@ that runs Mandate's polling; nothing schedules it yet.
 
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple, Protocol
-from uuid import UUID
 
 from injector import NoInject, inject
 
@@ -107,18 +106,20 @@ class WaveEvidence(NamedTuple):
 
 
 class ReadinessChecker(Protocol):
-    """Says why a PRD version's readiness stage is not finished, or None when it is."""
+    """Says why a promoted PRD's readiness does not allow the PRD gate on this head, or None."""
 
-    async def unfinished_reason(self, work_item_id: UUID, prd_version: str) -> str | None: ...
+    async def unfinished_reason(
+        self, reader: TreeReader, repo: str, prd_path: str, head: str
+    ) -> str | None: ...
 
 
 class ReadinessRequirement(NamedTuple):
-    """What the PRD gate needs: the work item of each pull request (keyed `repo#number`, fixed by
-    the caller from the ledger, never from the pull request) and the checker that says whether its
-    readiness stage finished. The PRD version is the head the gate decides on."""
+    """What the PRD gate needs: the checker, and the promoted PRD's path (fixed by the caller from
+    the pinned contract and the recorded initiative, never from the pull request). The gate must
+    cover that path."""
 
     checker: ReadinessChecker
-    work_items: Mapping[str, UUID]
+    prd_path: str
 
 
 class _Scope(NamedTuple):
@@ -257,7 +258,7 @@ class GateDecisionCheckService(BaseBusinessService):
             unresolved = await self._voiding.unresolved_no_failure(github, ref, decision_links)
             if unresolved is not None:
                 return unresolved
-            unfinished = await self.readiness_failure(readiness, ref, rule, head, stamp)
+            unfinished = await self.readiness_failure(readiness, github, ref, rule, head)
             if unfinished is not None:
                 return unfinished.reason
             # The signer is not known yet, so no review is the signer's; the full check judges that.
@@ -450,7 +451,7 @@ class GateDecisionCheckService(BaseBusinessService):
         unresolved = await self._voiding.unresolved_no_failure(github, ref, scope.decision_links)
         if unresolved is not None:
             return failure(head, unresolved)
-        unfinished = await self.readiness_failure(scope.readiness, ref, rule, head, stamp)
+        unfinished = await self.readiness_failure(scope.readiness, github, ref, rule, head)
         if unfinished is not None:
             return unfinished
         held = await self._reviewers_failure(
@@ -502,22 +503,24 @@ class GateDecisionCheckService(BaseBusinessService):
     async def readiness_failure(
         self,
         needed: ReadinessRequirement | None,
+        github: TreeReader,
         ref: PullRequestRef,
         rule: GateRule,
         head: str,
-        stamp: VersionStamp,
     ) -> GateDecisionOutcome | None:
-        """For the PRD gate: failure unless the item's readiness stage finished for this head. With
-        no requirement, or with a pull request that has no known work item, the gate fails: there
-        is no default."""
+        """For the PRD gate: failure unless the promoted PRD is on the head and the readiness facts
+        recorded for it (read from the ledger, not from papers the sign drops) leave no blocking
+        question unanswered. With no requirement, or a PRD path the gate does not cover, the gate
+        fails: there is no default."""
         if not rule.needs_readiness:
             return None
         if needed is None:
             return readiness_not_wired(head, rule)
-        work_item = needed.work_items.get(f"{ref.repo}#{ref.number}")
-        if work_item is None:
-            return failure(head, f"{rule.gate.value} has no work item, so readiness is unknown")
-        reason = await needed.checker.unfinished_reason(work_item, head)
+        if needed.prd_path not in rule.artifact_paths:
+            return failure(
+                head, f"the promoted PRD {needed.prd_path} is not an artifact of {rule.gate.value}"
+            )
+        reason = await needed.checker.unfinished_reason(github, ref.repo, needed.prd_path, head)
         return None if reason is None else failure(head, reason)
 
     async def _wave_evidence(

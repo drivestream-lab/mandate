@@ -27,6 +27,7 @@ from src.business_services.programmes.programme_readiness_service import (
 from src.business_services.release.evidence_verification_service import (
     EvidenceVerificationService,
 )
+from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
 from src.business_services.release.merge_service import MergeService
 from src.business_services.release.unguarded_merge_sweep_service import (
     UnguardedMergeSweepService,
@@ -56,6 +57,7 @@ class BusinessServicesModule(Module):
         binder.bind(ReviewersService, to=ReviewersService, scope=singleton)
         binder.bind(GateDecisionCheckService, to=GateDecisionCheckService, scope=singleton)
         binder.bind(EvidenceVerificationService, to=EvidenceVerificationService, scope=singleton)
+        binder.bind(ReadinessFactsService, to=ReadinessFactsService, scope=singleton)
         binder.bind(MergeService, to=MergeService, scope=singleton)
         binder.bind(UnguardedMergeSweepService, to=UnguardedMergeSweepService, scope=singleton)
         binder.bind(RoleService, to=RoleService, scope=singleton)

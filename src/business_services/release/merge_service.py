@@ -5,8 +5,9 @@ At L0 and L1 Mandate never signs or merges: it only runs the check, and the merg
 names merges once the check passes. At L2 and L3 the deciding role has signed in the ledger. Mandate first asks the conditions that
 do not depend on the signoff (readiness, REVIEWERS, unresolved decisions, wave evidence); if one
 fails it applies nothing and posts the failure on the head. If the full check fails after signing
-(what depends on the signer), it takes back what it applied. Otherwise Mandate's App applies the three signoff artifacts (the gate's label, an Approve carrying the
-attestation, the pull request ready), runs the check, and only when it passes merges through the
+(what depends on the signer), it takes back what it applied. Otherwise Mandate's App applies the signoff artifacts it can (the gate's label and an Approve carrying the
+attestation; the pull request opened ready, as contract rc.4 and after has it, and a draft is
+refused), runs the check, and only when it passes merges through the
 merge API with the sha pinned to the head the check passed on. GitHub then refuses the merge
 unless the head is still exactly that commit and its required check passes. A merge GitHub
 refuses is reported, never retried or worked around.
@@ -49,7 +50,6 @@ from src.models.signoff_models import (
     GateDecisionStateType,
     MANDATE_ACTOR,
     GateRule,
-    PullRequestSnapshot,
 )
 
 
@@ -58,15 +58,17 @@ class MergeClient(GitHubGateClient, Protocol):
 
     async def approve_pull(self, ref: PullRequestRef, head_sha: str, body: str) -> None: ...
 
-    async def mark_pull_ready(self, ref: PullRequestRef) -> None: ...
-
     async def merge_pull(self, ref: PullRequestRef, sha: str) -> str: ...
 
     async def app_login(self) -> str: ...
 
-    async def convert_pull_to_draft(self, ref: PullRequestRef) -> None: ...
-
     async def dismiss_review(self, ref: PullRequestRef, review_id: int, message: str) -> None: ...
+
+
+DRAFT_REFUSAL = (
+    "the pull request is a draft; gate pull requests open ready and Mandate does not convert "
+    'one (sign-gate: "Refuse if the pull request is still a draft")'
+)
 
 
 class MergeStateType(StrEnum):
@@ -158,6 +160,11 @@ class MergeService(BaseBusinessService):
         voided = void_after_decision(decided_at, voids) if decided_at is not None else "no decision"
         if voided is not None:
             return MergeOutcome(state=MergeStateType.NOT_SIGNED, reason=voided)
+        if snapshot.is_draft:
+            return MergeOutcome(
+                state=MergeStateType.NOT_SIGNED,
+                reason=DRAFT_REFUSAL,
+            )
         problem = signoff_problem(snapshot, rule, attestation)
         if problem is not None:
             return MergeOutcome(state=MergeStateType.NOT_SIGNED, reason=problem)
@@ -181,14 +188,12 @@ class MergeService(BaseBusinessService):
             await github.add_label(ref, rule.approved_label)
         before = frozenset(review.review_id for review in snapshot.reviews)
         await github.approve_pull(ref, snapshot.head_sha, attestation_body(attestation))
-        if snapshot.is_draft:
-            await github.mark_pull_ready(ref)
         checked = await self._check(
             github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
         )
         if checked.state is not GateDecisionStateType.SUCCESS:
             problems = await self._take_back(
-                github, ref, rule, checked.head_sha, checked.reason, before, added_label, snapshot
+                github, ref, rule, checked.head_sha, checked.reason, before, added_label
             )
             reason = checked.reason
             if problems:
@@ -230,11 +235,11 @@ class MergeService(BaseBusinessService):
         reason: str,
         before: frozenset[int],
         added_label: bool,
-        snapshot: PullRequestSnapshot,
     ) -> list[str]:
         """Undo what this attempt applied when the full check failed: the approved label it added,
-        its own new Approve (dismissed, with the reason) and the ready state it set. Other
-        reviewers' reviews and other gates' labels are never touched. Each step that fails is
+        its own new Approve (dismissed, with the reason). Mandate never changes whether a pull request is a
+        draft: gate pull requests open ready, and it neither marks one ready nor converts one to
+        draft. Other reviewers' reviews and other gates' labels are never touched. Each step that fails is
         logged and returned; none changes the outcome."""
         problems: list[str] = []
 
@@ -258,8 +263,6 @@ class MergeService(BaseBusinessService):
             await attempt(
                 "dismiss approve", github.dismiss_review(ref, review_id, f"Mandate: {reason}")
             )
-        if snapshot.is_draft:
-            await attempt("convert to draft", github.convert_pull_to_draft(ref))
         return problems
 
     async def _check(

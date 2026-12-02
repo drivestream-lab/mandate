@@ -36,6 +36,7 @@ from src.business_services.programmes.programme_from_meta_service import (
 from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
+from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
 from src.business_services.release.evidence_verification_service import (
     EvidenceVerificationService,
 )
@@ -119,6 +120,7 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (NonMergeDecisionService, NonMergeDecisionService),
     (ReviewersScopeService, ReviewersScopeService),
     (ReviewersService, ReviewersService),
+    (ReadinessFactsService, ReadinessFactsService),
     (GateDecisionCheckService, GateDecisionCheckService),
     (EvidenceVerificationService, EvidenceVerificationService),
     (MergeService, MergeService),

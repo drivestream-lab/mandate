@@ -822,30 +822,6 @@ class GitHubAppService(BaseInfraService):
         path = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}/reviews"
         await self._post(path, {"event": "APPROVE", "commit_id": head_sha, "body": body})
 
-    async def mark_pull_ready(self, ref: PullRequestRef) -> None:
-        """Take a draft pull request out of draft."""
-        path = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
-        node_id = self._parse(_Pull, await self._get(path)).node_id
-        query = (
-            "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id})"
-            "{pullRequest{isDraft}}}"
-        )
-        answer = await self._graphql(query, node_id)
-        if answer.errors:
-            raise GitHubError(f"GitHub refused to mark {ref.repo}#{ref.number} ready")
-
-    async def convert_pull_to_draft(self, ref: PullRequestRef) -> None:
-        """Put a pull request back into draft."""
-        path = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
-        node_id = self._parse(_Pull, await self._get(path)).node_id
-        query = (
-            "mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id})"
-            "{pullRequest{isDraft}}}"
-        )
-        answer = await self._graphql(query, node_id)
-        if answer.errors:
-            raise GitHubError(f"GitHub refused to convert {ref.repo}#{ref.number} to draft")
-
     async def dismiss_review(self, ref: PullRequestRef, review_id: int, message: str) -> None:
         """Dismiss one review of this pull request, with the reason as GitHub's message."""
         path = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}/reviews/{review_id}"

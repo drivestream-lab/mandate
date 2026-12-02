@@ -2,7 +2,9 @@
 
 A PRD gate whose readiness is not wired cannot pass. Settling it records the deciding role's
 approve as usual, yet the pull request gets no approved label, no Approve from Mandate's App and
-stays a draft, and the outcome names readiness.
+is left as it was (opened ready, as contract rc.4 and after has it), and the outcome names
+readiness. A draft pull request is refused outright: Mandate neither marks one ready nor
+converts one back to draft.
 """
 
 from datetime import UTC, datetime
@@ -26,7 +28,7 @@ META = "mandate-sandbox-meta"
 
 
 @pytest.mark.req("REQ-63")
-async def test_settle_with_readiness_open_leaves_no_label_no_approve_and_the_pull_a_draft(
+async def test_settle_with_readiness_open_leaves_no_label_and_no_approve_and_the_pull_ready(
     postgres: PostgresService,
     github_app: GitHubAppService,
     sandbox_github: SandboxGitHub,
@@ -52,7 +54,7 @@ async def test_settle_with_readiness_open_leaves_no_label_no_approve_and_the_pul
         signer_token,
         mandate_token,
         "[journey] settle with readiness open",
-        True,
+        False,
         "settle-readiness-open",
     )
     try:
@@ -73,14 +75,14 @@ async def test_settle_with_readiness_open_leaves_no_label_no_approve_and_the_pul
         after = await github_app.read_pull_request(pull.ref)
         assert rule.approved_label not in after.labels
         assert all(review.reviewer != app_login for review in after.reviews)
-        assert after.is_draft
+        assert not after.is_draft
         assert pull_state(META, mandate_token, pull.ref.number) == "open"
     finally:
         pull.close()
 
 
 @pytest.mark.req("REQ-63")
-async def test_a_failure_only_the_full_check_sees_takes_back_label_approve_and_ready(
+async def test_a_failure_only_the_full_check_sees_takes_back_label_and_approve_and_never_converts_to_draft(
     postgres: PostgresService,
     github_app: GitHubAppService,
     sandbox_github: SandboxGitHub,
@@ -106,7 +108,7 @@ async def test_a_failure_only_the_full_check_sees_takes_back_label_approve_and_r
         signer_token,
         mandate_token,
         "[journey] settle with a failure only the full check sees",
-        True,
+        False,
         "settle-signer-dependent",
     )
     try:
@@ -134,7 +136,61 @@ async def test_a_failure_only_the_full_check_sees_takes_back_label_approve_and_r
         assert [
             r for r in after.reviews if r.reviewer == app_login and r.state.value == "DISMISSED"
         ]
-        assert after.is_draft
+        assert not after.is_draft
         assert pull_state(META, mandate_token, pull.ref.number) == "open"
+    finally:
+        pull.close()
+
+
+@pytest.mark.req("REQ-63")
+async def test_a_draft_pull_request_is_refused_and_left_a_draft(
+    postgres: PostgresService,
+    github_app: GitHubAppService,
+    sandbox_github: SandboxGitHub,
+    author_token: str,
+    signer_token: str,
+    mandate_token: str,
+) -> None:
+    services = Services(postgres)
+    app_login = await github_app.app_login()
+    rule = GateRule(
+        gate=GateIdType.CLOSURE,
+        branch="develop",
+        rung=RungType.L2,
+        holders=frozenset({app_login}),
+        artifact_paths=(ARTIFACT_PATH,),
+        deciding_role="journey-deciding-role",
+    )
+    branch = sandbox_github.create_branch(META, "settle-draft-refused")
+    pull = open_pull(
+        META,
+        branch,
+        author_token,
+        signer_token,
+        mandate_token,
+        "[journey] settle refuses a draft",
+        True,
+        "settle-draft-refused",
+    )
+    try:
+        head = pull.head_sha()
+        attestation = journey_attestation(
+            META, pull.ref.number, head, rule.gate.value, mandate_token
+        )
+        await services.ledger.record_decision_once(
+            merge_decision_record(rule, pull.ref, attestation, APPROVE_CHOICE, datetime.now(UTC)),
+            STAMP,
+            "the deciding role changed its decision",
+        )
+        outcome = await MergeService(services.check, services.ledger).settle(
+            github_app, pull.ref, rule, STAMP
+        )
+        assert outcome.state is MergeStateType.NOT_SIGNED
+        assert "is a draft" in outcome.reason, outcome.reason
+
+        after = await github_app.read_pull_request(pull.ref)
+        assert rule.approved_label not in after.labels
+        assert all(review.reviewer != app_login for review in after.reviews)
+        assert after.is_draft
     finally:
         pull.close()
