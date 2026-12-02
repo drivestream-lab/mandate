@@ -75,7 +75,7 @@ async def test_each_failure_is_shown_with_its_cause_and_nothing_starts(
     assert by_check[ReadinessCheckType.REPOSITORY_ACCESS].subject == "mandate-no-such-repo"
     assert "404" in by_check[ReadinessCheckType.REPOSITORY_ACCESS].cause
     assert (
-        "at v3.0.0-rc.1, the programme pins sdd-delivery/v2 from drivestream-lab/prayog-skills at v9.9.9"
+        "at v3.0.0-rc.5, the programme pins sdd-delivery/v2 from drivestream-lab/prayog-skills at v9.9.9"
         in by_check[ReadinessCheckType.WORKFLOW].cause
     )
     with pytest.raises(ProgrammeNotReadyError) as stopped:

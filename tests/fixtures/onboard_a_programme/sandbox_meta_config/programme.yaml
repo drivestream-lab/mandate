@@ -26,5 +26,5 @@ decision_owners:
 workflow:
   contract: sdd-delivery/v3
   skills_repo: drivestream-lab/prayog-skills
-  version: v3.0.0-rc.1
+  version: v3.0.0-rc.5
 starting_rung: L0

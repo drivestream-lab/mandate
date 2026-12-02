@@ -91,7 +91,7 @@ def meta_commit_pinning_a_missing_tag(
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw+json"},
         timeout=30,
     ).raise_for_status()
-    changed = pin.text.replace("ref: v3.0.0-rc.1", "ref: v9.9.9")
+    changed = pin.text.replace("ref: v3.0.0-rc.5", "ref: v9.9.9")
     assert changed != pin.text
     return _commit_on_run_branch(
         test_app_credentials, run_namespace, "missing-tag", ".harness-pin.yaml", changed.encode()

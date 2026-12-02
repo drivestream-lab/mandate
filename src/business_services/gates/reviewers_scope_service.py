@@ -19,12 +19,12 @@ from src.business_services.programmes.programme_from_meta_service import (
     RepositoryAccess,
     RepositoryAccessError,
 )
-from src.business_services.runner.step_runner_service import ASSIGN_OPTION, ASSIGNMENT_ROLE
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.engine.gates.plain_yaml import mapping_of, read_plain_yaml
 from src.engine.gates.reviewers_rules import ReviewersRefusal
 from src.infra_services.postgres_service import PostgresService
+from src.models.assignment_watch_models import ASSIGN_OPTION, ASSIGNMENT_ROLE
 from src.models.gate_models import GateClassType
 from src.models.ledger_models import DecisionRecord, LedgerEntryType
 from src.models.reviewers_models import ReviewersProgramme, ReviewersScope

@@ -19,12 +19,6 @@ from injector import inject
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.roles.role_service import RoleService
-from src.business_services.runner.step_runner_service import (
-    ASSIGN_OPTION,
-    ASSIGNMENT_ROLE,
-    ISSUE_EVIDENCE,
-    StepWiring,
-)
 from src.engine.workflows.assignment_rules import (
     assignment_changes,
     current_assignee_cause,
@@ -35,6 +29,10 @@ from src.engine.workflows.assignment_rules import (
 from src.infra_services.paperclip_service import PaperclipService
 from src.logging import get_logger
 from src.models.assignment_watch_models import (
+    ASSIGN_OPTION,
+    ASSIGNMENT_ROLE,
+    ISSUE_EVIDENCE,
+    AssignmentWatchWiring,
     AssignmentEscalation,
     AssignmentSweepReport,
     RecordedAssignment,
@@ -62,7 +60,7 @@ class AssignmentWatchService(BaseBusinessService):
         paperclip: PaperclipService,
         ledger: LedgerAppendService,
         roles: RoleService,
-        wiring: StepWiring,
+        wiring: AssignmentWatchWiring,
         policy: StallPolicy,
     ) -> None:
         super().__init__()

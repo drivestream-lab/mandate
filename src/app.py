@@ -21,6 +21,7 @@ from src.di.dependency_container import (
     configure_container,
     initialize_all_services,
 )
+from src.di.wiring import WiringScopeType, verify_wiring
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.telemetry_service import TelemetryService
 from src.logging import LoggingContext, get_logger, setup_logging
@@ -35,6 +36,7 @@ async def lifespan(app: FastAPI):
     with LoggingContext(startup_correlation_id):
         logger.info("Starting mandate application")
         container = configure_container()
+        verify_wiring(container, WiringScopeType.APP)
         await asyncio.to_thread(container.get(TelemetryService).warn_if_collector_unreachable)
         app.state.container = container
         try:

@@ -173,8 +173,8 @@ def evidence_repository_failure(
 
 
 def readiness_not_wired(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
-    """Failure for the PRD gate evaluated with neither a readiness requirement nor the walking
-    skeleton's named exemption: readiness cannot be left out."""
+    """Failure for the PRD gate evaluated without a readiness requirement: readiness cannot be left
+    out."""
     return failure(
         head_sha, f"readiness not wired: {rule.gate.value} needs a finished readiness stage"
     )
