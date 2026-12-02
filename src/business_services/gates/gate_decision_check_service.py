@@ -121,16 +121,6 @@ class ReadinessRequirement(NamedTuple):
     work_items: Mapping[str, UUID]
 
 
-class SkeletonExemption(NamedTuple):
-    """The walking skeleton's named exemption from readiness (it has no readiness stage): for one
-    work item and its PRD pull request only. Using it is recorded in the ledger."""
-
-    work_item_id: UUID
-    pull: PullRequestRef
-    issue_id: str
-    work_item_digest: str
-
-
 class _Scope(NamedTuple):
     """What an evaluation knows beyond the pull request: the gates, the links and the evidence."""
 
@@ -138,7 +128,7 @@ class _Scope(NamedTuple):
     links: tuple[ArtifactLink, ...]
     decision_links: tuple[DecisionLink, ...]
     wave: WaveEvidence | None = None
-    readiness: ReadinessRequirement | SkeletonExemption | None = None
+    readiness: ReadinessRequirement | None = None
     reviewers: ReviewersProgramme | None = None
 
 
@@ -192,7 +182,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        readiness: ReadinessRequirement | SkeletonExemption | None = None,
+        readiness: ReadinessRequirement | None = None,
         reviewers: ReviewersProgramme | None = None,
     ) -> GateDecisionOutcome:
         """Decide pass or fail by the rule, record the signoff, post on the head.
@@ -220,7 +210,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        readiness: ReadinessRequirement | SkeletonExemption | None = None,
+        readiness: ReadinessRequirement | None = None,
         reviewers: ReviewersProgramme | None = None,
         attestation: Attestation | None = None,
     ) -> str | None:
@@ -267,9 +257,7 @@ class GateDecisionCheckService(BaseBusinessService):
             unresolved = await self._voiding.unresolved_no_failure(github, ref, decision_links)
             if unresolved is not None:
                 return unresolved
-            unfinished = await self.readiness_failure(
-                readiness, ref, rule, head, stamp, may_record=False, dry=True
-            )
+            unfinished = await self.readiness_failure(readiness, ref, rule, head, stamp)
             if unfinished is not None:
                 return unfinished.reason
             # The signer is not known yet, so no review is the signer's; the full check judges that.
@@ -325,7 +313,7 @@ class GateDecisionCheckService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        readiness: ReadinessRequirement | SkeletonExemption | None = None,
+        readiness: ReadinessRequirement | None = None,
         reviewers: ReviewersProgramme | None = None,
     ) -> RecheckReport:
         """Re-evaluate every open pull request into a governed branch of these repos.
@@ -462,9 +450,7 @@ class GateDecisionCheckService(BaseBusinessService):
         unresolved = await self._voiding.unresolved_no_failure(github, ref, scope.decision_links)
         if unresolved is not None:
             return failure(head, unresolved)
-        unfinished = await self.readiness_failure(
-            scope.readiness, ref, rule, head, stamp, may_record
-        )
+        unfinished = await self.readiness_failure(scope.readiness, ref, rule, head, stamp)
         if unfinished is not None:
             return unfinished
         held = await self._reviewers_failure(
@@ -515,31 +501,16 @@ class GateDecisionCheckService(BaseBusinessService):
 
     async def readiness_failure(
         self,
-        needed: ReadinessRequirement | SkeletonExemption | None,
+        needed: ReadinessRequirement | None,
         ref: PullRequestRef,
         rule: GateRule,
         head: str,
         stamp: VersionStamp,
-        may_record: bool = True,
-        dry: bool = False,
     ) -> GateDecisionOutcome | None:
-        """For the PRD gate: failure unless the item's readiness stage finished for this head, or
-        the walking skeleton's exemption names this very pull request (and is recorded). With
-        neither, or with a pull request that has no known work item, the gate fails: there is no
-        default."""
+        """For the PRD gate: failure unless the item's readiness stage finished for this head. With
+        no requirement, or with a pull request that has no known work item, the gate fails: there
+        is no default."""
         if not rule.needs_readiness:
-            return None
-        if isinstance(needed, SkeletonExemption):
-            if needed.pull != ref:
-                return readiness_not_wired(head, rule)
-            if not await self._signoffs.skeleton_pinned(needed.issue_id, needed.work_item_digest):
-                return failure(head, "the exemption is not for the pinned walking skeleton item")
-            if dry:
-                pass  # asked before signing: the exemption is judged, never recorded
-            elif may_record:
-                await self._signoffs.record_readiness_exemption(needed.work_item_id, head, stamp)
-            elif not await self._signoffs.readiness_exemption_recorded(needed.work_item_id, head):
-                return failure(head, "the readiness exemption was not recorded for this head")
             return None
         if needed is None:
             return readiness_not_wired(head, rule)

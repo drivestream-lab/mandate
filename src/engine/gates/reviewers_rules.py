@@ -61,7 +61,7 @@ _GATE_CLASS = {
     GateIdType.ROLLOUT: GateClassType.VERIFICATION,
     GateIdType.CLOSURE: GateClassType.HOUSEKEEPING,
 }
-"""The class of each merge gate in the delivery contract (prayog-skills v3.0.0-rc.1)."""
+"""The class of each merge gate in the delivery contract (prayog-skills v3.0.0-rc.5)."""
 
 
 def unwired_failure(profile: EnforcementProfileType) -> str | None:

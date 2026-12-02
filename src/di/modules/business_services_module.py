@@ -1,9 +1,80 @@
-"""Business services DI module for mandate."""
+"""Business services DI module: every kept business service, bound explicitly."""
 
-from injector import Module, Binder
+from injector import Binder, Module, provider, singleton
+
+from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
+from src.business_services.gates.gate_opening_service import GateOpeningService
+from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
+from src.business_services.gates.outside_content_service import OutsideContentService
+from src.business_services.gates.reviewers_scope_service import ReviewersScopeService
+from src.business_services.gates.reviewers_service import ReviewersService
+from src.business_services.gates.sealed_call_service import SealedCallService
+from src.business_services.gates.signoff_service import SignoffService
+from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
+from src.business_services.inbound.inbound_event_service import InboundEventService
+from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.business_services.outbox.outbox_dispatch_service import (
+    OutboxDispatchService,
+    OutboxTransport,
+)
+from src.business_services.programmes.programme_from_meta_service import (
+    ProgrammeFromMetaService,
+    RepositoryAccess,
+)
+from src.business_services.programmes.programme_readiness_service import (
+    ProgrammeReadinessService,
+)
+from src.business_services.release.evidence_verification_service import (
+    EvidenceVerificationService,
+)
+from src.business_services.release.merge_service import MergeService
+from src.business_services.release.unguarded_merge_sweep_service import (
+    UnguardedMergeSweepService,
+)
+from src.business_services.roles.role_service import RoleService
+from src.database.postgres.repository.outbox.outbox_repository import OutboxRepository
+from src.engine.kernel.clock import Clock
+from src.infra_services.paperclip_service import PaperclipService
+from src.infra_services.postgres_service import PostgresService
+from src.infra_services.unwired_outbox_transport_service import UnwiredOutboxTransportService
 
 
 class BusinessServicesModule(Module):
+    """Every service a deployment keeps is bound here; nothing relies on auto-binding."""
+
     def configure(self, binder: Binder) -> None:
-        # Add business service bindings as waves deliver them
-        pass
+        binder.bind(LedgerAppendService, to=LedgerAppendService, scope=singleton)
+        binder.bind(InboundEventService, to=InboundEventService, scope=singleton)
+        binder.bind(OutboxTransport, to=UnwiredOutboxTransportService, scope=singleton)
+        binder.bind(SignoffService, to=SignoffService, scope=singleton)
+        binder.bind(SignoffVoidingService, to=SignoffVoidingService, scope=singleton)
+        binder.bind(SealedCallService, to=SealedCallService, scope=singleton)
+        binder.bind(OutsideContentService, to=OutsideContentService, scope=singleton)
+        binder.bind(GateOpeningService, to=GateOpeningService, scope=singleton)
+        binder.bind(NonMergeDecisionService, to=NonMergeDecisionService, scope=singleton)
+        binder.bind(ReviewersScopeService, to=ReviewersScopeService, scope=singleton)
+        binder.bind(ReviewersService, to=ReviewersService, scope=singleton)
+        binder.bind(GateDecisionCheckService, to=GateDecisionCheckService, scope=singleton)
+        binder.bind(EvidenceVerificationService, to=EvidenceVerificationService, scope=singleton)
+        binder.bind(MergeService, to=MergeService, scope=singleton)
+        binder.bind(UnguardedMergeSweepService, to=UnguardedMergeSweepService, scope=singleton)
+        binder.bind(RoleService, to=RoleService, scope=singleton)
+        binder.bind(ProgrammeReadinessService, to=ProgrammeReadinessService, scope=singleton)
+
+    @singleton
+    @provider
+    def outbox_dispatch(
+        self,
+        postgres: PostgresService,
+        repository: OutboxRepository,
+        transport: OutboxTransport,
+        clock: Clock,
+    ) -> OutboxDispatchService:
+        return OutboxDispatchService(postgres, repository, transport, clock)
+
+    @singleton
+    @provider
+    def programme_from_meta(
+        self, paperclip: PaperclipService, repositories: RepositoryAccess
+    ) -> ProgrammeFromMetaService:
+        return ProgrammeFromMetaService(paperclip, repositories)

@@ -18,8 +18,8 @@ from tests.journeys.sign_a_gate.conftest import BoardUser
 from tests.journeys.sign_a_gate.support import STAMP, ScriptedRole, Services
 from tests.journeys.test_agents.conftest import AgentDesk
 
-CONTRACT_COMMIT = "39ed681b59c6a0570f72429668add69f303e8f31"
-"""The commit prayog-skills v3.0.0-rc.1 points to; the tag itself can move."""
+CONTRACT_COMMIT = "3a49701611845681cb1aa2f3d7799a368c1da271"
+"""The commit prayog-skills v3.0.0-rc.5 points to; the tag itself can move."""
 CARD_COMMIT = "e" * 40
 _CANDIDATES: dict[tuple[str, str], str] = {}
 

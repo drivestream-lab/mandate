@@ -8,7 +8,6 @@ ledger; it never signs.
 """
 
 from datetime import UTC, datetime
-from uuid import UUID
 from typing import Protocol
 
 from injector import inject
@@ -34,10 +33,9 @@ from src.engine.gates.voiding_rules import (
 )
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
-from src.models.ledger_models import DecisionOption, DecisionRecord, RungType, StoredLedgerEntry
+from src.models.ledger_models import DecisionOption, DecisionRecord, StoredLedgerEntry
 from src.models.signoff_models import (
     MANDATE_ACTOR,
-    WORK_ITEM_PIN_ROLE,
     GateRule,
     PullRequestSnapshot,
     SignoffAssessment,
@@ -45,7 +43,6 @@ from src.models.signoff_models import (
 )
 
 SIGNOFF_CHOICE = "signed"
-READINESS_EXEMPTION_ROLE = "readiness-exemption"
 _WORKFLOW_VERSION = "gate-signoff/1"
 _IDENTITY_VERSION = "github-identity"
 
@@ -179,43 +176,6 @@ class SignoffService(BaseBusinessService):
             decided_at=datetime.now(UTC),
         )
         await self._ledger.record_decision_once(record, stamp, "the body changed again")
-
-    async def record_readiness_exemption(
-        self, work_item_id: UUID, head_sha: str, stamp: VersionStamp
-    ) -> None:
-        """Record, once per work item and head, that the PRD gate passed without readiness
-        because the walking skeleton has no readiness stage."""
-        await self._ledger.record_decision_once(
-            DecisionRecord(
-                actor=MANDATE_ACTOR,
-                role=READINESS_EXEMPTION_ROLE,
-                rung=RungType.L0,
-                options_offered=(DecisionOption(option_id="exempt", description="exempt"),),
-                choice="exempt",
-                reasons=(f"work item {work_item_id}: the walking skeleton has no readiness stage",),
-                evidence=(),
-                target_version=f"{work_item_id}:{head_sha}",
-                workflow_version=_WORKFLOW_VERSION,
-                model_version="typed-rule",
-                decided_at=datetime.now(UTC),
-            ),
-            stamp,
-            "the exemption changed",
-        )
-
-    async def skeleton_pinned(self, issue_id: str, work_item_digest: str) -> bool:
-        """True when the ledger pinned a work item with this digest for this issue when it was
-        filed: the one record that makes an item the walking skeleton's."""
-        pin = await self._ledger.latest_decision_record(MANDATE_ACTOR, WORK_ITEM_PIN_ROLE, issue_id)
-        return pin is not None and [e.digest for e in pin.evidence] == [work_item_digest]
-
-    async def readiness_exemption_recorded(self, work_item_id: UUID, head_sha: str) -> bool:
-        """True when the exemption was recorded for this work item and head."""
-        return bool(
-            await self._ledger.decision_records(
-                MANDATE_ACTOR, READINESS_EXEMPTION_ROLE, f"{work_item_id}:{head_sha}"
-            )
-        )
 
     async def is_recorded(self, signoff: SignoffReading, rule: GateRule) -> bool:
         """True when the ledger holds this signer's decision on this head."""

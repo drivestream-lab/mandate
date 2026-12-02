@@ -26,8 +26,8 @@ async def test_the_v3_pin_loads_ids_gates_labels_and_the_attestation_format_from
     pinned = await readiness.pinned_contract(programme)
 
     contract = pinned.contract
-    assert (pinned.repo, pinned.ref) == ("drivestream-lab/prayog-skills", "v3.0.0-rc.1")
-    assert pinned.commit == "39ed681b59c6a0570f72429668add69f303e8f31"
+    assert (pinned.repo, pinned.ref) == ("drivestream-lab/prayog-skills", "v3.0.0-rc.5")
+    assert pinned.commit == "3a49701611845681cb1aa2f3d7799a368c1da271"
     assert contract.reference == "sdd-delivery/v3"
     assert pinned.workflow.contract == "sdd-delivery/v3"
     assert contract.kinds[0] == "initiative"
@@ -65,5 +65,5 @@ async def test_a_meta_repo_pin_that_moved_from_the_programmes_is_refused_with_th
     assert failure.check is ReadinessCheckType.WORKFLOW
     assert (
         "the meta repo pins sdd-delivery/v3 from drivestream-lab/prayog-skills at v9.9.9, "
-        "the programme pins sdd-delivery/v3 from drivestream-lab/prayog-skills at v3.0.0-rc.1"
+        "the programme pins sdd-delivery/v3 from drivestream-lab/prayog-skills at v3.0.0-rc.5"
     ) in failure.cause

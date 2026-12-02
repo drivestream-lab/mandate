@@ -8,8 +8,8 @@ from src.infra_services.github_repository_access_service import GitHubRepository
 pytestmark = [pytest.mark.req("REQ-22"), pytest.mark.req("REQ-24")]
 
 _SKILLS = "drivestream-lab/prayog-skills"
-_PINNED_TAG = "v3.0.0-rc.1"
-_PINNED_COMMIT = "39ed681b59c6a0570f72429668add69f303e8f31"
+_PINNED_TAG = "v3.0.0-rc.5"
+_PINNED_COMMIT = "3a49701611845681cb1aa2f3d7799a368c1da271"
 
 
 async def test_the_meta_repos_harness_pin_is_read_at_develop(

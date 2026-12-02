@@ -4,9 +4,29 @@ from datetime import datetime, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from src.models.kernel_models import VersionStamp
+
 MIN_STALL_SECONDS = 30
 """The shortest time a step may be left unstarted before it is escalated. A shorter policy would
 escalate steps that are merely waiting for Paperclip to wake the agent."""
+
+
+ASSIGNMENT_ROLE = "step-assignment"
+"""The ledger role of a record of a step's assignment."""
+ASSIGN_OPTION = "assign"
+"""The prefix of the choice that records an assignment: `assign:<agent id>`."""
+ISSUE_EVIDENCE = "assigned-issue"
+"""The kind of the evidence that names the Paperclip issue an assignment was made on."""
+
+
+class AssignmentWatchWiring(BaseModel):
+    """What the sweep is told besides its services: the stamp on the records it writes and the
+    people whose hiring decisions count."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    stamp: VersionStamp
+    holders: frozenset[str]
 
 
 class StallPolicy(BaseModel):

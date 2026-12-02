@@ -24,7 +24,6 @@ from src.business_services.gates.gate_decision_check_service import (
     GateDecisionCheckService,
     GitHubGateClient,
     ReadinessRequirement,
-    SkeletonExemption,
     WaveEvidence,
 )
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
@@ -110,7 +109,7 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
         wave: WaveEvidence | None = None,
-        readiness: ReadinessRequirement | SkeletonExemption | None = None,
+        readiness: ReadinessRequirement | None = None,
         reviewers: ReviewersProgramme | None = None,
     ) -> MergeOutcome:
         """Run the check and, at L2 and L3 only, sign as Mandate's App and merge.
@@ -273,7 +272,7 @@ class MergeService(BaseBusinessService):
         links: Sequence[ArtifactLink],
         decision_links: Sequence[DecisionLink],
         wave: WaveEvidence | None,
-        readiness: ReadinessRequirement | SkeletonExemption | None,
+        readiness: ReadinessRequirement | None,
         reviewers: ReviewersProgramme | None,
     ) -> GateDecisionOutcome:
         return await self._checks.evaluate_and_post(

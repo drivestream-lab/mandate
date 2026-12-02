@@ -98,7 +98,7 @@ class OpenPull(BaseModel):
 
 
 class GateIdType(StrEnum):
-    """The merge gates of the delivery contract (prayog-skills v3.0.0-rc.1). Until Mandate
+    """The merge gates of the delivery contract (prayog-skills v3.0.0-rc.5). Until Mandate
     loads the contract itself these ids are fixed here; `outline` is advisory and not one."""
 
     PRD = "prd"
@@ -171,7 +171,7 @@ class GateRule(BaseModel):
 
     @property
     def needs_readiness(self) -> bool:
-        """True for the PRD gate: it needs a finished readiness stage, or the skeleton exemption."""
+        """True for the PRD gate: it needs a finished readiness stage."""
         return self.gate is GateIdType.PRD
 
     @property

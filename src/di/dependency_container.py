@@ -2,7 +2,7 @@
 
 from typing import Any, Optional, Type, TypeVar
 
-from injector import Injector
+from injector import Injector, Module
 
 from src.configs.app_settings import AppSettings
 from src.business_services.base_business_service import BaseBusinessService
@@ -26,26 +26,30 @@ _INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = (
 _BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = ()
 
 
-def configure_container() -> Injector:
+def container_modules() -> list[Module]:
+    """Every module of the container, in the order they are bound."""
     from src.di.modules.business_services_module import BusinessServicesModule
     from src.di.modules.config_module import ConfigModule
     from src.di.modules.infra_module import InfraModule
     from src.di.modules.repository_module import RepositoryModule
     from src.di.modules.runner_module import RunnerModule
 
+    return [
+        ConfigModule(),
+        InfraModule(),
+        RepositoryModule(),
+        BusinessServicesModule(),
+        RunnerModule(),
+    ]
+
+
+def configure_container() -> Injector:
     settings = AppSettings.get_instance()
     global _injector
     if _injector is None:
         logger.info("Configuring DI container", environment=str(settings.environment))
-        _injector = Injector(
-            [
-                ConfigModule(),
-                InfraModule(),
-                RepositoryModule(),
-                BusinessServicesModule(),
-                RunnerModule(),
-            ]
-        )
+        # No auto-binding: a service that no module binds cannot be built by accident.
+        _injector = Injector(container_modules(), auto_bind=False)
         logger.info("DI container configured successfully")
     return _injector
 

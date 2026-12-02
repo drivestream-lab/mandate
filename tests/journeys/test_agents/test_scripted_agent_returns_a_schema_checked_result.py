@@ -4,7 +4,7 @@ import pytest
 
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.paperclip_models import RunStatusType
-from src.models.role_output_models import CoderResult, DecidingRoleCall, read_role_output
+from src.models.role_output_models import DecidingRoleCall, read_role_output
 from tests.journeys.test_agents.conftest import AgentDesk
 
 _BRIEF = {"options": ["ship", "hold"], "evidence": ["ci-run-1", "review-2"]}
@@ -49,19 +49,3 @@ async def test_call_that_fails_its_schema_counts_as_missing(
     assert "output does not fit its schema" in run.stderr
     assert posted == []
     assert read_role_output(DecidingRoleCall, posted[0] if posted else None) is None
-
-
-@pytest.mark.req("REQ-118")
-async def test_scripted_coder_result_fits_the_shared_model(
-    desk: AgentDesk, paperclip: PaperclipService
-) -> None:
-    agent_id = desk.hire("Coder", "sandbox_coder.py")
-    issue_id = desk.assign(agent_id, "Code", {"task": "add a line", "branch": "journey/x"})
-
-    run = desk.first_finished_run(agent_id, issue_id)
-    posted = await _agent_comments(paperclip, issue_id, agent_id)
-
-    assert run.status is RunStatusType.SUCCEEDED
-    result = read_role_output(CoderResult, posted[0])
-    assert result is not None
-    assert result.branch == "journey/x"
