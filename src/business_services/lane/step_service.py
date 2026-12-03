@@ -21,7 +21,9 @@ from src.business_services.roles.role_service import RoleService
 from src.configs.lane_settings import LaneSettings
 from src.engine.lane.lane_rules import (
     HANDOFF_DOCUMENT_KEY,
+    BUILDER_SKILLS,
     NO_ASKING_RULE,
+    NO_DEFERRING_RULE,
     document_key,
     input_key,
 )
@@ -248,6 +250,7 @@ def instructions_for(
         ]
     lines += [
         NO_ASKING_RULE,
+        *([NO_DEFERRING_RULE] if skill in BUILDER_SKILLS else []),
         "",
         "Leave the result as issue documents on THIS issue, written by you:",
         *[f"- file `{p}` as document key `{document_key(p)}`" for p in outputs],

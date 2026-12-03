@@ -88,7 +88,9 @@ START_RULE = (
     "You are deciding only whether this step may START (or which allowed route to take). The "
     "step itself judges quality. Proceed unless a person must decide something before the step "
     "can begin. Gate conditions (a promoted PRD, open blocking questions) apply only at the prd "
-    "gate."
+    "gate. Open questions or assumptions inside the artifacts are handled later in the lane "
+    "(run-readiness grills them). They are never a reason to escalate a start. Escalate a start "
+    "only if the step cannot begin at all without a person (for example a missing brief)."
 )
 
 

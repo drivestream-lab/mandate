@@ -482,6 +482,13 @@ NO_ASKING_RULE = (
 )
 """The line every step issue carries: people take part only through Mandate's notice-and-window,
 the decider's escalate and the hold label."""
+NO_DEFERRING_RULE = (
+    "Never write 'ask a person' or defer a decision to a person in the artifact. Record each "
+    "unresolved point as an assumption with your recommended choice and confidence, or as an "
+    "open question for run-readiness to grill. Mandate's policy decides when a person is needed."
+)
+BUILDER_SKILLS = frozenset({"write-outline", "write-prd"})
+"""The skills that write an artifact for the lane; they carry the no-deferring rule."""
 _CARD_SOURCE = re.compile(
     r"request_human_input|ask_user_questions|question[- ]card|interaction[- ]card|"
     r"\binteraction\s*(?:id\b|#|\d)|paperclip (?:question|card)",

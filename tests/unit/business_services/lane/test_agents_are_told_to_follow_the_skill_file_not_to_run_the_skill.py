@@ -55,3 +55,24 @@ def test_a_start_or_route_call_decides_only_whether_the_step_may_start() -> None
     # The gate's own call stays strict and does not carry the start rule.
     assert "may START" not in answer_rules(DecisionPointType.SIGN_GATE)
     assert "may START" not in answer_rules(DecisionPointType.AUTHORISE_ACTION)
+
+
+def test_the_start_rule_says_open_points_in_artifacts_are_never_a_reason_to_escalate() -> None:
+    for point in (DecisionPointType.START_STEP, DecisionPointType.ROUTE_OUTCOME):
+        text = answer_rules(point)
+        assert (
+            "Open questions or assumptions inside the artifacts are handled later in the lane "
+            "(run-readiness grills them). They are never a reason to escalate a start." in text
+        )
+        assert "Escalate a start only if the step cannot begin at all without a person" in text
+        assert "(for example a missing brief)" in text
+
+
+def test_builder_steps_never_defer_to_a_person_in_the_artifact_and_others_do_not_carry_it() -> None:
+    rule = (
+        "Never write 'ask a person' or defer a decision to a person in the artifact. Record each "
+        "unresolved point as an assumption with your recommended choice and confidence, or as an "
+        "open question for run-readiness to grill. Mandate's policy decides when a person is needed."
+    )
+    assert rule in _step("write-outline") and rule in _step("write-prd")
+    assert rule not in _step("run-readiness")
