@@ -16,6 +16,7 @@ from src.database.postgres.schema.ledger import ledger_entry_schema  # noqa: F40
 from src.database.postgres.schema.ledger import rewrite_permit_schema  # noqa: F401
 from src.database.postgres.schema.outbox import outbox_message_schema  # noqa: F401
 from src.database.postgres.schema.runner import work_item_schema  # noqa: F401
+from src.database.postgres.schema.fleet import fleet_schema  # noqa: F401
 
 target_metadata = postgres_metadata
 

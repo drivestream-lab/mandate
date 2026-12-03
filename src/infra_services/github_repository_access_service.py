@@ -44,3 +44,12 @@ class GitHubRepositoryAccessService(BaseInfraService):
             await self._github.read_repository(repo)
         except GitHubError as error:
             raise RepositoryAccessError(f"{repo}: {error}") from error
+
+    async def read_submodule_commit(self, repo: str, path: str, ref: str) -> str:
+        try:
+            entry = await self._github.read_repository_file(repo, path, ref)
+        except GitHubError as error:
+            raise RepositoryAccessError(f"{repo}/{path} at {ref}: {error}") from error
+        if entry.kind != "submodule":
+            raise RepositoryAccessError(f"{repo}/{path} at {ref} is not a submodule")
+        return entry.blob_sha

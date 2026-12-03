@@ -1,0 +1,157 @@
+"""Registering the sandbox programme enrols the PM-lane fleet in a real Paperclip company: exact
+personas, lane skills only, least rights read back, the hires recorded, then switched on. A second
+registration changes nothing."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.business_services.programmes.programme_readiness_service import ProgrammeReadinessService
+from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
+from src.infra_services.paperclip_company_client import company_client
+from src.infra_services.postgres_service import PostgresService
+from src.models.fleet_models import OnboardingStateType, RegisterProgrammeRequest
+from tests.contract.paperclip.paperclip_stack import MandateIdentity
+from src.models.ledger_models import StoredLedgerEntry
+from src.models.role_models import RoleAssignment
+from tests.journeys.enrol_a_fleet.support import (
+    META_REPO,
+    enrolment_service,
+    fleet_settings,
+)
+from tests.journeys.hire_a_role.support import role_service
+from tests.journeys.sign_a_gate.support import Services
+
+pytestmark = pytest.mark.req("REQ-05")
+_PERSONAS = Path(__file__).resolve().parents[3] / "personas"
+_HOLDER = "harness-user"
+
+
+async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
+    mandate_identity: MandateIdentity,
+    provisioner_key_file: Path,
+    postgres: PostgresService,
+    repository_access: GitHubRepositoryAccessService,
+    tmp_path: Path,
+) -> None:
+    settings = fleet_settings(
+        mandate_identity,
+        provisioner_key_file,
+        tmp_path / "coordinators",
+    )
+    service, paperclip, services = await enrolment_service(settings, postgres, repository_access)
+    request = RegisterProgrammeRequest(
+        meta_repo=META_REPO, paperclip_company_id=mandate_identity.company_id
+    )
+    try:
+        record, runs = await service.register(request, _HOLDER)
+        assert runs and record.state is OnboardingStateType.REGISTERING
+        done = await service.run(record.onboarding_id)
+        assert done.state is OnboardingStateType.READY, (done.reason, done.detail)
+        assert set(done.agent_ids) == {
+            "delivery-coordinator",
+            "product-manager.builder",
+            "product-manager.challenger",
+            "intent-decider.decider",
+        }
+
+        # Personas are the reviewed files, byte for byte; skills are the lane's, nothing else.
+        wanted = {
+            "product-manager.builder": (
+                "product-manager.builder.md",
+                {"write-outline", "write-prd"},
+            ),
+            "product-manager.challenger": ("product-manager.challenger.md", {"run-readiness"}),
+            "intent-decider.decider": ("intent-decider.md", {"sign-gate"}),
+        }
+        for key, (file_name, skills) in wanted.items():
+            agent_id = done.agent_ids[key]
+            live = await paperclip.instructions(agent_id, "AGENTS.md")
+            assert live is not None
+            assert live.content == (_PERSONAS / file_name).read_text(encoding="utf-8")
+            held = await paperclip.agent_skills(agent_id)
+            assert {e.key.rsplit("/", 1)[-1] for e in held.entries if e.desired} == skills
+            agent = await paperclip.agent(agent_id)
+            assert agent is not None
+            assert agent.status != "paused", "the fleet is switched on"
+            assert (
+                agent.permissions.can_create_agents,
+                agent.permissions.can_create_skills,
+                agent.permissions.can_assign_tasks,
+            ) == (False, False, False)
+            granted = {g.permission_key for g in agent.access.grants}
+            assert not granted & {
+                "agents:configure",
+                "skills:create",
+                "agents:suggest-changes",
+                "skills:suggest-changes",
+                "tasks:assign",
+            }
+            flags = (await paperclip.interactions(agent_id)).effective
+            assert (flags.can_assign_tasks_to_agents, flags.can_configure_other_agents) == (
+                False,
+                False,
+            )
+
+        # The Delivery Coordinator assigns and nothing else; its key is stored and nowhere else.
+        coordinator = await paperclip.agent(done.agent_ids["delivery-coordinator"])
+        assert coordinator is not None
+        assert coordinator.permissions.can_assign_tasks
+        assert {g.permission_key for g in coordinator.access.grants} >= {"tasks:assign"}
+        coordinator_flags = (await paperclip.interactions(coordinator.id)).effective
+        assert (
+            coordinator_flags.can_assign_tasks_to_agents,
+            coordinator_flags.can_configure_other_agents,
+        ) == (True, False)
+        policy, _ = await paperclip.skill_policy(mandate_identity.company_id)
+        assert policy.default_effect == "deny"
+        programme = await service.programme(done.programme)
+        assert programme is not None and programme.coordinator_key_file is not None
+        key_file = Path(programme.coordinator_key_file)
+        assert key_file.stat().st_mode & 0o777 == 0o600
+        key = key_file.read_text(encoding="utf-8").strip()
+        entries = [json.dumps(e.payload) for e in await _entries(services)]
+        assert not any(key in text for text in entries)
+        coordinator_client = company_client(settings, programme)
+        await coordinator_client.initialize()
+        try:
+            assert (await coordinator_client.get_own_agent()).id == coordinator.id
+            limits = await ProgrammeReadinessService(
+                coordinator_client, repository_access
+            ).mandate_agent_limits()
+            assert limits == []
+        finally:
+            await coordinator_client.close()
+
+        # The ledger: the states, one hire per agent, and fleet_enrolled last.
+        types = await services.entry_types()
+        assert types.count("fleet_enrolled") == 1
+        assert types.count("fleet_state") == 3
+        assert types.index("fleet_enrolled") > max(
+            i for i, t in enumerate(types) if t == "decision"
+        )
+        assigned = await _assignments(services, {_HOLDER})
+        assert sorted(a.role for a in assigned) == [
+            "intent-decider",
+            "product-manager",
+            "product-manager",
+        ]
+
+        # A second registration with the same inputs changes nothing.
+        before = await services.entry_types()
+        again, runs_again = await service.register(request, _HOLDER)
+        assert again.onboarding_id == record.onboarding_id and not runs_again
+        assert (await service.run(again.onboarding_id)).state is OnboardingStateType.READY
+        assert await services.entry_types() == before
+    finally:
+        await paperclip.close()
+
+
+async def _entries(services: Services) -> list[StoredLedgerEntry]:
+    async with services.postgres.get_session() as session:
+        return await services.repository.read_all(session)
+
+
+async def _assignments(services: Services, holders: set[str]) -> tuple[RoleAssignment, ...]:
+    return await role_service(services).assignments(frozenset(holders))

@@ -25,6 +25,10 @@ def worker_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PAPERCLIP_COMPANY_ID", "company")
     monkeypatch.setenv("PAPERCLIP_AGENT_ID", "agent")
     monkeypatch.setenv("PAPERCLIP_TOKEN_FILE", str(tmp_path / "paperclip-token"))
+    monkeypatch.setenv("FLEET_PAPERCLIP_BASE_URL", "http://paperclip.invalid")
+    monkeypatch.setenv("FLEET_PROVISIONER_KEY_FILE", str(tmp_path / "paperclip-token"))
+    monkeypatch.setenv("FLEET_COORDINATOR_KEYS_DIR", str(tmp_path / "coordinators"))
+    monkeypatch.setenv("FLEET_CATALOGUE_COMMIT", "a" * 40)
 
 
 def test_a_complete_wiring_passes_for_the_worker_and_the_app(worker_settings: None) -> None:

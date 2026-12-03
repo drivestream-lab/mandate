@@ -2,6 +2,7 @@
 
 from injector import Binder, Module, provider, singleton
 
+from src.business_services.fleet.fleet_onboarding_service import FleetOnboardingService
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
 from src.business_services.gates.gate_opening_service import GateOpeningService
 from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
@@ -33,8 +34,11 @@ from src.business_services.release.unguarded_merge_sweep_service import (
     UnguardedMergeSweepService,
 )
 from src.business_services.roles.role_service import RoleService
+from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.database.postgres.repository.outbox.outbox_repository import OutboxRepository
 from src.engine.kernel.clock import Clock
+from src.models.kernel_models import VersionStamp
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.infra_services.unwired_outbox_transport_service import UnwiredOutboxTransportService
@@ -80,3 +84,31 @@ class BusinessServicesModule(Module):
         self, paperclip: PaperclipService, repositories: RepositoryAccess
     ) -> ProgrammeFromMetaService:
         return ProgrammeFromMetaService(paperclip, repositories)
+
+    @singleton
+    @provider
+    def fleet_onboarding(
+        self,
+        provisioning: PaperclipProvisioningService,
+        repositories: RepositoryAccess,
+        ledger: LedgerAppendService,
+        roles: RoleService,
+        repository: FleetRepository,
+        postgres: PostgresService,
+    ) -> FleetOnboardingService:
+        return FleetOnboardingService(
+            provisioning, repositories, ledger, roles, repository, postgres, fleet_stamp()
+        )
+
+
+def fleet_stamp() -> VersionStamp:
+    """The stamp on what the fleet enrolment writes; the contract is each programme's own pin."""
+    return VersionStamp(
+        contract="pinned-per-programme",
+        block_versions=(),
+        skills=(),
+        rules="fleet-enrolment/1",
+        agent_setup="fleet-catalogue",
+        policy_revision="1",
+        mandate_release="0.1.0",
+    )

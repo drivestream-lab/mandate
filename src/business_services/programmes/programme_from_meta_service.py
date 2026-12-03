@@ -37,6 +37,11 @@ class RepositoryAccess(Protocol):
         """Return when the repo can be read; raise RepositoryAccessError with the cause."""
         ...
 
+    async def read_submodule_commit(self, repo: str, path: str, ref: str) -> str:
+        """The commit the submodule at `path` points to at the ref; raise RepositoryAccessError
+        when the path is not a submodule."""
+        ...
+
 
 class ProgrammeConfigError(BaseAppException):
     """The meta repo's programme configuration could not be read or is not valid."""

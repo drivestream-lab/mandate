@@ -1,0 +1,186 @@
+"""Pure rules that turn the catalogue, the lane and the personas into the plan of agents.
+
+The first rule that fails stops the plan, by name. The contract's names are unchanged; Mandate's
+own are in FleetRefusalType. No IO.
+"""
+
+import hashlib
+import json
+import uuid
+from collections.abc import Mapping
+
+from src.engine.fleet.lane_rules import HarnessProfile
+from src.engine.personas.persona_rules import PersonaRefusedError, parse_persona
+from src.models.fleet_models import (
+    Catalogue,
+    CatalogueRole,
+    FleetPlan,
+    FleetRefusalType,
+    FleetRefusedError,
+    Lane,
+    PlannedAgent,
+)
+from src.models.gate_models import GateClassType
+from src.models.persona_models import PersonaStanceType
+from src.models.role_models import ContractRoles, RoleBudget, RoleCard
+
+_NAMESPACE = uuid.UUID("6f1d3f0e-5b7a-4c1e-9a52-0d9c2a7b1e11")
+COORDINATOR_ROLE = "delivery-coordinator"
+"""Mandate's own agent. It is not a role of the contract."""
+
+
+def catalogue_digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def setup_id(programme: str, *parts: str) -> uuid.UUID:
+    """The same agent id for the same programme, role and stance, so a rerun finds its agents."""
+    return uuid.uuid5(_NAMESPACE, "/".join((programme, *parts)))
+
+
+def role_card(role: str, entry: CatalogueRole, lane: Lane) -> RoleCard:
+    """The role's card: the catalogue's text, the skills the lane gives the role."""
+    try:
+        gates = tuple(GateClassType(name) for name in entry.card.gates_held)
+    except ValueError as error:
+        raise FleetRefusedError(
+            FleetRefusalType.CARD_NOT_OF_ROLE, f"{role} holds a gate class that does not exist"
+        ) from error
+    return RoleCard(
+        role=role,
+        version=entry.card.version,
+        responsibilities=entry.card.responsibilities,
+        gates_held=gates,
+        skills=tuple(sorted(lane.skills_of(role))) or ("none",),
+        tools=entry.card.tools,
+        environments=entry.card.environments,
+        budget=RoleBudget(monthly_limit_cents=entry.card.budget_monthly_cents),
+    )
+
+
+def plan_fleet(
+    programme: str,
+    catalogue: Catalogue,
+    catalogue_text_digest: str,
+    lane: Lane,
+    roles: ContractRoles,
+    pinned_skills: frozenset[str],
+    profile: HarnessProfile,
+    persona_texts: Mapping[str, str],
+) -> FleetPlan:
+    """Check the catalogue against the lane and the pin, and plan every agent. Refuses by name."""
+    for role in catalogue.roles:
+        if role not in roles.names:
+            raise FleetRefusedError(
+                FleetRefusalType.UNKNOWN_ROLE, f"{role} is in the catalogue, not in the contract"
+            )
+    for role in lane.roles():
+        if role not in catalogue.roles:
+            raise FleetRefusedError(
+                FleetRefusalType.NO_BASELINE_FOR_ROLE,
+                f"the lane needs {role} and the catalogue has no entry for it",
+            )
+    allowed = pinned_skills & frozenset(profile.requirements_skills)
+    agents: list[PlannedAgent] = []
+    cards: dict[str, RoleCard] = {}
+    for role, entry in catalogue.roles.items():
+        assigned: set[str] = set()
+        cards[role] = _checked_card(role, entry, lane)
+        for stance, setup in entry.stances.items():
+            for skill in setup.skills_from_role:
+                if skill not in lane.skills_of(role):
+                    raise FleetRefusedError(
+                        FleetRefusalType.SKILL_NOT_OF_ROLE,
+                        f"{skill} is not a skill of {role} on the lane",
+                    )
+                if skill not in allowed:
+                    raise FleetRefusedError(
+                        FleetRefusalType.SKILL_NOT_PINNED,
+                        f"{skill} is not in both the pin's skills and the profile's requirements",
+                    )
+            assigned.update(setup.skills_from_role)
+            agents.append(
+                _planned(programme, role, entry, stance, cards[role], persona_texts, roles)
+            )
+        for skill in sorted(lane.skills_of(role) - assigned):
+            raise FleetRefusedError(
+                FleetRefusalType.ROLE_SKILL_UNASSIGNED,
+                f"{skill} is a skill of {role} on the lane and no stance holds it",
+            )
+    return FleetPlan(
+        catalogue_version=catalogue.version,
+        catalogue_digest=catalogue_text_digest,
+        agents=tuple(agents),
+        cards=cards,
+        coordinator_name=f"{programme} {COORDINATOR_ROLE}",
+        coordinator_setup_id=setup_id(programme, COORDINATOR_ROLE),
+    )
+
+
+def _checked_card(role: str, entry: CatalogueRole, lane: Lane) -> RoleCard:
+    card = role_card(role, entry, lane)
+    wanted = lane.gate_classes_of(role)
+    if frozenset(gate.value for gate in card.gates_held) != wanted:
+        raise FleetRefusedError(
+            FleetRefusalType.CARD_NOT_OF_ROLE,
+            f"the card of {role} holds {sorted(g.value for g in card.gates_held)}, "
+            f"the lane has it decide {sorted(wanted)}",
+        )
+    return card
+
+
+def _planned(
+    programme: str,
+    role: str,
+    entry: CatalogueRole,
+    stance: PersonaStanceType,
+    card: RoleCard,
+    persona_texts: Mapping[str, str],
+    roles: ContractRoles,
+) -> PlannedAgent:
+    setup = entry.stances[stance]
+    text = persona_texts.get(setup.persona)
+    if text is None:
+        raise FleetRefusedError(
+            FleetRefusalType.NO_BASELINE_FOR_ROLE,
+            f"{role} {stance.value} has no persona file {setup.persona}",
+        )
+    try:
+        persona = parse_persona(setup.persona.rsplit("/", 1)[-1], text, roles)
+    except PersonaRefusedError as error:
+        raise FleetRefusedError(FleetRefusalType.NO_BASELINE_FOR_ROLE, str(error)) from error
+    if persona.role != role or persona.stance is not stance:
+        raise FleetRefusedError(
+            FleetRefusalType.NO_BASELINE_FOR_ROLE,
+            f"{setup.persona} is for {persona.key}, not {role}.{stance.value}",
+        )
+    return PlannedAgent(
+        role=role,
+        stance=stance,
+        name=f"{programme} {role} {stance.value}",
+        setup_id=setup_id(programme, role, stance.value),
+        paperclip_role=entry.paperclip_role,
+        runtime=entry.runtime,
+        model=entry.model,
+        adapter_config=entry.adapter_config,
+        persona_file=setup.persona,
+        persona_version=persona.version,
+        persona_text=persona.content,
+        persona_hash=persona.content_hash,
+        skills=setup.skills_from_role,
+        budget_monthly_cents=entry.card.budget_monthly_cents,
+        rung=entry.card.rung,
+        card_digest=card.digest(),
+    )
+
+
+def input_digest(parts: Mapping[str, str]) -> str:
+    """The digest of what an enrolment was asked on; the same inputs give the same digest."""
+    return hashlib.sha256(
+        json.dumps(dict(parts), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def persona_held(planned_hash: str, planned_text: str, live_hash: str, live_text: str) -> bool:
+    """True when the instructions Paperclip reads back are the persona, by hash and by text."""
+    return live_hash == planned_hash and live_text == planned_text

@@ -396,6 +396,12 @@ class RoleService(BaseBusinessService):
             raise RefusedError(RefusalReasonType.SELF_DECISION, detail)
         return read.option_id
 
+    async def record_enrolment(self, record: DecisionRecord, stamp: VersionStamp) -> None:
+        """Record a hire made by enrolment from the fleet catalogue: no question is asked and no
+        deciding role is called, because the contract fixes the roles. A repeat that says the same
+        writes nothing."""
+        await self._ledger.record_decision_once(record, stamp, "the enrolment changed")
+
     async def assignments(self, holders: frozenset[str]) -> tuple[RoleAssignment, ...]:
         """Who is hired where, read from the ledger alone, trusting only the holders' decisions."""
         async with self._postgres.get_session() as session:

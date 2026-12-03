@@ -1,0 +1,204 @@
+"""Provisioning models: what Mandate reads from Paperclip's board API when it sets up a fleet.
+
+Camel case on the wire, unknown fields ignored. Requests are camel case with nothing unexpected.
+"""
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic.alias_generators import to_camel
+
+
+class _Wire(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, frozen=True, extra="ignore"
+    )
+
+
+class _Request(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, frozen=True, extra="forbid"
+    )
+
+    def to_json(self) -> str:
+        return self.model_dump_json(by_alias=True, exclude_none=True)
+
+
+class WhoAmI(_Wire):
+    user_id: str
+
+
+class GrantRecord(_Wire):
+    permission_key: str
+
+
+class MemberRecord(_Wire):
+    principal_id: str
+    grants: tuple[GrantRecord, ...] = ()
+
+
+class MemberList(_Wire):
+    members: tuple[MemberRecord, ...]
+
+
+class SecretProviderHealth(_Wire):
+    provider: str
+    status: str
+
+
+class SecretProviderReport(_Wire):
+    providers: tuple[SecretProviderHealth, ...]
+
+
+class AgentFlags(_Wire):
+    can_create_agents: bool = False
+    can_create_skills: bool = False
+    can_assign_tasks: bool = False
+
+
+class AgentAccess(_Wire):
+    grants: tuple[GrantRecord, ...] = ()
+
+
+class AgentDetail(_Wire):
+    """An agent as the board reads it, with what it may do."""
+
+    id: str
+    name: str
+    status: str
+    lifecycle_state: str
+    lifecycle_holds: tuple[str, ...] = ()
+    adapter_type: str
+    permissions: AgentFlags = AgentFlags()
+    access: AgentAccess = AgentAccess()
+    budget_monthly_cents: int = 0
+
+
+class InteractionFlags(_Wire):
+    can_assign_tasks_to_agents: bool
+    can_configure_other_agents: bool
+
+
+class InteractionReport(_Wire):
+    effective: InteractionFlags
+
+
+class SkillFileInventory(_Wire):
+    path: str
+
+
+class CompanySkill(_Wire):
+    id: str
+    key: str
+    slug: str
+    source_ref: str | None = None
+    source_locator: str | None = None
+    file_inventory: tuple[SkillFileInventory, ...] = ()
+
+
+class SkillFile(_Wire):
+    content: str
+
+
+class SkillImportResult(_Wire):
+    imported: tuple[CompanySkill, ...] = ()
+
+
+class AgentSkillEntry(_Wire):
+    key: str
+    desired: bool = False
+
+
+class AgentSkillReport(_Wire):
+    entries: tuple[AgentSkillEntry, ...] = ()
+
+
+class RevisionRef(_Wire):
+    id: str
+
+
+class InstructionsFile(_Wire):
+    content: str
+    content_hash: str
+    revision: RevisionRef | None = None
+
+    @property
+    def revision_id(self) -> str | None:
+        """The revision a later write is based on."""
+        return None if self.revision is None else self.revision.id
+
+
+class AdapterTestCheck(_Wire):
+    code: str
+
+
+class AdapterTestReport(_Wire):
+    status: str
+    checks: tuple[AdapterTestCheck, ...] = ()
+
+
+class AgentKeyRecord(_Wire):
+    token: str = Field(repr=False)
+
+
+class CreatedAgent(_Wire):
+    id: str
+    lifecycle_holds: tuple[str, ...] = ()
+
+
+class InstructionsBundle(_Request):
+    files: dict[str, str]
+    entry_file: str
+
+
+class CreateAgentRequest(_Request):
+    setup_id: str | None = None
+    setup_agent_id: str | None = None
+    name: str
+    role: str
+    title: str
+    adapter_type: str
+    adapter_config: dict[str, str]
+    budget_monthly_cents: int
+    metadata: dict[str, dict[str, str]]
+    desired_skills: tuple[str, ...] = ()
+    instructions_bundle: InstructionsBundle | None = None
+
+
+class AgentFlagsRequest(_Request):
+    can_create_agents: bool
+    can_create_skills: bool
+    can_assign_tasks: bool
+
+
+class InteractionFlagsRequest(_Request):
+    can_assign_tasks_to_agents: bool
+    can_configure_other_agents: bool
+
+
+class GrantChangeRequest(_Request):
+    permission_key: str
+    enabled: bool
+
+
+class SkillPolicyRequest(_Request):
+    schema_version: int = 1
+    expected_revision: int
+    default_effect: str
+    rules: tuple[dict[str, JsonValue], ...] = ()
+
+
+class InstructionsWrite(_Request):
+    path: str
+    content: str
+    base_revision_id: str | None = None
+
+
+class AdapterTestRequest(_Request):
+    adapter_config: dict[str, str]
+
+
+class KeyRequest(_Request):
+    name: str
+
+
+class SkillImportRequest(_Request):
+    source: str

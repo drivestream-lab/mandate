@@ -41,6 +41,7 @@ from src.models.ledger_models import (
     SealedCallRecord,
     StoredLedgerEntry,
 )
+from src.models.fleet_models import FleetEnrolledRecord, FleetStateRecord
 from src.models.readiness_models import ReadinessFactsRecord
 
 
@@ -182,6 +183,30 @@ class LedgerAppendService(BaseBusinessService):
         draft = LedgerEntryDraft(
             entry_id=uuid4(),
             entry_type=LedgerEntryType.READINESS_FACTS,
+            payload=record.model_dump(mode="json"),
+            version_stamp=stamp,
+        )
+        return await self._append(draft, None)
+
+    async def append_fleet_state(
+        self, record: FleetStateRecord, stamp: VersionStamp
+    ) -> StoredLedgerEntry:
+        """Record a change of an enrolment's state as the next entry."""
+        draft = LedgerEntryDraft(
+            entry_id=uuid4(),
+            entry_type=LedgerEntryType.FLEET_STATE,
+            payload=record.model_dump(mode="json"),
+            version_stamp=stamp,
+        )
+        return await self._append(draft, None)
+
+    async def append_fleet_enrolled(
+        self, record: FleetEnrolledRecord, stamp: VersionStamp
+    ) -> StoredLedgerEntry:
+        """Record that a programme's fleet is enrolled and switched on."""
+        draft = LedgerEntryDraft(
+            entry_id=uuid4(),
+            entry_type=LedgerEntryType.FLEET_ENROLLED,
             payload=record.model_dump(mode="json"),
             version_stamp=stamp,
         )
