@@ -226,9 +226,9 @@ def _settings_missing(error: BaseException | None) -> bool:
 async def initialize_api_clients(injector: Injector) -> tuple[str, ...]:
     """Open every API client that is configured; return the names of those that are not.
 
-    A client whose settings are absent is left closed and named (a route that needs it fails, and
-    the start-up says so); a client that is configured but cannot be opened (an unrecognised
-    release, an unreadable key) stops the start."""
+    A client whose settings are absent, or whose credential file is not there, is left closed and
+    named (a route that needs it fails, and the start-up says so); a client that is configured and
+    readable but refused (an unrecognised release, an unreachable service) stops the start."""
     unconfigured: list[str] = []
     for client_type in API_CLIENT_TYPES:
         try:
@@ -242,7 +242,17 @@ async def initialize_api_clients(injector: Injector) -> tuple[str, ...]:
             )
             unconfigured.append(client_type.__name__)
             continue
-        await client.initialize()
+        try:
+            await client.initialize()
+        except OSError as error:
+            # A credential file that is not there (the deploy stack has none): the API still
+            # serves what needs no client, and the start-up says which client is closed and why.
+            logger.error(
+                "API client cannot be opened; routes that need it will fail",
+                client=client_type.__name__,
+                error=str(error),
+            )
+            unconfigured.append(client_type.__name__)
     return tuple(unconfigured)
 
 
