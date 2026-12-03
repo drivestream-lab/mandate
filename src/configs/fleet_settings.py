@@ -56,6 +56,12 @@ class FleetSettings(BaseSettings):
         description="How long an enrolment may stay registering or provisioning before a run "
         "that died is taken over",
     )
+    require_shared_claude_account: bool = Field(
+        default=True,
+        description="Bind every Claude agent to the company's one shared Claude account, and wait "
+        "for a person to create it when the company has none. Off only where no account can exist "
+        "(a test stack): the agents' own connections are then left alone.",
+    )
     request_timeout_seconds: float = Field(default=60.0, gt=0)
     skills_repo_owner_url: str = Field(
         default="https://github.com/drivestream-lab",

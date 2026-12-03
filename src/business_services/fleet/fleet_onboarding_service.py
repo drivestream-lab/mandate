@@ -40,6 +40,19 @@ from src.engine.fleet.lane_rules import (
     read_harness_pin,
     read_profile,
 )
+from src.engine.fleet.reconcile_rules import (
+    CLAUDE_RUNTIME,
+    AiAccount,
+    LiveAgent,
+    SharedAccount,
+    SharedAccountProblem,
+    SharedAccountProblemType,
+    WantedAgent,
+    agent_drift,
+    changed_fields,
+    choose_shared_account,
+    repaired_runtime_config,
+)
 from src.engine.fleet.plan_rules import (
     catalogue_digest,
     claimable,
@@ -83,6 +96,7 @@ from src.models.fleet_models import (
     EnrolledAgentRecord,
     FleetEnrolledRecord,
     FleetPlan,
+    FleetRepairedRecord,
     FleetRefusalType,
     FleetRefusedError,
     FleetStateRecord,
@@ -95,6 +109,7 @@ from src.models.fleet_models import (
 )
 from src.models.kernel_models import VersionStamp
 from src.models.provisioning_models import (
+    UpdateAgentRequest,
     AgentDetail,
     AgentFlagsRequest,
     CreateAgentRequest,
@@ -124,8 +139,19 @@ class FleetRegistrationError(BaseAppException):
         super().__init__(code=code, message=detail, status_code=status_code)
 
 
+PINNED_SKILL_PREFIX = "github/"
+"""The skills Mandate manages on an agent are the ones imported from the pinned GitHub release;
+Paperclip's own built-in skills (a runtime adds them to its agents) are not Mandate's to compare
+or remove."""
+
+
 class _WaitingForHuman(Exception):
-    """A check that a person must fix; the agents stay paused."""
+    """A check that a person must fix; the agents stay paused. `reason` is the name the state
+    carries (what the person has to do)."""
+
+    def __init__(self, detail: str, reason: str = "adapter-test-not-passed") -> None:
+        super().__init__(detail)
+        self.reason = reason
 
 
 class _ClaimLost(Exception):
@@ -291,7 +317,7 @@ class FleetOnboardingService(BaseBusinessService):
             return await self._finish(
                 job,
                 OnboardingStateType.WAITING_FOR_HUMAN,
-                "adapter-test-not-passed",
+                waiting.reason,
                 str(waiting),
             )
         except _ClaimLost:
@@ -413,21 +439,40 @@ class FleetOnboardingService(BaseBusinessService):
         # 6a. The pinned skills are in the company before any agent asks for them.
         skill_files, skill_keys = await self._pinned_skills(company, inputs)
         await self._beat(job)
-        # 3. The Delivery Coordinator, then 4 to 7 for each agent of the fleet.
-        coordinator_id = await self._coordinator(job, plan, inputs.catalogue)
+        # 3. The Delivery Coordinator, paused; then each agent of the fleet, paused.
+        coordinator_id, coordinator_existed = await self._coordinator(job, plan, inputs.catalogue)
         agent_ids["delivery-coordinator"] = coordinator_id
         await self._beat(job)
         agents: dict[str, AgentDetail] = {}
+        existed: dict[str, bool] = {}
+        for planned in plan.agents:
+            key = f"{planned.role}.{planned.stance.value}"
+            found, existed[key] = await self._ensure_paused_agent(job, planned, skill_keys)
+            agent_ids[key] = found.id
+            agents[key] = found
+            await self._beat(job)
+        # The company's one shared Claude account, which every Claude agent is bound to.
+        shared = await self._shared_account(company)
+        # 4 to 7, and the repair of whatever drifted: each agent is put back to the catalogue, in
+        # place and read back, and what drifted is recorded.
+        await self._repair(
+            job,
+            coordinator_id,
+            "delivery-coordinator",
+            _coordinator_wanted(plan, inputs.catalogue),
+            coordinator_existed,
+            skill_files,
+            skill_keys,
+        )
         digests: dict[str, str] = {}
         for planned in plan.agents:
             key = f"{planned.role}.{planned.stance.value}"
-            found = await self._ensure_paused_agent(job, planned, skill_keys)
-            agent_ids[key] = found.id
+            await self._repair(
+                job, agents[key].id, key, _agent_wanted(planned, skill_keys, shared, self._settings),
+                existed[key], skill_files, skill_keys, planned,
+            )  # fmt: skip
+            digests[key] = skills_digest({slug: skill_files[slug] for slug in planned.skills})
             await self._beat(job)
-            await self._set_persona(found.id, planned)
-            digests[key] = await self._check_skills(found.id, planned, skill_files, skill_keys)
-            await self._least_rights(found.id, coordinator=False)
-            agents[key] = found
         # 8. Runtime ready: a report only. A failure waits for a person; nothing is resumed.
         await self._runtime_ready(company, inputs.catalogue)
         await self._beat(job)
@@ -560,7 +605,9 @@ class FleetOnboardingService(BaseBusinessService):
 
     # Steps 3 and 4 -------------------------------------------------------------------------
 
-    async def _coordinator(self, job: "_Job", plan: FleetPlan, catalogue: Catalogue) -> str:
+    async def _coordinator(
+        self, job: "_Job", plan: FleetPlan, catalogue: Catalogue
+    ) -> tuple[str, bool]:
         record = job.record
         coordinator = catalogue.delivery_coordinator
         body = CreateAgentRequest(
@@ -575,8 +622,7 @@ class FleetOnboardingService(BaseBusinessService):
                 _MANDATE_METADATA: {"programme": record.programme, "role": "delivery-coordinator"}
             },
         )
-        agent = await self._ensure_agent(job, str(plan.coordinator_setup_id), body)
-        await self._least_rights(agent.id, coordinator=True)
+        agent, existed = await self._ensure_agent(job, str(plan.coordinator_setup_id), body)
         key_file = (
             Path(self._settings.coordinator_keys_dir).expanduser()
             / record.company_id
@@ -591,17 +637,18 @@ class FleetOnboardingService(BaseBusinessService):
             await self._repository.set_coordinator(
                 session, record.programme, agent.id, str(key_file)
             )
-        return agent.id
+        return agent.id, existed
 
     async def _ensure_agent(
         self, job: "_Job", setup_id: str, body: CreateAgentRequest
-    ) -> AgentDetail:
-        """The agent with this id, created paused if it is new, and paused with the manual hold
+    ) -> tuple[AgentDetail, bool]:
+        """The agent with this id (and whether it was there already), created paused if it is new, and paused with the manual hold
         either way: a new agent leaves its paused state by itself once Paperclip verified it. A
         failure at any point pauses it (best effort) before the error goes on."""
         company = job.record.company_id
         try:
             found = await self._paperclip.agent(setup_id)
+            existed = found is not None
             if found is None:
                 created = await self._paperclip.create_agent(company, body)
                 if created.lifecycle_holds:
@@ -616,7 +663,7 @@ class FleetOnboardingService(BaseBusinessService):
                     current is not None
                     and paused_problem(current.status, current.lifecycle_holds) is None
                 ):
-                    return current
+                    return current, existed
                 if attempt % _BEAT_EVERY == _BEAT_EVERY - 1:
                     await self._beat(job)
                 await asyncio.sleep(_SETTLE_SECONDS)
@@ -635,7 +682,7 @@ class FleetOnboardingService(BaseBusinessService):
         job: "_Job",
         planned: PlannedAgent,
         skill_keys: dict[str, str],
-    ) -> AgentDetail:
+    ) -> tuple[AgentDetail, bool]:
         record = job.record
         body = CreateAgentRequest(
             setup_id=str(planned.setup_id),
@@ -662,26 +709,6 @@ class FleetOnboardingService(BaseBusinessService):
         return await self._ensure_agent(job, str(planned.setup_id), body)
 
     # Step 5 --------------------------------------------------------------------------------
-
-    async def _set_persona(self, agent_id: str, planned: PlannedAgent) -> None:
-        live = await self._paperclip.instructions(agent_id, PERSONA_ENTRY_FILE)
-        if live is None or live.content_hash != planned.persona_hash:
-            await self._paperclip.write_instructions(
-                agent_id,
-                InstructionsWrite(
-                    path=PERSONA_ENTRY_FILE,
-                    content=planned.persona_text,
-                    base_revision_id=None if live is None else live.revision_id,
-                ),
-            )
-        back = await self._paperclip.instructions(agent_id, PERSONA_ENTRY_FILE)
-        if back is None or not persona_held(
-            planned.persona_hash, planned.persona_text, back.content_hash, back.content
-        ):
-            raise FleetRefusedError(
-                FleetRefusalType.PERSONA_DIGEST_MISMATCH,
-                f"{planned.role}.{planned.stance.value}: Paperclip holds different text than {planned.persona_file}",
-            )
 
     # Step 6 --------------------------------------------------------------------------------
 
@@ -716,23 +743,152 @@ class FleetOnboardingService(BaseBusinessService):
                 files[slug][entry.path] = expected
         return files, keys
 
-    async def _check_skills(
+    # Repair ---------------------------------------------------------------------------------
+
+    async def _shared_account(self, company: str) -> SharedAccount | None:
+        """The company's one active shared Claude account, or None when none is required. None
+        existing waits for a person (the agents are paused); two are refused by name."""
+        if not self._settings.require_shared_claude_account:
+            return None
+        listing = await self._paperclip.ai_accounts(company)
+        choice = choose_shared_account(
+            [
+                AiAccount(
+                    id=a.id,
+                    grant_id=a.grant_id,
+                    provider=a.provider,
+                    method=a.method,
+                    ownership=a.ownership,
+                    status=a.status,
+                )
+                for a in listing.connections
+            ]
+        )
+        if isinstance(choice, SharedAccountProblem):
+            if choice.kind is SharedAccountProblemType.NONE:
+                raise _WaitingForHuman(choice.detail, reason=choice.kind.value)
+            raise FleetRefusedError(FleetRefusalType.AMBIGUOUS_SHARED_ACCOUNT, choice.detail)
+        return choice
+
+    async def _live(self, agent_id: str, planned: PlannedAgent | None) -> LiveAgent:
+        detail = await self._paperclip.agent(agent_id)
+        if detail is None:
+            raise FleetRefusedError(FleetRefusalType.UNEXPECTED_AGENT, f"agent {agent_id} vanished")
+        report = await self._paperclip.agent_skills(agent_id)
+        persona = (
+            None
+            if planned is None
+            else await self._paperclip.instructions(agent_id, PERSONA_ENTRY_FILE)
+        )
+        return LiveAgent(
+            name=detail.name,
+            adapter_type=detail.adapter_type,
+            adapter_config=detail.adapter_config,
+            runtime_config=detail.runtime_config,
+            desired_skills=frozenset(
+                e.key for e in report.entries if e.desired and e.key.startswith(PINNED_SKILL_PREFIX)
+            ),
+            persona_hash=None if persona is None else persona.content_hash,
+            rights=agent_rights(
+                detail.model_copy(
+                    update={
+                        "permissions": detail.permissions.model_copy(
+                            update={"can_assign_tasks": bool(detail.permissions.can_assign_tasks)}
+                        )
+                    }
+                ),
+                await self._paperclip.interactions(agent_id),
+            ),
+            rights_reported=detail.permissions.can_assign_tasks is not None,
+        )
+
+    async def _repair(
         self,
+        job: "_Job",
         agent_id: str,
-        planned: PlannedAgent,
+        key: str,
+        wanted: WantedAgent,
+        existed: bool,
         skill_files: dict[str, dict[str, str]],
         skill_keys: dict[str, str],
-    ) -> str:
-        report = await self._paperclip.agent_skills(agent_id)
-        held = {e.key for e in report.entries if e.desired}
-        wanted = {skill_keys[slug] for slug in planned.skills}
-        if held != wanted:
-            raise FleetRefusedError(
-                FleetRefusalType.SKILL_NOT_OF_ROLE,
-                f"{planned.role}.{planned.stance.value} holds {sorted(held)}, "
-                f"the lane and the pin give it {sorted(wanted)}",
+        planned: PlannedAgent | None = None,
+    ) -> None:
+        """Put one agent back to the catalogue, in place (never deleted), and read it back.
+
+        What had drifted is recorded for an agent that was there before; a new agent has nothing
+        to report. A repair Paperclip does not hold is refused by name."""
+        live = await self._live(agent_id, planned)
+        drift = agent_drift(live, wanted)
+        if not drift:
+            return
+        fields = changed_fields(drift)
+        runtime_changed = bool(fields & {"runtime", "model", "adapter-config"})
+        update = UpdateAgentRequest(
+            name=wanted.name if "name" in fields else None,
+            adapter_type=wanted.runtime if "runtime" in fields else None,
+            adapter_config=(
+                {**({"model": wanted.model} if wanted.model else {}), **wanted.adapter_config}
+                if runtime_changed
+                else None
+            ),
+            runtime_config=(
+                repaired_runtime_config(live.runtime_config, wanted)
+                if fields & {"ai-connection", "runtime"} and wanted.manage_binding
+                else None
+            ),
+        )
+        if update.model_dump(exclude_none=True):
+            await self._paperclip.update_agent(agent_id, update)
+        if "skills" in fields:
+            await self._paperclip.sync_skills(agent_id, tuple(sorted(wanted.skills)), "replace")
+            held = (await self._live(agent_id, planned)).desired_skills
+            if held - wanted.skills:
+                # A replace keeps a stale key Paperclip cannot resolve; it is removed by name.
+                await self._paperclip.sync_skills(
+                    agent_id, tuple(sorted(held - wanted.skills)), "remove"
+                )
+        if "persona" in fields and planned is not None:
+            held = await self._paperclip.instructions(agent_id, PERSONA_ENTRY_FILE)
+            await self._paperclip.write_instructions(
+                agent_id,
+                InstructionsWrite(
+                    path=PERSONA_ENTRY_FILE,
+                    content=planned.persona_text,
+                    base_revision_id=None if held is None else held.revision_id,
+                ),
             )
-        return skills_digest({slug: skill_files[slug] for slug in planned.skills})
+        if "rights" in fields:
+            await self._least_rights(agent_id, coordinator=wanted.coordinator)
+        again = agent_drift(await self._live(agent_id, planned), wanted)
+        if again:
+            raise FleetRefusedError(
+                FleetRefusalType.REPAIR_NOT_HELD,
+                f"{key}: still drifted after the repair: "
+                + "; ".join(
+                    f"{i.field} holds {i.found[:500]}, wanted {i.wanted[:500]}" for i in again
+                ),
+            )
+        if planned is not None:
+            back = await self._paperclip.instructions(agent_id, PERSONA_ENTRY_FILE)
+            if back is None or not persona_held(
+                planned.persona_hash, planned.persona_text, back.content_hash, back.content
+            ):
+                raise FleetRefusedError(
+                    FleetRefusalType.PERSONA_DIGEST_MISMATCH,
+                    f"{planned.role}.{planned.stance.value}: Paperclip holds different text than "
+                    f"{planned.persona_file}",
+                )
+        if existed:
+            await self._ledger.append_fleet_repaired(
+                FleetRepairedRecord(
+                    programme=job.record.programme,
+                    onboarding_id=job.record.onboarding_id,
+                    agent_key=key,
+                    agent_id=agent_id,
+                    drifted=drift,
+                ),
+                self._stamp,
+            )
 
     # Step 7 --------------------------------------------------------------------------------
 
@@ -804,44 +960,43 @@ class FleetOnboardingService(BaseBusinessService):
             for agent_id in everyone:
                 await self._switched_on(job, agent_id)
             await self._beat(job)
-            await self._ledger.append_fleet_enrolled(
-                FleetEnrolledRecord(
-                    programme=record.programme,
-                    company_id=record.company_id,
-                    onboarding_id=record.onboarding_id,
-                    meta_commit=record.meta_commit,
-                    skills_commit=inputs.skills_commit,
-                    catalogue_version=plan.catalogue_version,
-                    catalogue_digest=plan.catalogue_digest,
-                    coordinator_agent_id=coordinator_id,
-                    agents=tuple(
-                        EnrolledAgentRecord(
-                            role=a.role,
-                            stance=a.stance.value,
-                            agent_id=agent_ids[f"{a.role}.{a.stance.value}"],
-                            model=a.model,
-                            persona_hash=a.persona_hash,
-                            skills_digest=digests[f"{a.role}.{a.stance.value}"],
-                            card_digest=a.card_digest,
-                            hire_digest=hires[f"{a.role}.{a.stance.value}"],
-                        )
-                        for a in plan.agents
-                    ),
-                    checks=(
-                        "pin",
-                        "lane",
-                        "secrets-key",
-                        "provisioner-grants",
-                        "skill-policy-closed",
-                        "persona-read-back",
-                        "skills-byte-equal",
-                        "least-rights",
-                        "adapter-test",
-                        "hires",
-                    ),
+            enrolled = FleetEnrolledRecord(
+                programme=record.programme,
+                company_id=record.company_id,
+                onboarding_id=record.onboarding_id,
+                meta_commit=record.meta_commit,
+                skills_commit=inputs.skills_commit,
+                catalogue_version=plan.catalogue_version,
+                catalogue_digest=plan.catalogue_digest,
+                coordinator_agent_id=coordinator_id,
+                agents=tuple(
+                    EnrolledAgentRecord(
+                        role=a.role,
+                        stance=a.stance.value,
+                        agent_id=agent_ids[f"{a.role}.{a.stance.value}"],
+                        model=a.model,
+                        persona_hash=a.persona_hash,
+                        skills_digest=digests[f"{a.role}.{a.stance.value}"],
+                        card_digest=a.card_digest,
+                        hire_digest=hires[f"{a.role}.{a.stance.value}"],
+                    )
+                    for a in plan.agents
                 ),
-                self._stamp,
+                checks=(
+                    "pin",
+                    "lane",
+                    "secrets-key",
+                    "provisioner-grants",
+                    "skill-policy-closed",
+                    "persona-read-back",
+                    "skills-byte-equal",
+                    "least-rights",
+                    "adapter-test",
+                    "hires",
+                ),
             )
+            if not await self._ledger.fleet_enrolled_unchanged(enrolled):
+                await self._ledger.append_fleet_enrolled(enrolled, self._stamp)
         except _ClaimLost:
             raise
         except BaseException:
@@ -867,7 +1022,8 @@ class FleetOnboardingService(BaseBusinessService):
         )
         raise FleetRefusedError(
             FleetRefusalType.AGENT_NOT_SWITCHED_ON,
-            f"agent {agent_id} stayed paused after resume: {seen}",
+            f"agent {agent_id} stayed paused after resume: {seen}"
+            + (f" (budget {current.budget_monthly_cents})" if current is not None else ""),
         )
 
     # State ---------------------------------------------------------------------------------
@@ -899,3 +1055,38 @@ class FleetOnboardingService(BaseBusinessService):
         )
         async with self._postgres.get_session() as session:
             return await self._repository.get_onboarding(session, record.onboarding_id) or record
+
+
+def _agent_wanted(
+    planned: PlannedAgent,
+    skill_keys: dict[str, str],
+    shared: SharedAccount | None,
+    settings: FleetSettings,
+) -> WantedAgent:
+    claude = planned.runtime == CLAUDE_RUNTIME
+    return WantedAgent(
+        name=planned.name,
+        runtime=planned.runtime,
+        model=planned.model,
+        adapter_config=planned.adapter_config,
+        skills=frozenset(skill_keys[slug] for slug in planned.skills),
+        persona_hash=planned.persona_hash,
+        coordinator=False,
+        binding=None if shared is None else shared.binding(),
+        manage_binding=claude and settings.require_shared_claude_account,
+    )
+
+
+def _coordinator_wanted(plan: FleetPlan, catalogue: Catalogue) -> WantedAgent:
+    coordinator = catalogue.delivery_coordinator
+    return WantedAgent(
+        name=plan.coordinator_name,
+        runtime=coordinator.runtime,
+        model=None,
+        adapter_config=coordinator.adapter_config,
+        skills=frozenset(),
+        persona_hash=None,
+        coordinator=True,
+        binding=None,
+        manage_binding=True,
+    )

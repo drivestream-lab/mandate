@@ -55,6 +55,7 @@ def _env(
         "FLEET_CATALOGUE_COMMIT": "a" * 40,
         "JWT_ALGORITHM": "HS256",
         "JWT_SECRET_KEY": secret,
+        "FLEET_REQUIRE_SHARED_CLAUDE_ACCOUNT": "false",
         "LANE_STEP_TIMEOUT_SECONDS": "4",
         "LANE_POLL_SECONDS": "1",
     }.items():

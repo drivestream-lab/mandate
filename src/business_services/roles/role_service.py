@@ -31,6 +31,7 @@ from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.gate_models import BriefOption, GateBrief, GateClassType, OpenedGate
 from src.models.kernel_models import VersionStamp
+from src.models.fleet_models import FleetEnrolledRecord
 from src.models.ledger_models import (
     CorrectionRecord,
     DecisionOption,
@@ -179,12 +180,16 @@ ENROLMENT_EVIDENCE = "enrolment"
 def _is_hiring_decision(
     record: DecisionRecord,
     programme: str,
+    role: str,
     holders: frozenset[str],
     enrolments: Mapping[str, tuple[str, str]],
+    enrolled: Mapping[str, frozenset[tuple[str, str]]],
 ) -> bool:
     """A hiring decision carries the role card as evidence and was made by a gate holder, or is the
-    hire of an enrolment that reached ready: its onboarding is on this programme and was registered
-    by the very person the decision names (the registrant is the one who hired, KD's design)."""
+    hire of an enrolment that is ready: its onboarding is on this programme, was registered by the
+    very person the decision names (the registrant is the one who hired, KD's design), and its
+    `fleet_enrolled` entry lists this agent in this role. The decision's own claims are not enough.
+    """
     if not any(item.kind == ROLE_CARD_EVIDENCE for item in record.evidence):
         return False
     if record.actor in holders:
@@ -192,8 +197,21 @@ def _is_hiring_decision(
     return any(
         item.kind == ENROLMENT_EVIDENCE
         and enrolments.get(item.reference) == (programme, record.actor)
+        and (record.target_version, role) in enrolled.get(item.reference, frozenset())
         for item in record.evidence
     )
+
+
+def _enrolled_agents(entries: Sequence[StoredLedgerEntry]) -> dict[str, frozenset[tuple[str, str]]]:
+    """Each enrolment's agents and roles, as its `fleet_enrolled` entry recorded them."""
+    found: dict[str, frozenset[tuple[str, str]]] = {}
+    for entry in entries:
+        if entry.entry_type == LedgerEntryType.FLEET_ENROLLED:
+            record = FleetEnrolledRecord.model_validate(entry.payload)
+            found[str(record.onboarding_id)] = frozenset(
+                (agent.agent_id, agent.role) for agent in record.agents
+            )
+    return found
 
 
 def current_assignments(
@@ -206,6 +224,7 @@ def current_assignments(
     decision that cites a role card and was made by a holder counts; any other entry whose role
     looks like a hiring is ignored."""
     latest: dict[tuple[str, str, str], tuple[str, str]] = {}
+    enrolled = _enrolled_agents(entries)
     for entry in sorted(entries, key=lambda item: item.sequence):
         if entry.entry_type == LedgerEntryType.DECISION:
             record = DecisionRecord.model_validate(entry.payload)
@@ -217,7 +236,7 @@ def current_assignments(
         if (
             len(parts) == 3
             and parts[0] == _HIRED
-            and _is_hiring_decision(record, parts[1], holders, enrolments or {})
+            and _is_hiring_decision(record, parts[1], parts[2], holders, enrolments or {}, enrolled)
         ):
             card = next(item for item in record.evidence if item.kind == ROLE_CARD_EVIDENCE)
             latest[(record.target_version, parts[1], parts[2])] = (record.choice, card.digest)

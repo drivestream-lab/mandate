@@ -138,12 +138,18 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
             "product-manager",
         ]
 
-        # A second registration with the same inputs changes nothing.
+        # A second registration with no drift reconciles and changes nothing: no repair is
+        # recorded, no new hire, no second fleet_enrolled, and the agents are the same agents.
         before = await services.entry_types()
         again, runs_again = await service.register(request, _HOLDER)
-        assert again.onboarding_id == record.onboarding_id and not runs_again
+        assert again.onboarding_id == record.onboarding_id and runs_again
         assert (await service.run(again.onboarding_id)).state is OnboardingStateType.READY
-        assert await services.entry_types() == before
+        after = await services.entry_types()
+        assert after.count("fleet_repaired") == 0
+        assert after.count("fleet_enrolled") == before.count("fleet_enrolled") == 1
+        assert after.count("decision") == before.count("decision")
+        again_state = await service.state(done.programme)
+        assert again_state is not None and again_state.agent_ids == done.agent_ids
     finally:
         await paperclip.close()
 
