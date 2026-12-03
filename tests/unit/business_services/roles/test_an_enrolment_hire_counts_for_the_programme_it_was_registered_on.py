@@ -3,12 +3,13 @@ configured holders (the live setting) it still places the agent when its onboard
 on that programme and was registered by that person, and only then. Pure-function test."""
 
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from src.business_services.roles.role_service import ENROLMENT_EVIDENCE, current_assignments
 from src.models.kernel_models import NamedVersion, VersionStamp
+from src.models.fleet_models import EnrolledAgentRecord, FleetEnrolledRecord
 from src.models.ledger_models import (
     DecisionOption,
     DecisionRecord,
@@ -32,8 +33,48 @@ _STAMP = VersionStamp(
 _ONBOARDING = "7a8d9ef0-0000-4000-8000-000000000001"
 
 
+def _enrolled(role: str = "product-manager", agent_id: str = "agent-1") -> StoredLedgerEntry:
+    """The enrolment's own record of who it enrolled, as the ledger holds it."""
+    record = FleetEnrolledRecord(
+        programme="alpha",
+        company_id="c",
+        onboarding_id=UUID(_ONBOARDING),
+        meta_commit="1" * 40,
+        skills_commit="2" * 40,
+        catalogue_version="1",
+        catalogue_digest="3" * 64,
+        coordinator_agent_id="coordinator",
+        agents=(
+            EnrolledAgentRecord(
+                role=role,
+                stance="builder",
+                agent_id=agent_id,
+                model="m",
+                persona_hash="4" * 64,
+                skills_digest="5" * 64,
+                card_digest="6" * 64,
+                hire_digest="7" * 64,
+            ),
+        ),
+        checks=("x",),
+    )
+    return StoredLedgerEntry(
+        sequence=0,
+        entry_id=uuid4(),
+        entry_type=LedgerEntryType.FLEET_ENROLLED,
+        payload=record.model_dump(mode="json"),
+        version_stamp=_STAMP,
+        previous_hash=None,
+        entry_hash=None,
+        recorded_at=datetime(2026, 12, 3, tzinfo=UTC),
+    )
+
+
 def _hire(
-    programme: str = "alpha", role: str = "product-manager", actor: str = "person-1"
+    programme: str = "alpha",
+    role: str = "product-manager",
+    actor: str = "person-1",
+    enrolment_evidence: bool = True,
 ) -> StoredLedgerEntry:
     record = DecisionRecord(
         actor=actor,
@@ -44,7 +85,15 @@ def _hire(
         reasons=("enrolled",),
         evidence=(
             EvidenceReference(kind="role-card", reference=f"{role}@v1", digest="a" * 64),
-            EvidenceReference(kind=ENROLMENT_EVIDENCE, reference=_ONBOARDING, digest="b" * 64),
+            *(
+                (
+                    EvidenceReference(
+                        kind=ENROLMENT_EVIDENCE, reference=_ONBOARDING, digest="b" * 64
+                    ),
+                )
+                if enrolment_evidence
+                else ()
+            ),
         ),
         target_version="agent-1",
         workflow_version="w1",
@@ -65,7 +114,7 @@ def _hire(
 
 def test_an_enrolment_hire_places_the_agent_with_no_configured_holders() -> None:
     ready = {_ONBOARDING: ("alpha", "person-1")}
-    placed = current_assignments([_hire()], frozenset(), ready)
+    placed = current_assignments([_enrolled(), _hire()], frozenset(), ready)
     assert [(a.agent_id, a.programme, a.role) for a in placed] == [
         ("agent-1", "alpha", "product-manager")
     ]
@@ -73,7 +122,25 @@ def test_an_enrolment_hire_places_the_agent_with_no_configured_holders() -> None
 
 def test_it_places_nobody_unless_its_enrolment_is_ready_on_that_programme_by_that_person() -> None:
     entry = _hire()
-    assert current_assignments([entry], frozenset(), {}) == ()  # the enrolment never reached ready
-    assert current_assignments([entry], frozenset(), {_ONBOARDING: ("beta", "person-1")}) == ()
-    assert current_assignments([entry], frozenset(), {_ONBOARDING: ("alpha", "person-2")}) == ()
-    assert current_assignments([entry], frozenset(), {"other": ("alpha", "person-1")}) == ()
+    both = [_enrolled(), entry]
+    assert current_assignments(both, frozenset(), {}) == ()  # never ready, or later failed: dropped
+    assert current_assignments(both, frozenset(), {_ONBOARDING: ("beta", "person-1")}) == ()
+    assert current_assignments(both, frozenset(), {_ONBOARDING: ("alpha", "person-2")}) == ()
+    assert current_assignments(both, frozenset(), {"other": ("alpha", "person-1")}) == ()
+
+
+def test_a_registrant_with_a_role_card_but_no_enrolment_evidence_places_nobody() -> None:
+    ready = {_ONBOARDING: ("alpha", "person-1")}
+    bare = _hire(enrolment_evidence=False)
+    assert current_assignments([_enrolled(), bare], frozenset(), ready) == ()
+
+
+def test_a_hire_the_enrolment_did_not_record_for_that_agent_and_role_places_nobody() -> None:
+    ready = {_ONBOARDING: ("alpha", "person-1")}
+    # The decision claims agent-1 as a product-manager; the enrolment enrolled someone else, or
+    # enrolled agent-1 in another role, or enrolled nobody (no fleet_enrolled entry).
+    assert current_assignments([_enrolled(agent_id="agent-2"), _hire()], frozenset(), ready) == ()
+    assert (
+        current_assignments([_enrolled(role="intent-decider"), _hire()], frozenset(), ready) == ()
+    )
+    assert current_assignments([_hire()], frozenset(), ready) == ()
