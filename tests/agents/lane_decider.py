@@ -84,7 +84,7 @@ def main() -> int:
             "option": choice,
             "reasons": [f"{choice} follows from the facts Mandate computed"],
             "evidence_cited": ["facts"],
-            "stamp": _ALLOWED_STAMP if mode == "sign_ok" else stamp,
+            "stamp": _ALLOWED_STAMP if mode == "sign_ok" else (_STAMP if mode == "sign" else stamp),
         }
         body = "```json\n" + json.dumps(call) + "\n```"
     call_paperclip("POST", f"/api/issues/{issue_id}/comments", {"body": body})
