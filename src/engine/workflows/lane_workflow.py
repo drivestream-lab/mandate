@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel, ConfigDict
@@ -20,6 +21,8 @@ with workflow.unsafe.imports_passed_through():
     from src.models.workflow_activity_models import (
         ActivityNameType,
         LaneBlockResult,
+        LaneFailInput,
+        LaneFailResult,
         LaneIntakeInput,
         LaneReleasedResult,
         LaneRunInput,
@@ -30,6 +33,11 @@ with workflow.unsafe.imports_passed_through():
 _SHORT = timedelta(minutes=5)
 _STEP = timedelta(hours=3)
 _HOLD_POLL = timedelta(seconds=5)
+_HOLD_POLL_MAX = timedelta(seconds=60)
+_WAITS_BEFORE_NEW_RUN = 120
+"""A long wait for a person starts a new run now and then, so its history stays small."""
+_HEARTBEAT = timedelta(seconds=45)
+"""A worker killed hard stops beating; the block is tried again within this time."""
 _RETRIES = RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=2))
 _ONCE = RetryPolicy(maximum_attempts=1)
 """A block that failed in a way the walk could not name is not tried again blindly: it stops."""
@@ -61,6 +69,21 @@ class LaneWorkflow:
 
     @workflow.run
     async def run(self, start: LaneInput) -> LaneState:
+        try:
+            return await self._walk(start)
+        except ActivityError as error:
+            # An activity ran out of attempts: the item is marked failed with the reason (on its
+            # row and in the ledger) before the workflow ends, so it never stays `running`.
+            await workflow.execute_activity(
+                ActivityNameType.LANE_FAIL.value,
+                LaneFailInput(work_item_id=start.work_item_id, reason=str(error.cause or error)),
+                result_type=LaneFailResult,
+                start_to_close_timeout=_SHORT,
+                retry_policy=_RETRIES,
+            )
+            raise
+
+    async def _walk(self, start: LaneInput) -> LaneState:
         state = start.state
         if state is None:
             assert start.request is not None
@@ -75,6 +98,7 @@ class LaneWorkflow:
                     ),
                     result_type=LaneStateResult,
                     start_to_close_timeout=_SHORT,
+                    heartbeat_timeout=_HEARTBEAT,
                     retry_policy=_ONCE,
                 )
             ).state
@@ -101,6 +125,7 @@ class LaneWorkflow:
                 LaneRunInput(plan=plan),
                 result_type=LaneStateResult,
                 start_to_close_timeout=_STEP,
+                heartbeat_timeout=_HEARTBEAT,
                 retry_policy=_RETRIES,
             )
         ).state
@@ -109,12 +134,17 @@ class LaneWorkflow:
         workflow.continue_as_new(LaneInput(work_item_id=state.work_item_id, state=state))
 
     async def _wait_for_a_person(self, state: LaneState) -> LaneState:
-        """Wait until a person resumes the item, or, for a hold, until the label is gone."""
+        """Wait until a person resumes the item, or, for a hold, until the label is gone. The poll
+        backs off, and after a while a new run takes over, so the history stays small."""
         held = (state.waiting_reason or "").startswith("held")
-        while not self._resume:
+        interval = _HOLD_POLL
+        for _ in range(_WAITS_BEFORE_NEW_RUN):
+            if self._resume:
+                break
             try:
-                await workflow.wait_condition(lambda: self._resume, timeout=_HOLD_POLL)
+                await workflow.wait_condition(lambda: self._resume, timeout=interval)
             except TimeoutError:
+                interval = min(interval * 2, _HOLD_POLL_MAX)
                 if (
                     held
                     and (
@@ -128,6 +158,8 @@ class LaneWorkflow:
                     ).released
                 ):
                     break
+        else:
+            workflow.continue_as_new(LaneInput(work_item_id=state.work_item_id, state=state))
         self._resume = False
         return (
             await workflow.execute_activity(

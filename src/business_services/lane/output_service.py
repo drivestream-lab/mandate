@@ -59,10 +59,12 @@ class AgentOutputService(BaseBusinessService):
             if text is not None and len(text.encode("utf-8")) <= MAX_FILE_BYTES:
                 return text, "workspace"
         document = await self._paperclip.read_document(issue_id, key)
-        if document is None or agent_id not in (
-            document.updated_by_agent_id,
-            document.created_by_agent_id,
-        ):
+        editor = (
+            None
+            if document is None
+            else (document.updated_by_agent_id or document.created_by_agent_id)
+        )
+        if document is None or editor != agent_id:
             return None
         text = document.text
         if text is None or len(text.encode("utf-8")) > MAX_FILE_BYTES:

@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import Boolean, Column, ForeignKey, TIMESTAMP, Text, UUID, func
+from sqlalchemy import Boolean, Column, ForeignKey, Index, TIMESTAMP, Text, UUID, func
 from sqlalchemy.dialects.postgresql import JSONB
 
 from src.database.postgres.schema.base_postgres_schema import PostgresBaseModel
@@ -18,7 +18,10 @@ class WorkItemSchema(PostgresBaseModel):
     """
 
     __tablename__ = "work_items"
-    __table_args__ = {"schema": RUNNER_SCHEMA}
+    __table_args__ = (
+        Index("work_items_initiative_id", "initiative_id", unique=True),
+        {"schema": RUNNER_SCHEMA},
+    )
 
     work_item_id = Column(UUID(as_uuid=True), nullable=False, unique=True, default=uuid.uuid4)
     state = Column(Text, nullable=False)
@@ -28,7 +31,7 @@ class WorkItemSchema(PostgresBaseModel):
     stopped_by = Column(Text, nullable=True)
     programme = Column(Text, nullable=True)
     kind = Column(Text, nullable=True)
-    initiative_id = Column(Text, nullable=True, unique=True)
+    initiative_id = Column(Text, nullable=True)
     brief = Column(Text, nullable=True)
     """The brief as written by the person: untrusted text, stored as data and never run."""
     lane_status = Column(Text, nullable=True)

@@ -3,7 +3,12 @@ walk before any agent is asked; readiness that never settles stops at escalate a
 contract allows; an agent that is not hired, and a kind the lane does not walk, are refused."""
 
 import asyncio
+import json
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -13,7 +18,8 @@ from src.engine.lane.lane_rules import LaneRefusedError
 from src.models.lane_models import LaneStatusType, NewWorkItemRequest
 from tests.journeys.assignment_watch.support import META_REPO
 from tests.journeys.journey_support import AppCredentials
-from tests.journeys.walk_the_pm_lane.conftest import Lane, make_worker
+from tests.journeys.walk_the_pm_lane.assembly import make_worker
+from tests.journeys.walk_the_pm_lane.conftest import Lane
 from tests.journeys.walk_the_pm_lane.support import (
     assert_nothing_twice,
     start,
@@ -26,22 +32,57 @@ pytestmark = [pytest.mark.req("REQ-23"), pytest.mark.gate_app_only]
 _STOPPED = {LaneStatusType.COMPLETE, LaneStatusType.FAILED, LaneStatusType.WAITING_FOR_HUMAN}
 
 
-async def test_a_worker_killed_mid_walk_resumes_and_makes_nothing_twice(
-    lane: Lane, test_app_credentials: AppCredentials
+def _spawn_worker(lane: Lane, spec: Path) -> subprocess.Popen[str]:
+    """A lane worker in its own process, built over the same stack, for a journey to kill."""
+    spec.write_text(
+        json.dumps(
+            {
+                "paperclip": lane.paperclip_settings,
+                "temporal": lane.temporal,
+                "queue": lane.queue,
+                "agents": {
+                    f"{role}|{stance}": agent for (role, stance), agent in lane.agents.items()
+                },
+                "holders": sorted(lane.holders),
+                "branch_prefix": lane.branch_prefix,
+            }
+        )
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-m", "tests.journeys.walk_the_pm_lane.worker_process"],
+        env={**os.environ, "LANE_WORKER_SPEC": str(spec)},
+        cwd=Path(__file__).resolve().parents[3],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    ready = process.stdout.readline()
+    assert "worker ready" in ready, ready
+    return process
+
+
+async def test_a_worker_killed_hard_mid_walk_resumes_and_makes_nothing_twice(
+    lane: Lane, test_app_credentials: AppCredentials, tmp_path: Path
 ) -> None:
+    first = _spawn_worker(lane, tmp_path / "spec.json")
     item = await start(lane)
-    async with make_worker(lane.client, lane.queue, lane.service):
-        deadline = time.monotonic() + 240
-        while time.monotonic() < deadline:
-            state = await stored(lane, item)
-            if state is not None and state.node == "write-prd":
-                break
-            await asyncio.sleep(1)
-        else:
-            raise AssertionError("the walk never reached write-prd")
-    # The first worker is gone, possibly in the middle of a block. A new one picks the item up.
-    async with make_worker(lane.client, lane.queue, lane.service):
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        state = await stored(lane, item)
+        if state is not None and state.node == "write-prd":
+            break
+        await asyncio.sleep(1)
+    else:
+        first.kill()
+        raise AssertionError("the walk never reached write-prd")
+    first.kill()  # SIGKILL: no shutdown, no goodbye; the block in flight is simply gone
+    first.wait()
+    second = _spawn_worker(lane, tmp_path / "spec2.json")
+    try:
         done = await until(lane, item, _STOPPED)
+    finally:
+        second.kill()
+        second.wait()
     assert done.status is LaneStatusType.COMPLETE, (done.waiting_reason, done.history)
     token = test_app_credentials.installation_token((META_REPO,))
     await assert_nothing_twice(lane, item, done, token)

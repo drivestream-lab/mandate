@@ -77,7 +77,7 @@ from src.models.lane_models import (
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
 from src.models.paperclip_models import NewIssue, NewLabel
 from src.models.signoff_models import MANDATE_ACTOR
-from src.models.work_item_models import WorkItemStart
+from src.models.work_item_models import WorkItemStart, WorkItemStop
 
 LANE_KIND = "initiative"
 """The one kind whose graph this lane walks; the others are refused at intake."""
@@ -326,6 +326,7 @@ class LaneService(BaseBusinessService):
                 pin, state.meta_repo, state.branch, self._settings.base_branch,
                 state.work_item_id, state.initiative_id, state.node, visit, handoff, files,
                 drop_at=_drop_at(state, mode),
+                only=frozenset(_mode_outputs(state, mode, [])) if _mode_restricted(state, mode) else None,
             )  # fmt: skip
         except LaneRefusedError as error:
             return await self._failed(pin, state, str(error))
@@ -417,6 +418,10 @@ class LaneService(BaseBusinessService):
                 pin, state, state.meta_repo, self._settings.base_branch, ctx, plan.notice,
                 self._stamp, self._allowed_stamp(pin, state, decider_role), visit,
             )  # fmt: skip
+            if result.hard:
+                return await self._finish(
+                    state, LaneStatusType.FAILED, f"prd gate: {result.reason}"
+                )
             if not result.merged:
                 return await self._wait(state, f"prd gate: {result.reason}")
             return await self._advance(
@@ -462,6 +467,10 @@ class LaneService(BaseBusinessService):
         if not title or not body_from:
             return await self._wait(
                 state, "the handoff gave no title or body-from for the pull request"
+            )
+        if body_from != readiness_paths(pin.contract, state.initiative_id).prd_path:
+            return await self._wait(
+                state, f"the handoff's body-from {body_from} is not the promoted PRD"
             )
         body = await self._forge_github.read_file_text(state.meta_repo, body_from, state.branch)
         forge = node.forge
@@ -514,6 +523,28 @@ class LaneService(BaseBusinessService):
         )
         await self._transition(resumed, state.node, state.node, "resumed by a person")
         return await self._save(_note(resumed, "resumed"))
+
+    async def fail(self, work_item_id: str, reason: str) -> None:
+        """The workflow gave up on this item (an activity ran out of attempts): the item is failed
+        with the reason on its row and in the ledger, and stopped in the runner, so it never stays
+        `running` for a walk that has ended. An item that never reached its row has nothing to mark.
+        """
+        async with self._postgres.get_session() as session:
+            stored = await self._items.lane(session, UUID(work_item_id))
+        if stored is None or stored.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
+            return
+        failed = stored.state.model_copy(
+            update={"status": LaneStatusType.FAILED, "waiting_reason": reason[:300]}
+        )
+        await self._transition(failed, failed.node, failed.node, f"workflow failed: {reason[:150]}")
+        async with self._postgres.transaction() as session:
+            await self._items.save_lane(session, _note(failed, f"failed: {reason[:80]}"))
+            await self._items.stop(
+                session,
+                WorkItemStop(
+                    work_item_id=UUID(work_item_id), reason=reason[:300], stopped_by="mandate"
+                ),
+            )
 
     async def view(self, work_item_id: str) -> WorkItemView | None:
         async with self._postgres.get_session() as session:
@@ -786,6 +817,12 @@ def _mode_outputs(state: LaneState, mode: str | None, allowed: list[str]) -> lis
         else f"docs/prd/{state.initiative_id}/{n}.md"
     )
     return [wanted]
+
+
+def _mode_restricted(state: LaneState, mode: str | None) -> bool:
+    """write-prd's mode fixes what a hop may write: a draft or revise writes its candidate only,
+    and only a promote writes the promoted PRD."""
+    return state.node == "write-prd" and mode is not None
 
 
 def _drop_at(state: LaneState, mode: str | None) -> str | None:

@@ -12,7 +12,12 @@ from fastapi import APIRouter
 from src.business_services.lane.work_item_query_service import WorkItemQueryService
 from src.di.dependency_container import provide_service
 from src.exceptions.app_exceptions import BaseAppException, NotFoundError
-from src.infra_services.temporal_lane_client_service import TemporalLaneClient
+from src.infra_services.temporal_lane_client_service import (
+    LaneClosedError,
+    LaneUnknownError,
+    LaneWorkflowStateType,
+    TemporalLaneClient,
+)
 from src.models.lane_models import (
     LaneStatusType,
     NewWorkItemRequest,
@@ -51,15 +56,27 @@ async def read_work_item(work_item_id: UUID) -> WorkItemView:
     view = await provide_service(WorkItemQueryService).view(work_item_id)
     if view is not None:
         return view
-    reason = await provide_service(TemporalLaneClient).failure(str(work_item_id))
-    if reason is not None:
+    client = provide_service(TemporalLaneClient)
+    state = await client.state_of(str(work_item_id))
+    if state is LaneWorkflowStateType.RUNNING:
+        return WorkItemView(work_item_id=str(work_item_id), status=LaneStatusType.STARTING)
+    if state is LaneWorkflowStateType.FAILED:
         return WorkItemView(
-            work_item_id=str(work_item_id), status=LaneStatusType.FAILED, waiting_reason=reason
+            work_item_id=str(work_item_id),
+            status=LaneStatusType.FAILED,
+            waiting_reason=await client.failure(str(work_item_id)),
         )
     raise NotFoundError("work item", work_item_id)
 
 
 @router.post("/work-items/{work_item_id}/resume", status_code=202)
 async def resume_work_item(work_item_id: UUID) -> dict[str, str]:
-    await provide_service(TemporalLaneClient).resume(str(work_item_id))
+    try:
+        await provide_service(TemporalLaneClient).resume(str(work_item_id))
+    except LaneUnknownError as error:
+        raise NotFoundError("work item", work_item_id) from error
+    except LaneClosedError as error:
+        raise WorkItemRefusedError(
+            "work-item-closed", f"{work_item_id} has ended; it cannot be resumed", 409
+        ) from error
     return {"work_item_id": str(work_item_id), "resume": "sent"}

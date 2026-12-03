@@ -7,12 +7,22 @@ seconds. The cycle is the whole one: a readiness round that needs input, one tha
 rival, the decider naming n, the promote, a passing readiness, the pull request and the gate.
 """
 
+from uuid import UUID
+
 import pytest
 
+from src.business_services.gates.reviewers_scope_service import ReviewersScopeService
+from src.business_services.gates.reviewers_service import ReviewersService
+from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
+from src.models.gate_models import PullRequestRef
 from src.models.lane_models import LaneStatusType
+from src.models.ledger_models import RungType
+from src.models.signoff_models import GateIdType, GateRule
 from tests.journeys.journey_support import AppCredentials
 from tests.journeys.assignment_watch.support import META_REPO
-from tests.journeys.walk_the_pm_lane.conftest import Lane, make_worker
+from tests.journeys.walk_the_pm_lane.assembly import make_worker
+from tests.journeys.walk_the_pm_lane.conftest import Lane
 from tests.journeys.walk_the_pm_lane.support import (
     assert_nothing_twice,
     github_get,
@@ -24,7 +34,7 @@ pytestmark = [pytest.mark.req("REQ-23"), pytest.mark.gate_app_only]
 
 
 async def test_a_brief_walks_write_outline_to_a_merged_prd(
-    lane: Lane, test_app_credentials: AppCredentials
+    lane: Lane, test_app_credentials: AppCredentials, github_app: GitHubAppService
 ) -> None:
     async with make_worker(lane.client, lane.queue, lane.service):
         item = await start(lane)
@@ -64,4 +74,37 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
     kinds = await lane.services.entry_types()
     assert "readiness_facts" in kinds and kinds.count("decision") > decided
     await assert_nothing_twice(lane, item, done, token)
+
+    # The producers REVIEWERS compares the signer with are the agents of the hops, never the
+    # decider: a decision issue is not a hop.
+    producers = await ReviewersScopeService(
+        GitHubRepositoryAccessService(github_app),
+        lane.services.repository,
+        lane.items,
+        lane.postgres,
+        lane.services.ledger,
+    ).producers(UUID(item))
+    assert producers == {
+        lane.agents[("product-manager", "builder")],
+        lane.agents[("product-manager", "challenger")],
+    }
+    ref = PullRequestRef(repo=META_REPO, number=done.pr_number or 0)
+    snapshot = await github_app.read_pull_request(ref)
+    rule = GateRule(
+        gate=GateIdType.PRD,
+        branch="develop",
+        rung=RungType.L2,
+        holders=frozenset({await github_app.app_login()}),
+        artifact_paths=(f"docs/prd/{done.initiative_id}.md",),
+        deciding_role=decider,
+    )
+    signer = await github_app.app_login()
+    assert (
+        ReviewersService.signer_authorship_failure(snapshot, rule, signer, frozenset(), producers)
+        is None
+    )
+    refused = ReviewersService.signer_authorship_failure(
+        snapshot, rule, signer, frozenset(), producers | {decider}
+    )
+    assert refused is not None and refused.startswith("author-is-decider")
     assert (await lane.services.ledger.verify()).is_intact

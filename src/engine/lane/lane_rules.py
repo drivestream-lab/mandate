@@ -243,6 +243,7 @@ def workspace_commit_plan(
     initiative: str,
     handoff: Handoff,
     offered_files: dict[str, str],
+    only: frozenset[str] | None = None,
 ) -> tuple[dict[str, str], tuple[str, ...]]:
     """What the forge commits after a content hop: (files, refusals).
 
@@ -256,7 +257,10 @@ def workspace_commit_plan(
     if policy == "disabled":
         return {}, ()
     requested = handoff.forge.includable if handoff.forge else ()
-    accepted, refused = split_includable(requested, allowed_paths(contract, node, initiative))
+    allowed = allowed_paths(contract, node, initiative)
+    if only is not None:
+        allowed = allowed & only
+    accepted, refused = split_includable(requested, allowed)
     refusals = [f"{path} is not includable for {node_id}" for path in refused]
     if len(accepted) > MAX_INCLUDABLE_FILES:
         refusals.append(f"{len(accepted)} files are more than {MAX_INCLUDABLE_FILES}")

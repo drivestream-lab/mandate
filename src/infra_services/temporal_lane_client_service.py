@@ -2,7 +2,9 @@
 failed. It connects on first use, so the API starts without Temporal being up."""
 
 from injector import NoInject, inject
-from temporalio.client import Client, WorkflowFailureError
+from enum import StrEnum
+
+from temporalio.client import Client, RPCError, RPCStatusCode, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.contrib.pydantic import pydantic_data_converter
 
@@ -12,6 +14,21 @@ from src.infra_services.base_infra_service import BaseInfraService
 from src.models.lane_models import NewWorkItemRequest
 
 WORKFLOW_ID_PREFIX = "lane-"
+
+
+class LaneWorkflowStateType(StrEnum):
+    RUNNING = "running"
+    FAILED = "failed"
+    CLOSED = "closed"
+    UNKNOWN = "unknown"
+
+
+class LaneUnknownError(Exception):
+    """Temporal has no workflow for this work item id."""
+
+
+class LaneClosedError(Exception):
+    """The item's workflow has ended, so there is nothing to resume."""
 
 
 class TemporalLaneClient(BaseInfraService):
@@ -58,7 +75,30 @@ class TemporalLaneClient(BaseInfraService):
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
         )
 
+    async def state_of(self, work_item_id: str) -> LaneWorkflowStateType:
+        """Where the item's workflow is: running, failed, closed (ended without failing), or
+        unknown when Temporal has no workflow for the id."""
+        client = await self._ready()
+        try:
+            description = await client.get_workflow_handle(
+                f"{WORKFLOW_ID_PREFIX}{work_item_id}"
+            ).describe()
+        except RPCError as error:
+            if error.status is RPCStatusCode.NOT_FOUND:
+                return LaneWorkflowStateType.UNKNOWN
+            raise
+        name = "" if description.status is None else description.status.name
+        if name == "RUNNING":
+            return LaneWorkflowStateType.RUNNING
+        return LaneWorkflowStateType.FAILED if name == "FAILED" else LaneWorkflowStateType.CLOSED
+
     async def resume(self, work_item_id: str) -> None:
+        """Tell a waiting item to go on; an item whose workflow has ended cannot be resumed."""
+        state = await self.state_of(work_item_id)
+        if state is LaneWorkflowStateType.UNKNOWN:
+            raise LaneUnknownError(work_item_id)
+        if state is not LaneWorkflowStateType.RUNNING:
+            raise LaneClosedError(work_item_id)
         client = await self._ready()
         await client.get_workflow_handle(f"{WORKFLOW_ID_PREFIX}{work_item_id}").signal(
             LaneWorkflow.resume
@@ -68,8 +108,7 @@ class TemporalLaneClient(BaseInfraService):
         """Why the item's workflow failed (a refusal before the item was stored), or None."""
         client = await self._ready()
         handle = client.get_workflow_handle(f"{WORKFLOW_ID_PREFIX}{work_item_id}")
-        description = await handle.describe()
-        if description.status is None or description.status.name != "FAILED":
+        if await self.state_of(work_item_id) is not LaneWorkflowStateType.FAILED:
             return None
         try:
             await handle.result()

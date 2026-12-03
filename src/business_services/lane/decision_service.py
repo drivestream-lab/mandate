@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.reviewers_scope_service import DECISION_STEP_PREFIX
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.configs.lane_settings import LaneSettings
@@ -314,7 +315,7 @@ class DecisionService(BaseBusinessService):
         """Create (or find) the decision issue for this ask, record the assignment first, assign
         the decider, and wait for its answer. Returns (issue id, the answer text or None)."""
         step = decision_key(ctx.node, ctx.visit, ask)
-        node = f"decide-{ctx.node}-a{ask}"
+        node = f"{DECISION_STEP_PREFIX}{ctx.node}-a{ask}"
         issue = await self._find_issue(ctx, node)
         run = await self._paperclip.open_run(ctx.work_item_id, step)
         if issue is None:

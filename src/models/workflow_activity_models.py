@@ -21,6 +21,7 @@ class ActivityNameType(StrEnum):
     LANE_RUN_BLOCK = "lane.run_block"
     LANE_HOLD_RELEASED = "lane.hold_released"
     LANE_RESUME = "lane.resume"
+    LANE_FAIL = "lane.fail"
 
 
 class ActivityInput(BaseModel):
@@ -76,3 +77,14 @@ class LaneRunInput(ActivityInput):
 
 class LaneReleasedResult(ActivityOutput):
     released: bool
+
+
+class LaneFailInput(ActivityInput):
+    """An item whose workflow gave up: which one, and why."""
+
+    work_item_id: str
+    reason: str
+
+
+class LaneFailResult(ActivityOutput):
+    """Nothing to say: the item is marked."""

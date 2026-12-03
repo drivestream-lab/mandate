@@ -10,6 +10,7 @@ read again before the decision and before the merge; either one stops it.
 """
 
 from dataclasses import dataclass
+from uuid import UUID
 from datetime import UTC, datetime
 
 from injector import inject
@@ -28,7 +29,9 @@ from src.engine.lane.lane_rules import visit_cap
 from src.engine.workflows.contract_rules import readiness_paths
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
+from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract
+from src.models.reviewers_models import ReviewersProgramme
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
@@ -61,6 +64,8 @@ class GateResult:
     reason: str
     head: str | None = None
     merge_commit: str | None = None
+    hard: bool = False
+    """True for a stop no person can fix by waiting: the rung is wrong (`left_to_merger`)."""
 
 
 class PrdGateService(BaseBusinessService):
@@ -76,6 +81,7 @@ class PrdGateService(BaseBusinessService):
         facts: ReadinessFactsService,
         merges: MergeService,
         checks_ledger: LedgerAppendService,
+        wiring: AssignmentWatchWiring,
     ) -> None:
         super().__init__()
         self._github = github
@@ -85,6 +91,7 @@ class PrdGateService(BaseBusinessService):
         self._facts = facts
         self._merges = merges
         self._ledger = checks_ledger
+        self._wiring = wiring
 
     async def run(
         self,
@@ -182,12 +189,31 @@ class PrdGateService(BaseBusinessService):
             stamp,
             "the deciding role changed its decision",
         )
+        # The producers REVIEWERS compares the signer with are the agents of the item's hops, read
+        # from the ledger (a decision issue is not a hop, so the decider is never one of them).
+        reviewers = ReviewersProgramme(
+            meta_repo=meta_repo,
+            meta_commit=await self._forge_github.read_branch_tip(meta_repo, base),
+            programme=state.programme,
+            work_item_id=UUID(state.work_item_id),
+            holders=self._wiring.holders,
+        )
         settled = await self._merges.settle(
-            self._github, ref, rule, stamp, readiness=ReadinessRequirement(self._facts, paths)
+            self._github,
+            ref,
+            rule,
+            stamp,
+            readiness=ReadinessRequirement(self._facts, paths),
+            reviewers=reviewers,
         )
         if settled.state is MergeStateType.MERGED:
             return GateResult(True, settled.reason, head2, settled.merge_commit)
-        return GateResult(False, f"{settled.state.value}: {settled.reason}", head2)
+        return GateResult(
+            False,
+            f"{settled.state.value}: {settled.reason}",
+            head2,
+            hard=settled.state is MergeStateType.LEFT_TO_MERGER,
+        )
 
     async def _stopped(
         self, ctx: DecisionContext, notice: NoticePosted, ref: PullRequestRef

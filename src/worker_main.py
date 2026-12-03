@@ -39,6 +39,7 @@ from src.di.dependency_container import (
 from src.di.wiring import WiringScopeType, verify_wiring
 from src.engine.workflows.assignment_watch_workflow import AssignmentWatchWorkflow
 from src.engine.workflows.lane_workflow import LaneWorkflow
+from src.infra_services.activity_heartbeat import with_heartbeat
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -50,6 +51,8 @@ from src.models.workflow_activity_models import (
     AssignmentWatchInput,
     AssignmentWatchResult,
     LaneBlockResult,
+    LaneFailInput,
+    LaneFailResult,
     LaneIntakeInput,
     LaneReleasedResult,
     LaneRunInput,
@@ -66,8 +69,10 @@ async def sweep_step_assignments(payload: AssignmentWatchInput) -> AssignmentWat
 
 
 async def lane_intake(payload: LaneIntakeInput) -> LaneStateResult:
-    state = await provide_service(LaneService).intake(
-        payload.work_item_id, payload.programme, payload.request, payload.meta_repo
+    state = await with_heartbeat(
+        provide_service(LaneService).intake(
+            payload.work_item_id, payload.programme, payload.request, payload.meta_repo
+        )
     )
     return LaneStateResult(state=state)
 
@@ -77,7 +82,14 @@ async def lane_begin_block(payload: LaneStateInput) -> LaneBlockResult:
 
 
 async def lane_run_block(payload: LaneRunInput) -> LaneStateResult:
-    return LaneStateResult(state=await provide_service(LaneService).run_block(payload.plan))
+    return LaneStateResult(
+        state=await with_heartbeat(provide_service(LaneService).run_block(payload.plan))
+    )
+
+
+async def lane_fail(payload: LaneFailInput) -> LaneFailResult:
+    await provide_service(LaneService).fail(payload.work_item_id, payload.reason)
+    return LaneFailResult()
 
 
 async def lane_hold_released(payload: LaneStateInput) -> LaneReleasedResult:
@@ -97,6 +109,7 @@ ACTIVITY_REGISTRY: dict[ActivityNameType, ActivityHandler] = {
     ActivityNameType.LANE_RUN_BLOCK: lane_run_block,
     ActivityNameType.LANE_HOLD_RELEASED: lane_hold_released,
     ActivityNameType.LANE_RESUME: lane_resume,
+    ActivityNameType.LANE_FAIL: lane_fail,
 }
 
 

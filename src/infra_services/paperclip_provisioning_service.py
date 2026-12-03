@@ -237,16 +237,20 @@ class PaperclipProvisioningService(BaseInfraService):
         This is the one extra use of the provisioner's key beyond enrolment: the pinned release
         guards the file-resources routes with a board check, so the Coordinator's key is refused.
         None when the file or the workspace is not there, or is not text. The text is untrusted."""
-        response = await self._send(
-            "GET",
-            f"/api/issues/{issue_id}/file-resources/content",
-            params={"path": path},
-            allow={401, 403, 404, 422},
-        )
-        if response.status_code >= 300:
-            return None
+        chunks: list[bytes] = []
+        size = 0
+        async with self._ready().stream(
+            "GET", f"/api/issues/{issue_id}/file-resources/content", params={"path": path}
+        ) as response:
+            if response.status_code >= 300:
+                return None
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > MAX_WORKSPACE_READ_BYTES:
+                    return None  # an answer this large is not a PRD; it is never read whole
+                chunks.append(chunk)
         try:
-            body = _WorkspaceFile.model_validate_json(response.content)
+            body = _WorkspaceFile.model_validate_json(b"".join(chunks))
         except ValidationError:
             return None
         return body.content.data if body.content.encoding == "utf8" else None
@@ -312,6 +316,10 @@ class _WorkspaceFile(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     content: _WorkspaceContent
+
+
+MAX_WORKSPACE_READ_BYTES = 600_000
+"""The most one workspace read may bring back (the file cap, with room for the answer's envelope)."""
 
 
 def _short(response: httpx.Response) -> str:

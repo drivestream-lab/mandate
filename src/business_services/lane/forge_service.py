@@ -52,11 +52,13 @@ class ForgeService(BaseBusinessService):
         handoff: Handoff,
         attached: Mapping[str, str],
         drop_at: str | None = None,
+        only: frozenset[str] | None = None,
     ) -> ForgeCommitResult | None:
-        """Commit the allowed files of this hop, and delete what the contract drops at `drop_at`.
+        """Commit the allowed files of this hop (and, when `only` is given, only those of the hop's
+        mode), and delete what the contract drops at `drop_at`.
         None when the pin says disabled or optional with nothing to publish. A refusal raises."""
         files, refusals = workspace_commit_plan(
-            pin.contract, pin.workflow, node_id, initiative, handoff, dict(attached)
+            pin.contract, pin.workflow, node_id, initiative, handoff, dict(attached), only
         )
         if refusals:
             raise LaneRefusedError("; ".join(refusals))
