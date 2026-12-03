@@ -7,7 +7,7 @@ own are in FleetRefusalType. No IO.
 import hashlib
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from src.engine.fleet.lane_rules import HarnessProfile
 from src.engine.personas.persona_rules import PersonaRefusedError, parse_persona
@@ -18,10 +18,12 @@ from src.models.fleet_models import (
     FleetRefusalType,
     FleetRefusedError,
     Lane,
+    OnboardingStateType,
     PlannedAgent,
 )
 from src.models.gate_models import GateClassType
 from src.models.persona_models import PersonaStanceType
+from src.models.provisioning_models import CompanySkill
 from src.models.role_models import ContractRoles, RoleBudget, RoleCard
 
 _NAMESPACE = uuid.UUID("6f1d3f0e-5b7a-4c1e-9a52-0d9c2a7b1e11")
@@ -33,9 +35,10 @@ def catalogue_digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def setup_id(programme: str, *parts: str) -> uuid.UUID:
-    """The same agent id for the same programme, role and stance, so a rerun finds its agents."""
-    return uuid.uuid5(_NAMESPACE, "/".join((programme, *parts)))
+def setup_id(company_id: str, programme: str, *parts: str) -> uuid.UUID:
+    """The same agent id for the same company, programme, role and stance, so a rerun finds its
+    agents. Paperclip's agent ids are global, so the company is part of the id."""
+    return uuid.uuid5(_NAMESPACE, "/".join((company_id, programme, *parts)))
 
 
 def role_card(role: str, entry: CatalogueRole, lane: Lane) -> RoleCard:
@@ -60,6 +63,7 @@ def role_card(role: str, entry: CatalogueRole, lane: Lane) -> RoleCard:
 
 def plan_fleet(
     programme: str,
+    company_id: str,
     catalogue: Catalogue,
     catalogue_text_digest: str,
     lane: Lane,
@@ -100,7 +104,9 @@ def plan_fleet(
                     )
             assigned.update(setup.skills_from_role)
             agents.append(
-                _planned(programme, role, entry, stance, cards[role], persona_texts, roles)
+                _planned(
+                    programme, company_id, role, entry, stance, cards[role], persona_texts, roles
+                )
             )
         for skill in sorted(lane.skills_of(role) - assigned):
             raise FleetRefusedError(
@@ -113,7 +119,7 @@ def plan_fleet(
         agents=tuple(agents),
         cards=cards,
         coordinator_name=f"{programme} {COORDINATOR_ROLE}",
-        coordinator_setup_id=setup_id(programme, COORDINATOR_ROLE),
+        coordinator_setup_id=setup_id(company_id, programme, COORDINATOR_ROLE),
     )
 
 
@@ -131,6 +137,7 @@ def _checked_card(role: str, entry: CatalogueRole, lane: Lane) -> RoleCard:
 
 def _planned(
     programme: str,
+    company_id: str,
     role: str,
     entry: CatalogueRole,
     stance: PersonaStanceType,
@@ -158,7 +165,7 @@ def _planned(
         role=role,
         stance=stance,
         name=f"{programme} {role} {stance.value}",
-        setup_id=setup_id(programme, role, stance.value),
+        setup_id=setup_id(company_id, programme, role, stance.value),
         paperclip_role=entry.paperclip_role,
         runtime=entry.runtime,
         model=entry.model,
@@ -184,3 +191,48 @@ def input_digest(parts: Mapping[str, str]) -> str:
 def persona_held(planned_hash: str, planned_text: str, live_hash: str, live_text: str) -> bool:
     """True when the instructions Paperclip reads back are the persona, by hash and by text."""
     return live_hash == planned_hash and live_text == planned_text
+
+
+def pinned_skill_keys(
+    skills: Collection[CompanySkill], repo: str, commit: str, wanted: Collection[str]
+) -> dict[str, str]:
+    """The full key of each wanted skill, taken only from skills imported from the pinned
+    repository at the pinned commit. A skill of the same slug from anywhere else is ignored, and
+    two pinned skills of one slug, or none, are refused."""
+    found: dict[str, list[str]] = {}
+    for skill in skills:
+        if skill.source_ref == commit and skill.source_locator is not None:
+            if skill.source_locator.rstrip("/").lower().endswith(f"github.com/{repo}".lower()):
+                found.setdefault(skill.slug, []).append(skill.key)
+    keys: dict[str, str] = {}
+    for slug in sorted(wanted):
+        held = found.get(slug, [])
+        if len(held) != 1:
+            raise FleetRefusedError(
+                FleetRefusalType.SKILL_NOT_PINNED,
+                f"{slug} is held {len(held)} times from {repo} at {commit}; it must be once",
+            )
+        keys[slug] = held[0]
+    return keys
+
+
+def claimable(state: OnboardingStateType, age_seconds: float, stale_after_seconds: float) -> bool:
+    """Whether a run may take the enrolment now. One that is provisioning is someone else's until
+    it has gone stale (a crashed process); one that is ready is done."""
+    if state is OnboardingStateType.READY:
+        return False
+    if state is OnboardingStateType.PROVISIONING:
+        return age_seconds >= stale_after_seconds
+    return True
+
+
+def retry_wanted(
+    state: OnboardingStateType, age_seconds: float, stale_after_seconds: float
+) -> bool:
+    """Whether registering the same inputs again should run the job again: when a person has
+    something to retry, or the earlier run stopped without finishing."""
+    if state in (OnboardingStateType.WAITING_FOR_HUMAN, OnboardingStateType.FAILED):
+        return True
+    if state is OnboardingStateType.READY:
+        return False
+    return age_seconds >= stale_after_seconds

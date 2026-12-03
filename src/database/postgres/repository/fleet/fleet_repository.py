@@ -42,14 +42,6 @@ class FleetRepository:
             {"subject": f"fleet:{programme}"},
         )
 
-    async def try_lock_programme(self, session: AsyncSession, programme: str) -> bool:
-        """Take the enrolment lock for the session if it is free; False when another holds it."""
-        result = await session.execute(
-            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:subject, 17))"),
-            {"subject": f"fleet:{programme}"},
-        )
-        return bool(result.scalar_one())
-
     async def programme(self, session: AsyncSession, programme: str) -> ProgrammeRecord | None:
         row = (
             await session.execute(select(_PROGRAMMES).where(_PROGRAMMES.c.programme == programme))

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx
 from src.business_services.fleet.fleet_onboarding_service import FleetOnboardingService
+from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.programmes.programme_from_meta_service import RepositoryAccess
 from src.configs.fleet_settings import FleetSettings
 from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
@@ -124,7 +125,10 @@ def fleet_settings(
 
 
 async def enrolment_service(
-    settings: FleetSettings, postgres: PostgresService, repositories: RepositoryAccess
+    settings: FleetSettings,
+    postgres: PostgresService,
+    repositories: RepositoryAccess,
+    enrolment_ledger: LedgerAppendService | None = None,
 ) -> tuple[FleetOnboardingService, PaperclipProvisioningService, Services]:
     provisioning = PaperclipProvisioningService(settings)
     await provisioning.initialize()
@@ -132,7 +136,7 @@ async def enrolment_service(
     service = FleetOnboardingService(
         provisioning,
         repositories,
-        services.ledger,
+        enrolment_ledger if enrolment_ledger is not None else services.ledger,
         role_service(services),
         FleetRepository(),
         postgres,

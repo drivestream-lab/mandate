@@ -30,6 +30,7 @@ def _plan(
 ) -> FleetPlan:
     return plan_fleet(
         "mandate-sandbox",
+        "company-1",
         cat if cat is not None else catalogue(),
         "a" * 64,
         lane(),

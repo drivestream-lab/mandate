@@ -50,6 +50,12 @@ class FleetSettings(BaseSettings):
         description="The Mandate commit the catalogue is kept at; every hire is pinned to it",
     )
     provisioner_extra_grants: tuple[str, ...] = Field(default=NAMED_OPERATOR_GRANTS)
+    stale_after_seconds: int = Field(
+        default=900,
+        ge=60,
+        description="How long an enrolment may stay registering or provisioning before a run "
+        "that died is taken over",
+    )
     request_timeout_seconds: float = Field(default=60.0, gt=0)
     skills_repo_owner_url: str = Field(
         default="https://github.com/drivestream-lab",

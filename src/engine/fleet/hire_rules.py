@@ -107,5 +107,7 @@ def enrolment_decision(
 
 
 def hire_digest(record: DecisionRecord) -> str:
-    """The digest the enrolment entry cites for one hire."""
-    return sha256_of(record.model_dump_json())
+    """The digest the enrolment entry cites for one hire. It leaves out when the hire was decided,
+    so the same hire has the same digest on a rerun."""
+    stable = record.model_dump(mode="json", exclude={"decided_at"})
+    return sha256_of(json.dumps(stable, sort_keys=True, separators=(",", ":")))

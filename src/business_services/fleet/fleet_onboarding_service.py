@@ -11,7 +11,9 @@ Mandate sets and reads no AI connection: a person connects Claude on each agent 
 
 import asyncio
 import hashlib
+import os
 from dataclasses import dataclass
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -38,10 +40,19 @@ from src.engine.fleet.lane_rules import (
     read_harness_pin,
     read_profile,
 )
-from src.engine.fleet.plan_rules import catalogue_digest, input_digest, persona_held, plan_fleet
+from src.engine.fleet.plan_rules import (
+    catalogue_digest,
+    claimable,
+    input_digest,
+    persona_held,
+    pinned_skill_keys,
+    plan_fleet,
+    retry_wanted,
+)
 from src.engine.fleet.rights_rules import (
     PAUSED_HOLD,
     adapter_report_ready,
+    agent_rights,
     grants_to_remove,
     paused_problem,
     provisioner_grant_refusal,
@@ -215,11 +226,9 @@ class FleetOnboardingService(BaseBusinessService):
                 session, request.paperclip_company_id, meta, digest
             )
             if existing is not None:
-                retry = existing.state in (
-                    OnboardingStateType.WAITING_FOR_HUMAN,
-                    OnboardingStateType.FAILED,
+                return existing, retry_wanted(
+                    existing.state, self._age(existing), self._settings.stale_after_seconds
                 )
-                return existing, retry
             record = OnboardingRecord(
                 onboarding_id=uuid4(),
                 programme=programme,
@@ -246,54 +255,101 @@ class FleetOnboardingService(BaseBusinessService):
     # The job -------------------------------------------------------------------------------
 
     async def run(self, onboarding_id: UUID) -> OnboardingRecord:
-        """Run the enrolment to its end: ready, waiting_for_human or failed. One at a time per
-        programme: a second call while one runs returns what is there."""
-        async with self._postgres.transaction() as lock_session:
-            async with self._postgres.get_session() as read_session:
-                record = await self._repository.get_onboarding(read_session, onboarding_id)
+        """Run the enrolment to its end: ready, waiting_for_human or failed. The enrolment is
+        claimed under the programme's lock, which is let go before any call to Paperclip: a second
+        call while one runs finds it provisioning and returns what is there, and an enrolment
+        whose run died is taken over once it is stale."""
+        claimed = await self._claim(onboarding_id)
+        if claimed is None:
+            async with self._postgres.get_session() as session:
+                found = await self._repository.get_onboarding(session, onboarding_id)
+            assert found is not None
+            return found
+        record = claimed
+        agent_ids: dict[str, str] = dict(record.agent_ids)
+        try:
+            await self._provision(record, agent_ids)
+        except _WaitingForHuman as waiting:
+            return await self._record_state(
+                record,
+                OnboardingStateType.WAITING_FOR_HUMAN,
+                "adapter-test-not-passed",
+                str(waiting),
+                agent_ids,
+            )
+        except FleetRefusedError as refusal:
+            return await self._record_state(
+                record,
+                OnboardingStateType.FAILED,
+                refusal.refusal.value,
+                refusal.detail,
+                agent_ids,
+            )
+        except (PaperclipError, RepositoryAccessError, httpx.HTTPError) as error:
+            return await self._record_state(
+                record,
+                OnboardingStateType.FAILED,
+                "paperclip-or-github-error",
+                str(error)[:300],
+                agent_ids,
+            )
+        except Exception as error:
+            # Anything else: fail closed. Whatever was switched on is paused again, the failure
+            # is recorded, and the error goes on to the caller.
+            await self._pause_all(agent_ids.values())
+            await self._record_state(
+                record,
+                OnboardingStateType.FAILED,
+                "unexpected-error",
+                type(error).__name__,
+                agent_ids,
+            )
+            raise
+        return await self._record_state(record, OnboardingStateType.READY, None, None, agent_ids)
+
+    async def _claim(self, onboarding_id: UUID) -> OnboardingRecord | None:
+        """Take the enrolment for this run (state provisioning), or None when it is done or
+        another run holds it. The lock lasts only for the claim."""
+        async with self._postgres.transaction() as session:
+            record = await self._repository.get_onboarding(session, onboarding_id)
             if record is None:
                 raise FleetRegistrationError("onboarding-unknown", str(onboarding_id), 404)
-            if not await self._repository.try_lock_programme(lock_session, record.programme):
-                return record
-            async with self._postgres.get_session() as read_session:
-                record = (
-                    await self._repository.get_onboarding(read_session, onboarding_id) or record
-                )
-            if record.state in (OnboardingStateType.READY, OnboardingStateType.PROVISIONING):
-                return record
-            await self._record_state(
-                record, OnboardingStateType.PROVISIONING, None, None, record.agent_ids
+            await self._repository.lock_programme(session, record.programme)
+            record = await self._repository.get_onboarding(session, onboarding_id) or record
+            if not claimable(record.state, self._age(record), self._settings.stale_after_seconds):
+                return None
+            await self._repository.set_state(
+                session,
+                onboarding_id,
+                OnboardingStateType.PROVISIONING,
+                None,
+                None,
+                record.agent_ids,
             )
-            agent_ids: dict[str, str] = dict(record.agent_ids)
+        await self._ledger.append_fleet_state(
+            FleetStateRecord(
+                programme=record.programme,
+                onboarding_id=record.onboarding_id,
+                state=OnboardingStateType.PROVISIONING,
+            ),
+            self._stamp,
+        )
+        return record
+
+    def _age(self, record: OnboardingRecord) -> float:
+        return (datetime.now(UTC) - record.updated_at).total_seconds()
+
+    async def _pause_all(self, agent_ids: Iterable[str]) -> None:
+        """Pause every agent, best effort: one that cannot be paused does not stop the others."""
+        for agent_id in list(agent_ids):
             try:
-                await self._provision(record, agent_ids)
-            except _WaitingForHuman as waiting:
-                return await self._record_state(
-                    record,
-                    OnboardingStateType.WAITING_FOR_HUMAN,
-                    "adapter-test-not-passed",
-                    str(waiting),
-                    agent_ids,
+                await self._paperclip.pause(agent_id)
+            except (PaperclipError, httpx.HTTPError) as error:
+                logger.error(
+                    "Could not pause an agent after a failure",
+                    agent_id=agent_id,
+                    error=str(error)[:200],
                 )
-            except FleetRefusedError as refusal:
-                return await self._record_state(
-                    record,
-                    OnboardingStateType.FAILED,
-                    refusal.refusal.value,
-                    refusal.detail,
-                    agent_ids,
-                )
-            except (PaperclipError, RepositoryAccessError, httpx.HTTPError) as error:
-                return await self._record_state(
-                    record,
-                    OnboardingStateType.FAILED,
-                    "paperclip-or-github-error",
-                    str(error)[:300],
-                    agent_ids,
-                )
-            return await self._record_state(
-                record, OnboardingStateType.READY, None, None, agent_ids
-            )
 
     async def _provision(self, record: OnboardingRecord, agent_ids: dict[str, str]) -> None:
         company = record.company_id
@@ -302,7 +358,7 @@ class FleetOnboardingService(BaseBusinessService):
         # 2. Instance ready.
         await self._instance_ready(company)
         # 6a. The pinned skills are in the company before any agent asks for them.
-        skill_files = await self._pinned_skills(company, inputs)
+        skill_files, skill_keys = await self._pinned_skills(company, inputs)
         # 3. The Delivery Coordinator, then 4 to 7 for each agent of the fleet.
         coordinator_id = await self._coordinator(record, plan, inputs.catalogue)
         agent_ids["delivery-coordinator"] = coordinator_id
@@ -310,10 +366,10 @@ class FleetOnboardingService(BaseBusinessService):
         digests: dict[str, str] = {}
         for planned in plan.agents:
             key = f"{planned.role}.{planned.stance.value}"
-            found = await self._ensure_paused_agent(record, planned, skill_files)
+            found = await self._ensure_paused_agent(record, planned, skill_keys)
             agent_ids[key] = found.id
             await self._set_persona(found.id, planned)
-            digests[key] = await self._check_skills(company, found.id, planned, skill_files)
+            digests[key] = await self._check_skills(found.id, planned, skill_files, skill_keys)
             await self._least_rights(found.id, coordinator=False)
             agents[key] = found
         # 8. Runtime ready: a report only. A failure waits for a person; nothing is resumed.
@@ -387,6 +443,7 @@ class FleetOnboardingService(BaseBusinessService):
         )
         plan = plan_fleet(
             record.programme,
+            record.company_id,
             catalogue,
             catalogue_digest(catalogue_text),
             lane,
@@ -400,10 +457,12 @@ class FleetOnboardingService(BaseBusinessService):
         )
 
     def _local_texts(self) -> tuple[str, dict[str, str]]:
-        catalogue = Path(self._settings.catalogue_file).read_text(encoding="utf-8")
+        # Read as bytes: the persona's hash is the hash of the file's bytes, with no newline
+        # translation in between.
+        catalogue = Path(self._settings.catalogue_file).read_bytes().decode("utf-8")
         root = Path(self._settings.personas_dir)
         personas = {
-            f"personas/{path.name}": path.read_text(encoding="utf-8")
+            f"personas/{path.name}": path.read_bytes().decode("utf-8")
             for path in sorted(root.glob("*.md"))
         }
         return catalogue, personas
@@ -468,9 +527,11 @@ class FleetOnboardingService(BaseBusinessService):
         )
         if not key_file.exists():
             token = await self._paperclip.mint_key(agent.id, f"mandate-{record.programme}")
-            key_file.parent.mkdir(parents=True, exist_ok=True)
-            key_file.write_text(token, encoding="utf-8")
-            key_file.chmod(0o600)
+            key_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # Created with mode 0600 from the start: the key is never readable by anyone else.
+            descriptor = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(token)
         async with self._postgres.transaction() as session:
             await self._repository.set_coordinator(
                 session, record.programme, agent.id, str(key_file)
@@ -508,9 +569,8 @@ class FleetOnboardingService(BaseBusinessService):
         self,
         record: OnboardingRecord,
         planned: PlannedAgent,
-        skill_files: dict[str, dict[str, str]],
+        skill_keys: dict[str, str],
     ) -> AgentDetail:
-        keys = await self._skill_keys(record.company_id)
         body = CreateAgentRequest(
             setup_id=str(planned.setup_id),
             name=planned.name,
@@ -528,7 +588,7 @@ class FleetOnboardingService(BaseBusinessService):
                     "persona_sha256": planned.persona_hash,
                 }
             },
-            desired_skills=tuple(keys[slug] for slug in planned.skills),
+            desired_skills=tuple(skill_keys[slug] for slug in planned.skills),
             instructions_bundle=InstructionsBundle(
                 files={PERSONA_ENTRY_FILE: planned.persona_text}, entry_file=PERSONA_ENTRY_FILE
             ),
@@ -559,26 +619,23 @@ class FleetOnboardingService(BaseBusinessService):
 
     # Step 6 --------------------------------------------------------------------------------
 
-    async def _skill_keys(self, company: str) -> dict[str, str]:
-        return {s.slug: s.key for s in await self._paperclip.company_skills(company)}
-
-    async def _pinned_skills(self, company: str, inputs: _Inputs) -> dict[str, dict[str, str]]:
+    async def _pinned_skills(
+        self, company: str, inputs: _Inputs
+    ) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
         """Every lane skill at the pinned commit, byte for byte, as the repository holds it."""
         repo, commit = inputs.pin.agent_skills.repo, inputs.skills_commit
         wanted = sorted({skill for agent in inputs.plan.agents for skill in agent.skills})
-        listing = [s for s in await self._paperclip.company_skills(company)]
-        have = {s.slug for s in listing if s.source_ref == commit}
-        if not set(wanted) <= have:
+        listing = await self._paperclip.company_skills(company)
+        try:
+            keys = pinned_skill_keys(listing, repo, commit, wanted)
+        except FleetRefusedError:
             await self._paperclip.import_skills(company, f"https://github.com/{repo}/tree/{commit}")
-            listing = list(await self._paperclip.company_skills(company))
-        by_slug = {s.slug: s for s in listing if s.source_ref == commit}
+            listing = await self._paperclip.company_skills(company)
+            keys = pinned_skill_keys(listing, repo, commit, wanted)
+        by_key = {s.key: s for s in listing}
         files: dict[str, dict[str, str]] = {}
         for slug in wanted:
-            skill = by_slug.get(slug)
-            if skill is None:
-                raise FleetRefusedError(
-                    FleetRefusalType.SKILL_NOT_PINNED, f"{slug} is not in the company at {commit}"
-                )
+            skill = by_key[keys[slug]]
             files[slug] = {}
             for entry in skill.file_inventory:
                 expected = await self._repositories.read_file(
@@ -591,21 +648,23 @@ class FleetOnboardingService(BaseBusinessService):
                         f"{slug}/{entry.path} differs from the pin",
                     )
                 files[slug][entry.path] = expected
-        return files
+        return files, keys
 
     async def _check_skills(
         self,
-        company: str,
         agent_id: str,
         planned: PlannedAgent,
         skill_files: dict[str, dict[str, str]],
+        skill_keys: dict[str, str],
     ) -> str:
         report = await self._paperclip.agent_skills(agent_id)
-        held = {e.key.rsplit("/", 1)[-1] for e in report.entries if e.desired}
-        if held != set(planned.skills):
+        held = {e.key for e in report.entries if e.desired}
+        wanted = {skill_keys[slug] for slug in planned.skills}
+        if held != wanted:
             raise FleetRefusedError(
                 FleetRefusalType.SKILL_NOT_OF_ROLE,
-                f"{planned.role}.{planned.stance.value} holds {sorted(held)}, the lane gives it {sorted(planned.skills)}",
+                f"{planned.role}.{planned.stance.value} holds {sorted(held)}, "
+                f"the lane and the pin give it {sorted(wanted)}",
             )
         return skills_digest({slug: skill_files[slug] for slug in planned.skills})
 
@@ -637,15 +696,7 @@ class FleetOnboardingService(BaseBusinessService):
         detail = await self._paperclip.agent(agent_id)
         if detail is None:
             raise FleetRefusedError(FleetRefusalType.UNEXPECTED_AGENT, f"agent {agent_id} vanished")
-        interactions = (await self._paperclip.interactions(agent_id)).effective
-        return AgentRights(
-            can_create_agents=detail.permissions.can_create_agents,
-            can_create_skills=detail.permissions.can_create_skills,
-            can_assign_tasks=detail.permissions.can_assign_tasks,
-            can_assign_tasks_to_agents=interactions.can_assign_tasks_to_agents,
-            can_configure_other_agents=interactions.can_configure_other_agents,
-            grants=frozenset(g.permission_key for g in detail.access.grants),
-        )
+        return agent_rights(detail, await self._paperclip.interactions(agent_id))
 
     # Step 8 --------------------------------------------------------------------------------
 
@@ -657,7 +708,7 @@ class FleetOnboardingService(BaseBusinessService):
                 continue
             seen.add(key)
             report = await self._paperclip.adapter_test(
-                company, role.runtime, {"model": role.model}
+                company, role.runtime, {"model": role.model, **role.adapter_config}
             )
             if not adapter_report_ready(report.status):
                 codes = ", ".join(check.code for check in report.checks)
@@ -675,58 +726,57 @@ class FleetOnboardingService(BaseBusinessService):
         inputs: _Inputs,
         coordinator_id: str,
     ) -> None:
-        resumed: list[str] = []
+        everyone = [
+            coordinator_id,
+            *[agent_ids[f"{a.role}.{a.stance.value}"] for a in plan.agents],
+        ]
         try:
-            for agent_id in [
-                coordinator_id,
-                *[agent_ids[f"{a.role}.{a.stance.value}"] for a in plan.agents],
-            ]:
+            for agent_id in everyone:
                 await self._paperclip.resume(agent_id)
-                resumed.append(agent_id)
-            for agent_id in resumed:
+            for agent_id in everyone:
                 await self._switched_on(agent_id)
+            await self._ledger.append_fleet_enrolled(
+                FleetEnrolledRecord(
+                    programme=record.programme,
+                    company_id=record.company_id,
+                    onboarding_id=record.onboarding_id,
+                    meta_commit=record.meta_commit,
+                    skills_commit=inputs.skills_commit,
+                    catalogue_version=plan.catalogue_version,
+                    catalogue_digest=plan.catalogue_digest,
+                    coordinator_agent_id=coordinator_id,
+                    agents=tuple(
+                        EnrolledAgentRecord(
+                            role=a.role,
+                            stance=a.stance.value,
+                            agent_id=agent_ids[f"{a.role}.{a.stance.value}"],
+                            model=a.model,
+                            persona_hash=a.persona_hash,
+                            skills_digest=digests[f"{a.role}.{a.stance.value}"],
+                            card_digest=a.card_digest,
+                            hire_digest=hires[f"{a.role}.{a.stance.value}"],
+                        )
+                        for a in plan.agents
+                    ),
+                    checks=(
+                        "pin",
+                        "lane",
+                        "secrets-key",
+                        "provisioner-grants",
+                        "skill-policy-closed",
+                        "persona-read-back",
+                        "skills-byte-equal",
+                        "least-rights",
+                        "adapter-test",
+                        "hires",
+                    ),
+                ),
+                self._stamp,
+            )
         except BaseException:
-            for agent_id in resumed:
-                await self._paperclip.pause(agent_id)
+            # Nothing is left on when any part of switching on fails, the ledger write included.
+            await self._pause_all(everyone)
             raise
-        await self._ledger.append_fleet_enrolled(
-            FleetEnrolledRecord(
-                programme=record.programme,
-                company_id=record.company_id,
-                onboarding_id=record.onboarding_id,
-                meta_commit=record.meta_commit,
-                skills_commit=inputs.skills_commit,
-                catalogue_version=plan.catalogue_version,
-                catalogue_digest=plan.catalogue_digest,
-                coordinator_agent_id=coordinator_id,
-                agents=tuple(
-                    EnrolledAgentRecord(
-                        role=a.role,
-                        stance=a.stance.value,
-                        agent_id=agent_ids[f"{a.role}.{a.stance.value}"],
-                        model=a.model,
-                        persona_hash=a.persona_hash,
-                        skills_digest=digests[f"{a.role}.{a.stance.value}"],
-                        card_digest=a.card_digest,
-                        hire_digest=hires[f"{a.role}.{a.stance.value}"],
-                    )
-                    for a in plan.agents
-                ),
-                checks=(
-                    "pin",
-                    "lane",
-                    "secrets-key",
-                    "provisioner-grants",
-                    "skill-policy-closed",
-                    "persona-read-back",
-                    "skills-byte-equal",
-                    "least-rights",
-                    "adapter-test",
-                    "hires",
-                ),
-            ),
-            self._stamp,
-        )
 
     async def _switched_on(self, agent_id: str) -> None:
         """Wait until Paperclip has taken the agent out of its paused state (it verifies the agent

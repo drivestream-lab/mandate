@@ -13,6 +13,7 @@ from src.models.fleet_models import (
     FleetRefusedError,
 )
 from src.models.paperclip_models import SkillPolicy
+from src.models.provisioning_models import AgentDetail, InteractionReport
 
 REQUIRED_PROVISIONER_GRANTS = frozenset(
     {"agents:create", "agents:configure", "skills:create", "users:manage_permissions"}
@@ -46,6 +47,23 @@ def provisioner_grant_refusal(granted: Collection[str], operator_extras: Collect
             FleetRefusalType.UNEXPECTED_PROVISIONER_GRANT,
             f"the provisioner holds {sorted(extra)}, which nobody named",
         )
+
+
+def agent_rights(detail: AgentDetail, interactions: InteractionReport) -> AgentRights:
+    """The rights Paperclip reported, or a refusal when it did not report them all: a flag that is
+    missing is never taken as false."""
+    if detail.permissions.can_assign_tasks is None:
+        raise FleetRefusedError(
+            FleetRefusalType.LEAST_RIGHTS_NOT_HELD, "Paperclip did not report canAssignTasks"
+        )
+    return AgentRights(
+        can_create_agents=detail.permissions.can_create_agents,
+        can_create_skills=detail.permissions.can_create_skills,
+        can_assign_tasks=detail.permissions.can_assign_tasks,
+        can_assign_tasks_to_agents=interactions.effective.can_assign_tasks_to_agents,
+        can_configure_other_agents=interactions.effective.can_configure_other_agents,
+        grants=frozenset(g.permission_key for g in detail.access.grants),
+    )
 
 
 def rights_problems(rights: AgentRights, coordinator: bool) -> tuple[str, ...]:

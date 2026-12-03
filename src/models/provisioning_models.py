@@ -49,13 +49,17 @@ class SecretProviderReport(_Wire):
 
 
 class AgentFlags(_Wire):
-    can_create_agents: bool = False
-    can_create_skills: bool = False
-    can_assign_tasks: bool = False
+    """The flags Paperclip reports. A flag that is absent is never read as false: the first two
+    are required, and `can_assign_tasks` (which a new agent lacks until it is set) is None until
+    Paperclip reports it, which the rights check refuses."""
+
+    can_create_agents: bool
+    can_create_skills: bool
+    can_assign_tasks: bool | None = None
 
 
 class AgentAccess(_Wire):
-    grants: tuple[GrantRecord, ...] = ()
+    grants: tuple[GrantRecord, ...]
 
 
 class AgentDetail(_Wire):
@@ -67,8 +71,8 @@ class AgentDetail(_Wire):
     lifecycle_state: str
     lifecycle_holds: tuple[str, ...] = ()
     adapter_type: str
-    permissions: AgentFlags = AgentFlags()
-    access: AgentAccess = AgentAccess()
+    permissions: AgentFlags
+    access: AgentAccess
     budget_monthly_cents: int = 0
 
 

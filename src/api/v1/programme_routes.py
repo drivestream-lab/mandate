@@ -22,7 +22,7 @@ from src.models.fleet_models import (
 logger = get_logger()
 router = APIRouter(tags=["Programmes"])
 _RUNNING: set[asyncio.Task[object]] = set()
-"""The enrolments this process is running. A restart loses them; registering again resumes."""
+"""The enrolments this process is running. A restart loses them: registering again resumes an enrolment that has been stale for FLEET_STALE_AFTER_SECONDS."""
 
 
 async def _run(service: FleetOnboardingService, onboarding_id: UUID) -> object:
