@@ -583,7 +583,9 @@ class FleetOnboardingService(BaseBusinessService):
             / "delivery-coordinator.key"
         )
         if not key_file_usable(key_file):
+            await self._beat(job)
             token = await self._paperclip.mint_key(agent.id, f"mandate-{record.programme}")
+            await self._beat(job)
             store_key(key_file, token)
         async with self._postgres.transaction() as session:
             await self._repository.set_coordinator(
@@ -795,10 +797,13 @@ class FleetOnboardingService(BaseBusinessService):
             *[agent_ids[f"{a.role}.{a.stance.value}"] for a in plan.agents],
         ]
         try:
+            await self._beat(job)
             for agent_id in everyone:
+                await self._beat(job)
                 await self._paperclip.resume(agent_id)
             for agent_id in everyone:
                 await self._switched_on(job, agent_id)
+            await self._beat(job)
             await self._ledger.append_fleet_enrolled(
                 FleetEnrolledRecord(
                     programme=record.programme,

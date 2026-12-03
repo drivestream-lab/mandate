@@ -12,6 +12,8 @@ from src.business_services.gates.reviewers_service import ReviewersService
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.gates.signoff_service import SignoffService
 from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
+from src.business_services.lane.decision_service import DecisionService
+from src.business_services.lane.forge_service import ForgeService
 from src.business_services.inbound.inbound_event_service import InboundEventService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.outbox.outbox_dispatch_service import (
@@ -65,6 +67,8 @@ class BusinessServicesModule(Module):
         binder.bind(MergeService, to=MergeService, scope=singleton)
         binder.bind(UnguardedMergeSweepService, to=UnguardedMergeSweepService, scope=singleton)
         binder.bind(RoleService, to=RoleService, scope=singleton)
+        binder.bind(ForgeService, to=ForgeService, scope=singleton)
+        binder.bind(DecisionService, to=DecisionService, scope=singleton)
         binder.bind(ProgrammeReadinessService, to=ProgrammeReadinessService, scope=singleton)
 
     @singleton

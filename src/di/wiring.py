@@ -24,6 +24,8 @@ from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.gates.signoff_service import SignoffService
 from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
 from src.business_services.github.issue_copy_service import IssueCopyService
+from src.business_services.lane.decision_service import DecisionService
+from src.business_services.lane.forge_service import ForgeService
 from src.business_services.inbound.inbound_event_service import InboundEventService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.outbox.outbox_dispatch_service import (
@@ -60,6 +62,7 @@ from src.database.redis.connection_manager import RedisConnectionManager
 from src.engine.kernel.clock import Clock
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
@@ -118,6 +121,7 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (PaperclipService, PaperclipService),
     (PaperclipProvisioningService, PaperclipProvisioningService),
     (GitHubAppService, GitHubAppService),
+    (GitHubForgeService, GitHubForgeService),
     (AttestationService, AttestationService),
     (RepositoryAccess, GitHubRepositoryAccessService),
     (OutsideContentService, OutsideContentService),
@@ -130,6 +134,8 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (EvidenceVerificationService, EvidenceVerificationService),
     (MergeService, MergeService),
     (RoleService, RoleService),
+    (ForgeService, ForgeService),
+    (DecisionService, DecisionService),
     (ProgrammeFromMetaService, ProgrammeFromMetaService),
     (ProgrammeReadinessService, ProgrammeReadinessService),
     (FleetOnboardingService, FleetOnboardingService),

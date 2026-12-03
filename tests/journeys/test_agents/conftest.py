@@ -131,13 +131,13 @@ class AgentDesk:
     def close(self) -> None:
         self._http.close()
 
-    def hire(self, name: str, script: str) -> str:
+    def hire(self, name: str, script: str, env: Mapping[str, str] | None = None) -> str:
         """A process-adapter agent that runs `tests/agents/<script>` and nothing else."""
         config = {
             "command": "python3",
             "args": [f"tests/agents/{script}"],
             "cwd": _AGENT_HOME,
-            "env": {"PYTHONPATH": f"{_AGENT_HOME}:{_AGENT_HOME}/deps"},
+            "env": {"PYTHONPATH": f"{_AGENT_HOME}:{_AGENT_HOME}/deps", **(env or {})},
         }
         body = {
             "name": name,
@@ -160,6 +160,14 @@ class AgentDesk:
         self._http.patch(
             f"/api/issues/{issue_id}", json={"assigneeAgentId": agent_id}
         ).raise_for_status()
+
+    def comment(self, issue_id: str, text: str) -> None:
+        """Comment on an issue as the board user, a person (authorType user)."""
+        self._http.post(f"/api/issues/{issue_id}/comments", json={"body": text}).raise_for_status()
+
+    def label(self, issue_id: str, label_ids: list[str]) -> None:
+        """Put these company labels on an issue, as a person at the board would."""
+        self._http.patch(f"/api/issues/{issue_id}", json={"labelIds": label_ids}).raise_for_status()
 
     def set_status(self, issue_id: str, status: str) -> None:
         self._http.patch(f"/api/issues/{issue_id}", json={"status": status}).raise_for_status()

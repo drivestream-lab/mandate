@@ -39,6 +39,7 @@ from src.di.wiring import WiringScopeType, verify_wiring
 from src.engine.workflows.assignment_watch_workflow import AssignmentWatchWorkflow
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.workflow_activity_models import (
     ActivityInput,
@@ -120,6 +121,7 @@ async def run_worker() -> None:
     clients = (
         provide_service(PaperclipService),
         provide_service(GitHubAppService),
+        provide_service(GitHubForgeService),
         provide_service(AttestationService),
     )
     for service in clients:

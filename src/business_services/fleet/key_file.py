@@ -2,13 +2,18 @@
 without a moment in which anyone else could read it."""
 
 import os
+import stat
 from pathlib import Path
 from uuid import uuid4
 
 
 def key_file_usable(path: Path) -> bool:
-    """A key file that is there, readable and not empty. Anything else counts as missing."""
+    """A key file that is there, readable, not empty and private to its owner (mode 0600 or
+    tighter). Anything else counts as missing, so a key that others could read is never used and a
+    new one is minted."""
     try:
+        if stat.S_IMODE(os.stat(path).st_mode) & 0o077:
+            return False
         return bool(path.read_text(encoding="utf-8").strip())
     except (OSError, UnicodeDecodeError):
         return False

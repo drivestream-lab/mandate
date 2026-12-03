@@ -122,6 +122,13 @@ class PaperclipRun(_PaperclipRecord):
     status: RunStatusType
 
 
+class PaperclipLabel(_PaperclipRecord):
+    """A company label as it sits on an issue."""
+
+    id: str
+    name: str
+
+
 class PaperclipIssue(_PaperclipRecord):
     """An issue as Paperclip holds it."""
 
@@ -134,6 +141,8 @@ class PaperclipIssue(_PaperclipRecord):
     assignee_agent_id: str | None = None
     created_by_agent_id: str | None = None
     origin_run_id: str | None = None
+    responsible_user_id: str | None = None
+    labels: tuple["PaperclipLabel", ...] = ()
 
 
 class PaperclipRunRecord(_PaperclipRecord):
@@ -164,6 +173,9 @@ class PaperclipComment(_PaperclipRecord):
     issue_id: str
     body: str
     author_agent_id: str | None = None
+    author_type: str | None = None
+    author_user_id: str | None = None
+    created_at: datetime | None = None
 
 
 class QuestionAnswer(_PaperclipRecord):
@@ -344,6 +356,13 @@ class CommentRequest(PaperclipRequest):
     client_request_id: str
 
 
+class LabelRequest(PaperclipRequest):
+    """Create a company label."""
+
+    name: str
+    color: str
+
+
 class QuestionSpec(PaperclipRequest):
     """One single-choice question."""
 
@@ -393,3 +412,28 @@ class SkillEvaluationRequest(PaperclipRequest):
     """Ask Paperclip whether the calling agent may take a skill action."""
 
     action: str
+
+
+class PaperclipDocument(_PaperclipRecord):
+    """An issue document an agent attached. Its text is untrusted agent output; `latest_body` is
+    what the pinned release serves for the current revision."""
+
+    key: str
+    title: str | None = None
+    latest_body: str | None = None
+    body: str | None = None
+    created_by_agent_id: str | None = None
+    updated_by_agent_id: str | None = None
+
+    @property
+    def text(self) -> str | None:
+        return self.latest_body if self.latest_body is not None else self.body
+
+
+class NewLabel(BaseModel):
+    """A company label Mandate asks for."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    color: str
