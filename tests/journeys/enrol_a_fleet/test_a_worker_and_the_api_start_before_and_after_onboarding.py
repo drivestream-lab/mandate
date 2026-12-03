@@ -83,7 +83,7 @@ def test_the_api_opens_its_clients_in_its_real_lifespan(
     journey_stack: StackAddresses,
     mandate_identity: MandateIdentity,
     test_app_credentials: AppCredentials,
-    throwaway_database: str,
+    database: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
