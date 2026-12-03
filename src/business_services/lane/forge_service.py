@@ -13,6 +13,7 @@ from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.engine.lane.lane_rules import (
+    AgentFixableRefusalError,
     LaneRefusedError,
     drop_paths,
     pin_forge_problems,
@@ -61,7 +62,7 @@ class ForgeService(BaseBusinessService):
             pin.contract, pin.workflow, node_id, initiative, handoff, dict(attached), only
         )
         if refusals:
-            raise LaneRefusedError("; ".join(refusals))
+            raise AgentFixableRefusalError("; ".join(refusals))
         deletes = await self._deletes(pin, repo, branch, base, initiative, drop_at, files)
         if not files and not deletes:
             return None

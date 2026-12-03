@@ -42,6 +42,12 @@ class LaneRefusedError(ValueError):
     """The walk cannot continue honestly; the message is the cause and the item stops."""
 
 
+class AgentFixableRefusalError(LaneRefusedError):
+    """A refusal whose cause is in what the agent left (a file not attached, a path outside the
+    allowlist). Its message is Mandate's own wording about paths and limits, so it is quoted to the
+    agent on the retry; any other LaneRefusedError is internal and is never echoed."""
+
+
 def parse_handoff(text: str) -> Handoff | str:
     """The envelope in the text (plain YAML from `handoff:` or one fenced yaml block), or the exact
     reason it cannot be read. Only the wrapping is forgiven; the fields are checked strictly. The
@@ -351,8 +357,10 @@ def workspace_commit_plan(
 ) -> tuple[dict[str, str], tuple[str, ...]]:
     """What the forge commits after a content hop: (files, refusals).
 
-    Only paths the handoff names under `forge.includable` AND the node's `produces` templates
-    resolve to for this initiative are committed; the text comes from what the agent attached and
+    Only paths inside the node's `produces` templates, resolved for this initiative, are
+    committed. When the handoff names `forge.includable` (a skill-level allowlist, as write-prd
+    has) those paths are asked for; otherwise the set is the handoff's `artifact.path` plus every
+    produced path the agent attached. The text comes from what the agent attached and
     is cut off at nothing: a file over the size limit is refused. A path asked for but not
     attached, a path outside the allowlist and a `required` policy with nothing to publish are
     refusals, and any refusal means nothing is committed."""
@@ -360,10 +368,16 @@ def workspace_commit_plan(
     policy = commit_policy(node)
     if policy == "disabled":
         return {}, ()
-    requested = handoff.forge.includable if handoff.forge else ()
     allowed = allowed_paths(contract, node, initiative)
     if only is not None:
         allowed = allowed & only
+    named = handoff.forge.includable if handoff.forge else ()
+    if named:
+        requested: tuple[str, ...] = named
+    else:
+        produced = sorted(p for p in offered_files if p in allowed)
+        own = handoff.artifact.path
+        requested = tuple(dict.fromkeys(([own] if own else []) + produced))
     accepted, refused = split_includable(requested, allowed)
     refusals = [f"{path} is not includable for {node_id}" for path in refused]
     if len(accepted) > MAX_INCLUDABLE_FILES:
@@ -372,7 +386,10 @@ def workspace_commit_plan(
     for path in accepted:
         text = offered_files.get(path)
         if text is None:
-            refusals.append(f"{path} was named but not attached")
+            refusals.append(
+                f"no file at {path} was found among your documents; save it as the issue "
+                f"document with key `{document_key(path)}`"
+            )
         elif len(text.encode("utf-8")) > MAX_FILE_BYTES:
             refusals.append(f"{path} is larger than {MAX_FILE_BYTES} bytes")
         else:

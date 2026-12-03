@@ -38,6 +38,7 @@ from src.engine.lane.decision_rules import (
     promoted_n,
 )
 from src.engine.lane.lane_rules import (
+    AgentFixableRefusalError,
     LaneRefusedError,
     allowed_paths,
     handoff_discrepancies,
@@ -337,6 +338,8 @@ class LaneService(BaseBusinessService):
                 drop_at=_drop_at(state, mode),
                 only=frozenset(_mode_outputs(state, mode, [])) if _mode_restricted(state, mode) else None,
             )  # fmt: skip
+        except AgentFixableRefusalError as error:
+            return await self._failed(pin, state, str(error), echo=str(error))
         except LaneRefusedError as error:
             return await self._failed(pin, state, str(error))
         slots = handoff.forge
