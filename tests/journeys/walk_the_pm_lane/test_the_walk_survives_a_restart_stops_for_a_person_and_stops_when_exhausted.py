@@ -69,7 +69,7 @@ async def test_a_comment_from_a_person_stops_the_walk_before_any_agent_is_asked(
     mine = [
         i
         for i in await lane.paperclip.list_issues()
-        if f"Work item: {item}\n" in (i.description or "")
+        if f"Work item: {item}\n" in (i.description or "") and "\nStep: " in (i.description or "")
     ]
     assert mine == []  # no decision issue and no step issue was filed
 

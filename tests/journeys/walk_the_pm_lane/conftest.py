@@ -59,16 +59,19 @@ from tests.journeys.assignment_watch.conftest import (
     role_agents,
     throwaway_database,
 )
-from tests.journeys.assignment_watch.support import decide_hire
+from tests.journeys.assignment_watch.support import META_REPO, decide_hire
 from tests.journeys.hire_a_role.support import role_service
 from tests.journeys.journey_support import (
+    AppCredentials,
     RunNamespace,
+    SandboxGitHub,
     StackAddresses,
     forge_secrets_folder,
 )
 from tests.journeys.sign_a_gate.conftest import BoardUser, github_app
 from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.test_agents.conftest import AgentDesk
+from tests.journeys.walk_the_pm_lane.cleanup import revert_prds
 
 __all__ = [
     "agent_host",
@@ -123,6 +126,7 @@ class Lane:
     ) -> None:
         self.desk = desk
         self.steps = steps
+        self.started: list[str] = []
         self.items = items
         self.paperclip = paperclip
         self.service = service
@@ -213,6 +217,8 @@ async def build_lane(
     board_user: BoardUser,
     journey_stack: StackAddresses,
     run_namespace: RunNamespace,
+    sandbox_github: SandboxGitHub,
+    test_app_credentials: AppCredentials,
 ) -> AsyncIterator[Lane]:
     services = Services(postgres)
     items = WorkItemRepository()
@@ -274,10 +280,20 @@ async def build_lane(
     client = await Client.connect(
         journey_stack.temporal_address, data_converter=pydantic_data_converter
     )
-    yield Lane(
+    built = Lane(
         service, settings, services, client, f"{TASK_QUEUE_PREFIX}{uuid.uuid4().hex[:8]}",
         slug, agents, forge_github, postgres, items, paperclip, desk, steps,
     )  # fmt: skip
+    try:
+        yield built
+    finally:
+        # What the walk merged is taken back out of develop through the gate, never pushed.
+        initiatives = [i for i in built.started if i]
+        if initiatives:
+            await revert_prds(
+                initiatives, forge_github, github_app, services, sandbox_github, run_namespace,
+                test_app_credentials.installation_token((META_REPO,)),
+            )  # fmt: skip
 
 
 @pytest_asyncio.fixture
@@ -292,11 +308,13 @@ async def lane(
     board_user: BoardUser,
     journey_stack: StackAddresses,
     run_namespace: RunNamespace,
+    sandbox_github: SandboxGitHub,
+    test_app_credentials: AppCredentials,
 ) -> AsyncIterator[Lane]:
     """The lane as the product manager of the pinned skills works it."""
     async for built in build_lane(
         {}, postgres, paperclip, github_app, forge_github, repository_access, programme,
-        desk, board_user, journey_stack, run_namespace,
+        desk, board_user, journey_stack, run_namespace, sandbox_github, test_app_credentials,
     ):  # fmt: skip
         yield built
 
@@ -313,11 +331,14 @@ async def stuck_lane(
     board_user: BoardUser,
     journey_stack: StackAddresses,
     run_namespace: RunNamespace,
+    sandbox_github: SandboxGitHub,
+    test_app_credentials: AppCredentials,
 ) -> AsyncIterator[Lane]:
     """The same lane with a challenger that always needs input: readiness never settles."""
     async for built in build_lane(
         {"READINESS": "stuck"}, postgres, paperclip, github_app, forge_github,
         repository_access, programme, desk, board_user, journey_stack, run_namespace,
+        sandbox_github, test_app_credentials,
     ):  # fmt: skip
         yield built
 

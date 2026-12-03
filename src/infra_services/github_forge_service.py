@@ -147,8 +147,8 @@ class GitHubForgeService(GitHubAppService):
     ) -> ForgeCommitResult:
         """One commit of these files and deletes on the branch, as the forge App. The branch is
         created from `base` first. A commit with this request's trailer already on the branch is
-        returned as is (created=False). Nothing changing is an error: a commit with no change is
-        never made."""
+        returned as is (created=False). A commit with no change is never made: files already there as
+        they are come back as the branch's tip, not as a new commit."""
         root = f"/repos/{self._settings.owner}/{repo}"
         trailer = commit_trailer(request.work_item, request.node, request.visit)
         base_tip = self._parse(
@@ -179,7 +179,8 @@ class GitHubForgeService(GitHubAppService):
             raise GitHubError("the commit changes nothing")
         tree = await self._create(f"{root}/git/trees", {"base_tree": tree_base, "tree": entries})
         if tree == tree_base:
-            raise GitHubError("the commit changes nothing")
+            # The same files again (a readiness round that found nothing new): nothing to commit.
+            return ForgeCommitResult(sha=tip, created=False)
         commit = await self._create(
             f"{root}/git/commits",
             {"message": f"{request.message}\n\n{trailer}", "tree": tree, "parents": [tip]},

@@ -45,8 +45,8 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
     pull = github_get(token, f"/repos/drivestream-lab/{META_REPO}/pulls/{done.pr_number}").json()
     assert pull["merged"] is True and pull["base"]["ref"] == "develop" and pull["draft"] is False
     assert pull["user"]["login"].endswith("[bot]") and "test-2" in pull["user"]["login"]
-    assert "prd/approved" in [label["name"] for label in pull["labels"]]
-    assert "prd/revised" in [label["name"] for label in pull["labels"]]
+    # Opened with prd/revised (the forge journey proves it); the sign moved it to prd/approved.
+    assert [label["name"] for label in pull["labels"]] == ["prd/approved"]
     merged = github_get(
         token,
         f"/repos/drivestream-lab/{META_REPO}/contents/docs/prd/{done.initiative_id}.md?ref=develop",

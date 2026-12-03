@@ -33,7 +33,11 @@ async def start(lane: Lane, brief: str = BRIEF) -> str:
 async def stored(lane: Lane, item: str) -> LaneState | None:
     async with lane.postgres.get_session() as session:
         record = await lane.items.lane(session, UUID(item))
-    return None if record is None else record.state
+    if record is None:
+        return None
+    if record.state.initiative_id not in lane.started:
+        lane.started.append(record.state.initiative_id)
+    return record.state
 
 
 async def until(lane: Lane, item: str, done: set[LaneStatusType], seconds: int = 600) -> LaneState:
