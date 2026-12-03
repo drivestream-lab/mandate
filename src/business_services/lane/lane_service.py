@@ -44,6 +44,7 @@ from src.engine.lane.lane_rules import (
     handoff_problems,
     initiative_id_problem,
     next_node_id,
+    handoff_guide,
     parse_handoff,
     visit_cap,
 )
@@ -306,6 +307,12 @@ class LaneService(BaseBusinessService):
             instructions_for(
                 skill, state.initiative_id, state.branch, state.meta_repo, mode,
                 await self._inputs(state), _mode_outputs(state, mode, allowed), brief,
+                handoff_guide(
+                    await self._pins.envelope_doc(pin), state.node, pin.workflow,
+                    pin.contract.reference, state.skills_ref,
+                    (_mode_outputs(state, mode, allowed) or [None])[0],
+                ),
+                state.problems.get(state.node),
             ),
             allowed,
         )  # fmt: skip
@@ -319,7 +326,9 @@ class LaneService(BaseBusinessService):
             return await self._wait(state, f"stalled: {result.detail}")
         outcome_name, handoff, problem = self._read_handoff(pin, state, result.output)
         if result.end is not StepEndType.DONE or handoff is None:
-            return await self._failed(pin, state, problem or result.detail or "the step failed")
+            return await self._failed(
+                pin, state, problem or result.detail or "the step failed", echo=problem
+            )
         files = result.output.files if result.output else {}
         try:
             await self._forge.commit_workspace(
@@ -340,7 +349,12 @@ class LaneService(BaseBusinessService):
         for note in handoff_discrepancies(handoff, state.node, pin.workflow):
             state = _note(state, f"discrepancy at {state.node}: {note}")
         state = state.model_copy(
-            update={"carried_forge": carried, "pending_mode": None, "last_outcome": outcome_name}
+            update={
+                "carried_forge": carried,
+                "pending_mode": None,
+                "last_outcome": outcome_name,
+                "problems": {k: v for k, v in state.problems.items() if k != state.node},
+            }
         )
         if outcome_name == "failed":
             return await self._failed(pin, state, "the agent reported failed")
@@ -719,11 +733,17 @@ class LaneService(BaseBusinessService):
             return "failed", None, "; ".join(problems)
         return parsed.outcome, parsed, None
 
-    async def _failed(self, pin: PinnedContract, state: LaneState, reason: str) -> LaneState:
-        """A failed hop: one more try while max-attempts allows, then a person (on-exhausted)."""
+    async def _failed(
+        self, pin: PinnedContract, state: LaneState, reason: str, echo: str | None = None
+    ) -> LaneState:
+        """A failed hop: one more try while max-attempts allows, then a person (on-exhausted).
+        `echo` is Mandate's own validation message about the handoff; the retry quotes it."""
         attempts = state.attempts.get(state.node, 0) + 1
         limit = pin.workflow.defaults.max_attempts or pin.contract.defaults.max_attempts or 1
-        moved = state.model_copy(update={"attempts": {**state.attempts, state.node: attempts}})
+        problems = {**state.problems, state.node: echo[:400]} if echo else state.problems
+        moved = state.model_copy(
+            update={"attempts": {**state.attempts, state.node: attempts}, "problems": problems}
+        )
         if attempts >= limit:
             return await self._wait(
                 moved, f"on-exhausted: {state.node} failed {attempts} times: {reason}"

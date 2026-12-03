@@ -6,8 +6,10 @@ nothing here names a node, a skill or a label of its own except as a test of wha
 """
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable
+from typing import cast
 
 import yaml
 from pydantic import ValidationError
@@ -41,25 +43,127 @@ class LaneRefusedError(ValueError):
 
 
 def parse_handoff(text: str) -> Handoff | str:
-    """The envelope in the text (plain YAML from `handoff:` or one fenced yaml block), or the reason
-    it cannot be read."""
+    """The envelope in the text (plain YAML from `handoff:` or one fenced yaml block), or the exact
+    reason it cannot be read. Only the wrapping is forgiven; the fields are checked strictly. The
+    reason is built from the parser's own fixed wording and field names, never from the agent's
+    text, because it is quoted back to the agent on the retry."""
     body = text
     fenced = _FENCE.findall(text)
     if len(fenced) > 1:
-        return "the handoff holds more than one fenced block"
+        return "the handoff holds more than one fenced block; leave exactly one fenced yaml block"
     if fenced:
         body = fenced[0]
     try:
         loaded = yaml.safe_load(body)
-    except yaml.YAMLError:
-        return "the handoff is not valid YAML"
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
+        reason = getattr(error, "problem", None) or "it cannot be parsed"
+        return f"the handoff is not valid YAML{where} ({reason})"
     if not isinstance(loaded, dict) or "handoff" not in loaded:
-        return "the handoff has no top-level handoff key"
+        return (
+            "the handoff has no top-level handoff key; the document must be one fenced yaml "
+            "block that starts with `handoff:`"
+        )
     try:
         return Handoff.model_validate(loaded["handoff"])
     except ValidationError as error:
-        names = ", ".join(sorted({".".join(str(p) for p in e["loc"]) for e in error.errors()}))
-        return f"the handoff fails its required fields: {names}"
+        found = sorted(
+            {f"{'.'.join(str(p) for p in e['loc'])} ({e['msg']})" for e in error.errors()}
+        )
+        return f"the handoff fails its required fields: {'; '.join(found)}"
+
+
+ENVELOPE_PATH = "references/handoff-envelope.md"
+"""Where the pinned skills release keeps the envelope format; read at the pin, never retyped."""
+_REQUIRED_FIELDS = re.compile(
+    r"^## Required fields\s*\n(.*?)(?=^#{2,3} |\Z)", re.DOTALL | re.MULTILINE
+)
+
+
+def _flow(value: object) -> str:
+    return json.dumps(value)
+
+
+def handoff_guide(
+    envelope_doc: str,
+    node_id: str,
+    workflow: WorkflowDefinition,
+    contract_reference: str,
+    skills_ref: str,
+    artifact_path: str | None,
+) -> str:
+    """What the agent is told about its handoff, built from the pinned envelope document and the
+    pinned workflow: the required-fields table as the pin writes it, and a template filled for this
+    node (stage, the pin's contract, the artifact path, and per outcome the pin's edge). The
+    template's keys are the ones the pin's own example carries."""
+    node = node_of(workflow, node_id)
+    example = _FENCE.search(envelope_doc)
+    loaded: object = yaml.safe_load(example.group(1)) if example else None
+    sample = cast("dict[str, object]", loaded) if isinstance(loaded, dict) else {}
+    keys = sample.get("handoff")
+    if not isinstance(keys, dict):
+        raise LaneRefusedError(f"{ENVELOPE_PATH} at the pin holds no handoff example")
+    example_fields = cast("dict[str, object]", keys)
+    table = _REQUIRED_FIELDS.search(envelope_doc)
+    if table is None:
+        raise LaneRefusedError(f"{ENVELOPE_PATH} at the pin has no Required fields section")
+    outcomes = list(node.outcomes)
+    first = outcomes[0] if outcomes else "pass"
+    rows: dict[str, tuple[str, bool]] = {}
+    for name, target_id in node.outcomes.items():
+        target = workflow.nodes[target_id]
+        rows[name] = (
+            _flow([] if target_id == STOP_NODE_ID else [target_id]),
+            target.type is WorkflowNodeType.EXTERNAL_ACTION,
+        )
+    first_next, first_external = rows.get(first, ("[]", False))
+    filled: dict[str, str] = {
+        "contract": contract_reference,
+        "stage": node_id,
+        "outcome": f"{first}  # one of: {', '.join(outcomes) or first}",
+        "blockers": "[]",
+        "signals": "{}",
+        "next_candidates": first_next,
+        "human_checkpoint": "false",
+        "external_action": _flow(first_external),
+    }
+    lines = ["handoff:"]
+    for key, value in example_fields.items():
+        if key == "artifact":
+            lines += [
+                "  artifact:",
+                f"    path: {_flow(artifact_path)}",
+            ]
+        elif key == "forge":
+            continue
+        elif key in filled:
+            lines.append(f"  {key}: {filled[key]}")
+        else:
+            lines.append(f"  {key}: {_flow(value)}")
+    template = "\n".join(lines)
+    per_outcome = [
+        f"- {name}: next_candidates {nxt}, external_action {_flow(ext)}, human_checkpoint false"
+        for name, (nxt, ext) in rows.items()
+    ]
+    return "\n".join(
+        [
+            f"HANDOFF (pinned {skills_ref}, `{ENVELOPE_PATH}`; the contract is {contract_reference}):",
+            "The required fields, as the pin states them:",
+            table.group(1).strip(),
+            "",
+            f"Save your handoff as the issue document `{HANDOFF_DOCUMENT_KEY}`. The document holds "
+            "ONLY one fenced yaml block whose top-level key is `handoff:`, no other text. Use this "
+            "template for this step and change only `outcome` (and `blockers`, `signals`):",
+            "```yaml",
+            template,
+            "```",
+            "For each outcome the pin sets these (keep them in step with your outcome):",
+            *per_outcome,
+            "Mandate reads the outcome to route the walk; it checks the stage, contract and outcome "
+            "against the pin and refuses a handoff that is not this envelope.",
+        ]
+    )
 
 
 def node_of(workflow: WorkflowDefinition, node_id: str) -> WorkflowNode:

@@ -210,6 +210,8 @@ class LaneState(_Frozen):
     """Readiness question rounds used per candidate n."""
     attempts: dict[str, int] = Field(default_factory=dict)
     """Retries per node after a failed outcome."""
+    problems: dict[str, str] = Field(default_factory=dict)
+    """Per node, why Mandate refused the last handoff; quoted to the agent on the retry."""
     pending_mode: str | None = None
     """The write-prd mode the last call chose: `draft n=2`, `revise n=1` or `promote n=2`."""
     last_outcome: str | None = None

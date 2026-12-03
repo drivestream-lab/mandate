@@ -204,6 +204,8 @@ def instructions_for(
     inputs: list[str],
     outputs: list[str],
     brief: str | None,
+    handoff_guide: str | None = None,
+    problem: str | None = None,
 ) -> str:
     """The text the agent is given. Its first line is the slash invocation, `/<skill> <initiative>`,
     exactly what a person would type: Mandate, the orchestrator, starts the skill. Then the
@@ -220,6 +222,12 @@ def instructions_for(
         lines.append(f"Mode: {mode}")
     if inputs:
         lines.append("Inputs on the branch: " + ", ".join(f"`{p}`" for p in inputs))
+    if problem:
+        lines += [
+            "",
+            "YOUR LAST ATTEMPT AT THIS STEP WAS REFUSED. Mandate could not accept your handoff: "
+            f"{problem}. Fix exactly that and nothing else.",
+        ]
     lines += [
         "",
         "Leave the result as issue documents on THIS issue, written by you:",
@@ -227,6 +235,8 @@ def instructions_for(
         f"- your handoff envelope as document key `{HANDOFF_DOCUMENT_KEY}`",
         "Then set this issue to done.",
     ]
+    if handoff_guide:
+        lines += ["", handoff_guide]
     if brief:
         lines += [
             "",
