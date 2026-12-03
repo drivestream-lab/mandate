@@ -128,7 +128,7 @@ def _edge_options(
     facts: ReadinessFacts, outcome: str, n_max: int, skip_allowed: bool, escalate: BriefOption
 ) -> tuple[BriefOption, ...]:
     """Where the handoff's outcome sends the walk, as the one option offered (plus escalate)."""
-    latest = max(facts.candidates, default=0)
+    latest = max(facts.prd_candidates, default=0)
     rounds_left = facts.rounds_used < facts.max_rounds
     if outcome == "needs-input":
         if not rounds_left:
@@ -161,8 +161,8 @@ def _route_options(
             escalate,
         )
     options: list[BriefOption] = []
-    latest = max(facts.candidates, default=0)
-    lone = len(facts.candidates) == 1
+    latest = max(facts.prd_candidates, default=0)
+    lone = len(facts.prd_candidates) == 1
     if facts.rounds_used < facts.max_rounds and latest:
         options.append(_option(REVISE, f"Revise n={latest}", "write-prd folds the answers"))
     if latest and latest < n_max and lone and not facts.red_team_done:
@@ -172,7 +172,7 @@ def _route_options(
     if lone and not facts.red_team_done and skip_allowed:
         options.append(_option(RED_TEAM_SKIP, "Skip the red team", "The PM records a skip"))
     if not lone or facts.red_team_done:
-        for n in facts.candidates:
+        for n in facts.prd_candidates:
             options.append(_option(promote_option(n), f"Promote n={n}", "write-prd promotes n"))
     if readiness_passed and facts.promoted_prd_present:
         options.append(_option(PROCEED, "Follow the pass edge", "The PR action is next"))
@@ -201,9 +201,9 @@ def call_refusal(
         if facts.unanswered_blocking > 0:
             return RefusalType.UNANSWERED_BLOCKING
     if (n := promoted_n(option)) is not None:
-        if n not in facts.candidates:
+        if n not in facts.prd_candidates:
             return RefusalType.NOT_OFFERED
-        if len(facts.candidates) == 1 and not facts.red_team_done:
+        if len(facts.prd_candidates) == 1 and not facts.red_team_done:
             return RefusalType.RED_TEAM_REQUIRED
     return None
 

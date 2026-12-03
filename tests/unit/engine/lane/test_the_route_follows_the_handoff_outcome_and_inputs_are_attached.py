@@ -16,7 +16,7 @@ def _facts(**changes: object) -> ReadinessFacts:
     base = {
         "promoted_prd_present": False,
         "unanswered_blocking": 0,
-        "candidates": (1,),
+        "prd_candidates": (1,),
         "rounds_used": 1,
         "max_rounds": 3,
         "red_team_done": False,
@@ -50,9 +50,9 @@ def test_rounds_used_up_leaves_only_escalate_on_findings_and_needs_input() -> No
 
 def test_a_pass_keeps_only_the_choice_the_skill_defines() -> None:
     assert _route("pass") == {"rival-shape", "escalate"}  # lone candidate: red-team it first
-    both = _route("pass", candidates=(1, 2), red_team_done=True)
+    both = _route("pass", prd_candidates=(1, 2), red_team_done=True)
     assert both == {"promote n=1", "promote n=2", "escalate"}  # never revise or answer
-    assert _route("pass", promoted_prd_present=True, candidates=(1, 2), red_team_done=True) >= {
+    assert _route("pass", promoted_prd_present=True, prd_candidates=(1, 2), red_team_done=True) >= {
         "proceed"
     }
     assert _route("pass", unanswered_blocking=1) == {"escalate"}

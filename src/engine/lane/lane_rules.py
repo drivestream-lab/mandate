@@ -23,7 +23,7 @@ from src.models.contract_models import (
 )
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
-from src.models.lane_models import Handoff, HandoffForge
+from src.models.lane_models import Handoff, HandoffForge, PresentFiles
 
 _FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
 STOP_NODE_ID = "stop"
@@ -414,6 +414,26 @@ def document_key(path: str) -> str:
     if len(key) <= MAX_DOCUMENT_KEY and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", key):
         return key
     return "f-" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:40]
+
+
+def present_files(
+    files: Iterable[str], initiative: str, outline_path: str, prd_path: str, questions_path: str
+) -> PresentFiles:
+    """What exists on the branch, by name: the outline, the PRD candidates, the promoted PRD and
+    the question log. These are Mandate's facts about the files and never the agent's words."""
+    have = set(files)
+    candidates = sorted(
+        (int(m.group(1)), p)
+        for p in have
+        if (m := re.fullmatch(rf"docs/prd/{re.escape(initiative)}/(\d+)\.md", p))
+    )
+    return PresentFiles(
+        outline_present=outline_path in have,
+        outline_path=outline_path if outline_path in have else None,
+        prd_candidate_paths=tuple(p for _, p in candidates),
+        promoted_prd_path=prd_path if prd_path in have else None,
+        question_log_present=questions_path in have,
+    )
 
 
 def input_key(path: str) -> str:

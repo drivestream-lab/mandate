@@ -78,13 +78,32 @@ class CallOptionType(StrEnum):
     RED_TEAM_SKIP = "red-team: skip"
 
 
+class PresentFiles(_Frozen):
+    """Which of the item's papers exist on its branch, by name."""
+
+    outline_present: bool
+    outline_path: str | None
+    prd_candidate_paths: tuple[str, ...]
+    promoted_prd_path: str | None
+    question_log_present: bool
+
+
 class ReadinessFacts(_Frozen):
     """What Mandate computed about the PRD before a decision. The decider is shown these facts and
     never the raw files; an option that would break a hard rule is never offered."""
 
     promoted_prd_present: bool
     unanswered_blocking: int = Field(ge=0)
-    candidates: tuple[int, ...] = ()
+    prd_candidates: tuple[int, ...] = ()
+    """The numbers of the PRD candidates that exist (docs/prd/{id}/{n}.md). It says nothing about
+    the outline, which is `outline_present`."""
+    outline_present: bool = False
+    outline_path: str | None = None
+    prd_candidate_paths: tuple[str, ...] = ()
+    promoted_prd_path: str | None = None
+    question_log_present: bool = False
+    committed_at: str = ""
+    """The commit these facts were computed at: the branch tip when the decision was asked."""
     rounds_used: int = Field(ge=0)
     max_rounds: int = Field(ge=1)
     red_team_done: bool = False

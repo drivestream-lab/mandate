@@ -25,7 +25,7 @@ def _facts(**changes: object) -> ReadinessFacts:
     base = {
         "promoted_prd_present": True,
         "unanswered_blocking": 0,
-        "candidates": (1, 2),
+        "prd_candidates": (1, 2),
         "rounds_used": 1,
         "max_rounds": 3,
         "red_team_done": True,
@@ -51,7 +51,7 @@ def test_sign_is_not_offered_with_a_blocking_question_or_an_unpromoted_prd() -> 
 def test_a_lone_candidate_cannot_be_promoted_before_its_red_team_and_skip_is_never_offered_by_v0() -> (
     None
 ):
-    lone = _facts(candidates=(1,), red_team_done=False)
+    lone = _facts(prd_candidates=(1,), red_team_done=False)
     ids = _ids(DecisionPointType.ROUTE_OUTCOME, lone)
     assert "rival-shape" in ids and "promote n=1" not in ids and "red-team: skip" not in ids
     assert "red-team: skip" in _ids(
@@ -100,7 +100,7 @@ def test_a_call_that_breaks_a_rule_is_refused_after_it_is_made() -> None:
 
 def test_promote_names_are_read_back_and_a_lone_candidate_is_refused() -> None:
     assert promoted_n(promote_option(2)) == 2 and promoted_n("promote n=x") is None
-    lone = _facts(candidates=(1,), red_team_done=False)
+    lone = _facts(prd_candidates=(1,), red_team_done=False)
     offered = offered_options(DecisionPointType.ROUTE_OUTCOME, _facts(), 4)
     got = call_refusal(DecisionPointType.ROUTE_OUTCOME, "promote n=1", lone, offered)
     assert got is RefusalType.RED_TEAM_REQUIRED or got is RefusalType.NOT_OFFERED

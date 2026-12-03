@@ -20,6 +20,7 @@ from src.business_services.lane.forge_service import ForgeService
 from src.business_services.lane.pin_service import LanePinService
 from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.roster import AgentRoster
+from src.business_services.lane.item_files import read_item_files
 from src.business_services.lane.step_service import StepService, instructions_for
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.configs.lane_settings import LaneSettings
@@ -37,8 +38,8 @@ from src.engine.lane.decision_rules import (
     promoted_n,
 )
 from src.engine.lane.lane_rules import (
-    MAX_FILE_BYTES,
     AgentFixableRefusalError,
+    MAX_EXCERPT_CHARS,
     agent_output_excerpt,
     LaneRefusedError,
     allowed_paths,
@@ -48,6 +49,7 @@ from src.engine.lane.lane_rules import (
     next_node_id,
     handoff_guide,
     parse_handoff,
+    present_files,
     visit_cap,
 )
 from src.engine.workflows.contract_rules import readiness_paths
@@ -58,7 +60,8 @@ from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract, WorkflowNode, WorkflowNodeType
 from src.models.fleet_models import Catalogue
-from src.models.gate_models import PullRequestRef, UntrustedItem
+from src.engine.gates.untrusted_rules import bounded
+from src.models.gate_models import PullRequestRef, UntrustedItem, UntrustedSourceType
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     MAX_HISTORY,
@@ -84,8 +87,6 @@ from src.models.work_item_models import WorkItemStart, WorkItemStop
 
 LANE_KIND = "initiative"
 """The one kind whose graph this lane walks; the others are refused at intake."""
-MAX_INPUT_FILES = 20
-"""The most files of the item attached to one step as inputs."""
 LANE_END_NODE = "ground-prd"
 """The first node past the prd gate: the spec lane, which is not this one. Reaching it ends the walk."""
 HOLD_LABEL_COLOR = "#D73A4A"
@@ -283,7 +284,12 @@ class LaneService(BaseBusinessService):
             facts = await self._facts(pin, state)
             options = offered_options(DecisionPointType.START_STEP, facts, _n_max(pin))
             outcome = await self._decisions.decide(
-                ctx, facts, options, f"Whether to start {state.node}", f"Start {state.node}"
+                ctx,
+                facts,
+                options,
+                f"Whether to start {state.node}",
+                f"Start {state.node}",
+                inputs=await self._input_files(state),
             )
             if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != PROCEED:
                 return await self._wait(
@@ -399,11 +405,12 @@ class LaneService(BaseBusinessService):
             f"{state.last_outcome or 'pass'}, and the pinned workflow sends that outcome on",
             "Route after readiness",
             excerpts=await self._question_excerpt(pin, state),
+            inputs=await self._input_files(state),
         )  # fmt: skip
         if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option is None:
             return await self._wait(state, outcome.refusal or "the decider did not decide")
         choice = outcome.option
-        latest = max(facts.candidates, default=1)
+        latest = max(facts.prd_candidates, default=1)
         targets = set(node.outcomes.values())
         update: dict[str, object] = {"phase": "start"}
         if choice == PROCEED:
@@ -460,8 +467,13 @@ class LaneService(BaseBusinessService):
         options = offered_options(DecisionPointType.OUTLINE_GATE, facts, _n_max(pin))
         outcome = await self._decisions.decide(
             ctx, facts, options,
-            f"Whether to proceed past the outline for {state.initiative_id} (the gate records pass)",
+            f"Judge the attached outline against the brief. Pass if it is a sound starting point; "
+            f"escalate only if a person must decide. (The outline is the issue document named "
+            f"below, written for {state.initiative_id}; `prd_candidates` are PRD drafts, which do "
+            f"not exist yet at this gate.)",
             f"Decide the {state.node} gate",
+            excerpts=await self._brief_excerpt(state),
+            inputs=await self._input_files(state),
         )  # fmt: skip
         if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != PASS:
             return await self._wait(state, outcome.refusal or f"the decider chose {outcome.option}")
@@ -483,6 +495,7 @@ class LaneService(BaseBusinessService):
         outcome = await self._decisions.decide(
             ctx, facts, options, f"Whether to open the pull request for {state.initiative_id}",
             f"Authorise {state.node}",
+            inputs=await self._input_files(state),
         )  # fmt: skip
         if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != PROCEED:
             return await self._wait(state, outcome.refusal or f"the decider chose {outcome.option}")
@@ -666,17 +679,25 @@ class LaneService(BaseBusinessService):
         """The item's own files at the branch head, read to be attached to the step as inputs: the
         outline, the PRD candidates and promoted PRD, the readiness report and question log, and
         anything else of this initiative under docs/. Too big or too many are left out, by name."""
-        ref = await self._ref(state)
-        found: dict[str, str] = {}
-        for path in await self._tree(state, ref):
-            if not (path.startswith("docs/") and state.initiative_id in path):
-                continue
-            if len(found) >= MAX_INPUT_FILES:
-                break
-            text = await self._forge_github.read_file_text(state.meta_repo, path, ref)
-            if len(text.encode("utf-8")) <= MAX_FILE_BYTES:
-                found[path] = text
-        return found
+        return await read_item_files(
+            self._forge_github, state.meta_repo, await self._ref(state), state.initiative_id
+        )
+
+    async def _brief_excerpt(self, state: LaneState) -> tuple[UntrustedItem, ...]:
+        """The person's brief as a capped excerpt marked as their text, for a call that judges the
+        outline against it."""
+        async with self._postgres.get_session() as session:
+            stored = await self._items.lane(session, UUID(state.work_item_id))
+        if stored is None or not stored.brief:
+            return ()
+        return (
+            UntrustedItem(
+                source=UntrustedSourceType.ISSUE_TEXT,
+                author="the person who posted the brief",
+                reference=f"work item {state.work_item_id}",
+                raw=bounded(stored.brief, MAX_EXCERPT_CHARS),
+            ),
+        )
 
     async def _question_excerpt(
         self, pin: PinnedContract, state: LaneState
@@ -709,10 +730,20 @@ class LaneService(BaseBusinessService):
             else:
                 blocking = sum(1 for q in read if q.is_unanswered_blocker)
         latest = max(candidates, default=0)
+        outline = pin.contract.artifacts.get("outline")
+        present = present_files(
+            files,
+            state.initiative_id,
+            outline.path.replace("{id}", state.initiative_id) if outline else "",
+            paths.prd_path,
+            paths.questions_path,
+        )
         return ReadinessFacts(
+            **present.model_dump(),
+            committed_at=ref,
             promoted_prd_present=paths.prd_path in files,
             unanswered_blocking=blocking,
-            candidates=candidates,
+            prd_candidates=candidates,
             rounds_used=state.rounds.get(str(latest), 0),
             max_rounds=pin.workflow.defaults.max_rounds or pin.contract.defaults.max_rounds or 1,
             red_team_done=len(candidates) >= 2,

@@ -43,7 +43,7 @@ def _facts(**changes: object) -> ReadinessFacts:
     base = {
         "promoted_prd_present": True,
         "unanswered_blocking": 0,
-        "candidates": (1, 2),
+        "prd_candidates": (1, 2),
         "rounds_used": 1,
         "max_rounds": 3,
         "red_team_done": True,
