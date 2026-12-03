@@ -781,7 +781,17 @@ class FleetOnboardingService(BaseBusinessService):
             runtime_config=detail.runtime_config,
             desired_skills=frozenset(e.key for e in report.entries if e.desired),
             persona_hash=None if persona is None else persona.content_hash,
-            rights=agent_rights(detail, await self._paperclip.interactions(agent_id)),
+            rights=agent_rights(
+                detail.model_copy(
+                    update={
+                        "permissions": detail.permissions.model_copy(
+                            update={"can_assign_tasks": bool(detail.permissions.can_assign_tasks)}
+                        )
+                    }
+                ),
+                await self._paperclip.interactions(agent_id),
+            ),
+            rights_reported=detail.permissions.can_assign_tasks is not None,
         )
 
     async def _repair(

@@ -101,6 +101,8 @@ class LiveAgent(BaseModel):
     desired_skills: frozenset[str]
     persona_hash: str | None
     rights: AgentRights
+    rights_reported: bool = True
+    """False when Paperclip has not reported canAssignTasks (a new agent): its rights are not set."""
 
 
 class WantedAgent(BaseModel):
@@ -169,6 +171,8 @@ def agent_drift(live: LiveAgent, wanted: WantedAgent) -> tuple[DriftItem, ...]:
             DriftItem(field="persona", found=str(live.persona_hash), wanted=wanted.persona_hash)
         )
     problems = rights_problems(live.rights, wanted.coordinator)
+    if not live.rights_reported:
+        problems = ("canAssignTasks is not set", *problems)
     if problems:
         drift.append(DriftItem(field="rights", found="; ".join(problems), wanted="least rights"))
     return tuple(drift)

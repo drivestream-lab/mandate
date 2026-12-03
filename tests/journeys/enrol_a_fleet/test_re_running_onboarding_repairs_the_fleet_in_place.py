@@ -76,8 +76,8 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         assert await _repairs(services) == []  # a new fleet reports no repair
 
         # Drift the way a person at the board would: a suffixed name, a different runtime, a
-        # different model, a different persona, no skills, loosened flags, and the coordinator
-        # turned into a model agent with an AI connection.
+        # different model, a different persona, no skills, loosened flags, and a coordinator whose
+        # command was changed.
         await paperclip.update_agent(
             builder, UpdateAgentRequest(name=f"{names['product-manager.builder']} 2")
         )
@@ -100,18 +100,7 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
             ),
         )
         await paperclip.update_agent(
-            coordinator,
-            UpdateAgentRequest(
-                adapter_type="claude_local",
-                adapter_config={"model": "claude-haiku-5-5"},
-                runtime_config={
-                    "aiConnection": {
-                        "provider": "anthropic",
-                        "method": "subscription",
-                        "mode": "responsible_user",
-                    }
-                },
-            ),
+            coordinator, UpdateAgentRequest(adapter_config={"command": "false"})
         )
 
         # Registering again repairs all of it, in place: the same agents, the same ids.
@@ -142,7 +131,8 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         coordinator_now = after["delivery-coordinator"]
         assert coordinator_now is not None
         assert coordinator_now.adapter_type == "process"
-        assert coordinator_now.runtime_config == {}
+        assert coordinator_now.adapter_config.get("command") == "true"
+        assert "aiConnection" not in coordinator_now.runtime_config
         live_persona = await paperclip.instructions(decider, "AGENTS.md")
         assert live_persona is not None and live_persona.content != "drifted\n"
         held = await paperclip.agent_skills(builder)
@@ -156,7 +146,7 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         assert recorded[builder] >= {"name", "skills"}
         assert recorded[challenger] >= {"model", "rights"}
         assert recorded[decider] == {"persona"}
-        assert recorded[coordinator] >= {"runtime"}
+        assert recorded[coordinator] == {"adapter-config.command"}
         assert len(await _repairs(services)) == 4
 
         # A third registration with nothing drifted records nothing and changes no agent.
