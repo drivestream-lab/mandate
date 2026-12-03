@@ -166,7 +166,13 @@ class PaperclipService(BaseInfraService):
         """Take this identity (the Coordinator of an enrolled company) and open the connection."""
         await self.close()
         self._bound = settings
-        await self.initialize()
+        try:
+            await self.initialize()
+        except BaseException:
+            # A bind that did not open leaves no identity behind: the next poll tries again.
+            self._bound = None
+            await self.close()
+            raise
 
     @property
     def agent_id(self) -> str:

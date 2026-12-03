@@ -194,7 +194,7 @@ async def run_worker() -> None:
         paperclip = provide_service(PaperclipService)
         binding = (
             None
-            if paperclip.is_bound
+            if paperclip.is_initialised
             else asyncio.create_task(provide_service(CoordinatorBindingService).run())
         )
         try:

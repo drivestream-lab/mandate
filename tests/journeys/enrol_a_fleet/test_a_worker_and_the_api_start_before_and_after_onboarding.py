@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from jose import jwt
+from sqlalchemy import text
 
 from src.business_services.fleet.coordinator_binding_service import CoordinatorBindingService
 from src.configs.base_settings import BaseSettings
@@ -77,6 +78,118 @@ async def test_a_worker_with_no_static_agent_waits_then_binds_the_enrolled_coord
     assert paperclip.agent_id == mandate_identity.agent_id
     assert await paperclip.health_check()
     await paperclip.close()
+
+
+async def test_a_bind_that_fails_leaves_no_identity_and_the_next_poll_binds(
+    postgres: PostgresService, mandate_identity: MandateIdentity, tmp_path: Path
+) -> None:
+    key_file = tmp_path / "coordinator.key"
+    shutil.copy(mandate_identity.token_file, key_file)
+    key_file.chmod(0o600)
+    name = f"retries-{uuid.uuid4().hex[:6]}"
+    fleet = FleetRepository()
+    async with postgres.transaction() as session:
+        await fleet.save_programme(
+            session,
+            ProgrammeRecord(
+                programme=name,
+                company_id=mandate_identity.company_id,
+                meta_repo="mandate-sandbox-meta",
+            ),
+        )
+        await fleet.set_coordinator(session, name, mandate_identity.agent_id, str(key_file))
+    paperclip = PaperclipService(deferred=True)
+
+    def fleet_at(base_url: str) -> FleetSettings:
+        return FleetSettings(
+            paperclip_base_url=base_url,
+            provisioner_key_file=key_file,
+            coordinator_keys_dir=tmp_path / "coordinators",
+            catalogue_commit="a" * 40,
+        )
+
+    # Paperclip is unreachable the first time: the bind raises and leaves nothing behind.
+    unreachable = CoordinatorBindingService(
+        paperclip, postgres, fleet, fleet_at("http://127.0.0.1:9")
+    )
+    with pytest.raises(Exception, match="."):
+        await unreachable.bind_once()
+    assert not paperclip.is_bound and not paperclip.is_initialised
+
+    # A later poll, with Paperclip back, binds and opens the client.
+    reachable = CoordinatorBindingService(
+        paperclip, postgres, fleet, fleet_at(mandate_identity.base_url)
+    )
+    assert await reachable.bind_once()
+    assert paperclip.is_bound and paperclip.is_initialised
+    await paperclip.close()
+
+
+def _api_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, identity: MandateIdentity, key_present: bool
+) -> str:
+    signer = signer_secrets_folder(Path.home())
+    key_file = tmp_path / "provisioner.key"
+    if key_present:
+        shutil.copy(identity.token_file, key_file)
+    secret = "journey-secret-" + uuid.uuid4().hex
+    for name, value in {
+        "GITHUB_APP_APP_ID_FILE": str(signer / "github-app-id"),
+        "GITHUB_APP_INSTALLATION_ID_FILE": str(signer / "github-app-installation-id"),
+        "GITHUB_APP_PRIVATE_KEY_FILE": str(sorted(signer.glob("*.pem"))[0]),
+        "FLEET_PAPERCLIP_BASE_URL": identity.base_url,
+        "FLEET_PROVISIONER_KEY_FILE": str(key_file),
+        "FLEET_COORDINATOR_KEYS_DIR": str(tmp_path / "coordinators"),
+        "FLEET_CATALOGUE_COMMIT": "a" * 40,
+        "JWT_ALGORITHM": "HS256",
+        "JWT_SECRET_KEY": secret,
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("PAPERCLIP_AGENT_ID", raising=False)
+    BaseSettings.clear_instances()
+    return jwt.encode(
+        {
+            "sub": str(uuid.uuid4()),
+            "role": "admin",
+            "iss": "mandate",
+            "aud": "drivestream",
+            "exp": datetime.now(UTC) + timedelta(minutes=10),
+        },
+        secret,
+        algorithm="HS256",
+    )
+
+
+async def test_registering_with_the_provisioner_closed_is_a_503_that_names_it_and_writes_nothing(
+    postgres: PostgresService,
+    mandate_identity: MandateIdentity,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.app import create_app
+    from src.di.dependency_container import reset_container
+
+    token = _api_env(monkeypatch, tmp_path, mandate_identity, key_present=False)
+    reset_container()
+    try:
+        with TestClient(create_app()) as client:
+            answer = client.post(
+                "/api/v1/programmes",
+                json={
+                    "meta_repo": "mandate-sandbox-meta",
+                    "paperclip_company_id": mandate_identity.company_id,
+                },
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert answer.status_code == 503, answer.text
+        assert "PaperclipProvisioningService" in answer.text
+        async with postgres.get_session() as session:
+            assert await FleetRepository().coordinated_programmes(session) == []
+            rows = await session.execute(text("select count(*) from fleet.onboardings"))
+            assert rows.scalar_one() == 0
+    finally:
+        reset_container()
+        BaseSettings.clear_instances()
 
 
 def test_the_api_opens_its_clients_in_its_real_lifespan(

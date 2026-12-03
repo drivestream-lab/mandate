@@ -14,6 +14,7 @@ from src.infra_services.temporal_lane_client_service import TemporalLaneClient
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.configs.fleet_settings import FleetSettings
+from src.configs.settings_presence import none_of_it_set
 from src.configs.paperclip_settings import PaperclipSettings
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
@@ -51,7 +52,9 @@ class InfraModule(Module):
         enrolled."""
         try:
             return PaperclipService(PaperclipSettings.get_instance())
-        except ValidationError:
+        except ValidationError as error:
+            if not none_of_it_set(error, PaperclipSettings):
+                raise  # a half-set static configuration is a mistake: it names the missing fields
             FleetSettings.get_instance()  # neither is configured: this raises and says why
             return PaperclipService(deferred=True)
 

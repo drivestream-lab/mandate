@@ -47,7 +47,7 @@ class CoordinatorBindingService(BaseBusinessService):
     async def bind_once(self) -> bool:
         """Bind the client to an enrolled Coordinator when there is one with a usable key.
         True when the client has an identity afterwards."""
-        if self._paperclip.is_bound:
+        if self._paperclip.is_initialised:
             return True
         async with self._postgres.get_session() as session:
             programmes = await self._fleet.coordinated_programmes(session)

@@ -13,7 +13,7 @@ from typing import Protocol
 from enum import StrEnum
 
 from injector import Injector
-from pydantic import ValidationError
+from pydantic_settings import BaseSettings as PydanticBaseSettings
 
 from src.business_services.fleet.fleet_onboarding_service import FleetOnboardingService
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
@@ -73,6 +73,9 @@ from src.engine.kernel.clock import Clock
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
+from src.configs.fleet_settings import FleetSettings
+from src.configs.github_app_settings import GitHubAppSettings
+from src.configs.settings_presence import none_of_it_set
 from src.logging import get_logger
 from src.infra_services.temporal_lane_client_service import TemporalLaneClient
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
@@ -204,38 +207,30 @@ class InitialisedClient(Protocol):
     async def close(self) -> None: ...
 
 
-API_CLIENT_TYPES: tuple[type[InitialisedClient], ...] = (
-    GitHubAppService,
-    PaperclipProvisioningService,
+API_CLIENTS: tuple[tuple[type[InitialisedClient], type[PydanticBaseSettings]], ...] = (
+    (GitHubAppService, GitHubAppSettings),
+    (PaperclipProvisioningService, FleetSettings),
 )
+API_CLIENT_TYPES: tuple[type[InitialisedClient], ...] = tuple(client for client, _ in API_CLIENTS)
 """The clients the API's routes use (the programmes route reads the meta repo through GitHub and
 enrols through the provisioner). The API opens them in its lifespan, as the worker does for its own."""
 
 logger = get_logger()
 
 
-def _settings_missing(error: BaseException | None) -> bool:
-    """True when the build failed because a setting is absent (the injector wraps the cause)."""
-    while error is not None:
-        if isinstance(error, ValidationError):
-            return True
-        error = error.__cause__ or error.__context__
-    return False
-
-
 async def initialize_api_clients(injector: Injector) -> tuple[str, ...]:
     """Open every API client that is configured; return the names of those that are not.
 
-    A client whose settings are absent, or whose credential file is not there, is left closed and
+    A client none of whose settings is set, or whose credential file is not there, is left closed and
     named (a route that needs it fails, and the start-up says so); a client that is configured and
     readable but refused (an unrecognised release, an unreachable service) stops the start."""
     unconfigured: list[str] = []
-    for client_type in API_CLIENT_TYPES:
+    for client_type, settings_type in API_CLIENTS:
         try:
             client = injector.get(client_type)
         except Exception as error:
-            if not _settings_missing(error):
-                raise
+            if not none_of_it_set(error, settings_type):
+                raise  # half-set settings are a mistake; the error names the missing fields
             logger.warning(
                 "API client not configured; routes that need it will fail",
                 client=client_type.__name__,

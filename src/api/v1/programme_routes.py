@@ -11,6 +11,8 @@ from src.business_services.fleet.fleet_onboarding_service import (
     FleetRegistrationError,
 )
 from src.di.dependency_container import provide_service
+from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.logging import get_logger
 from src.models.auth_models import AuthContext
 from src.models.fleet_models import (
@@ -40,6 +42,18 @@ async def register_programme(
     auth = getattr(request.state, "auth", None)
     if not isinstance(auth, AuthContext):
         raise FleetRegistrationError("unauthorised", "no authenticated caller", 401)
+    for client in (GitHubAppService, PaperclipProvisioningService):
+        try:
+            open_ = provide_service(client).is_initialised
+        except Exception:  # its settings are not there at all: closed all the same
+            open_ = False
+        if not open_:
+            raise FleetRegistrationError(
+                "client-closed",
+                f"{client.__name__} is not open on this API (its settings or credential file "
+                "are missing at start-up); nothing was registered",
+                503,
+            )
     service = provide_service(FleetOnboardingService)
     record, runnable = await service.register(body, str(auth.user_id))
     if runnable:
