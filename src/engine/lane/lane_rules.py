@@ -416,6 +416,16 @@ def document_key(path: str) -> str:
     return "f-" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:40]
 
 
+def input_key(path: str) -> str:
+    """The issue-document key Mandate gives a file of the item's branch that it attaches to a step
+    as an input. It never equals an output key, so an input is never mistaken for what the agent
+    wrote; the same path always has the same key."""
+    key = "in--" + document_key(path)
+    if len(key) <= MAX_DOCUMENT_KEY:
+        return key
+    return "in--" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:40]
+
+
 def agent_output_excerpt(agent_id: str, reference: str, raw: str) -> UntrustedItem:
     """The only way agent-written text enters a brief: cut to a cap, with the cut stated, and
     marked untrusted with the agent that wrote it and where it lives. Nothing reads instructions

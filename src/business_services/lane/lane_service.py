@@ -33,12 +33,13 @@ from src.engine.lane.decision_rules import (
     PROCEED,
     REVISE,
     RIVAL_SHAPE,
-    SKIPPED,
     offered_options,
     promoted_n,
 )
 from src.engine.lane.lane_rules import (
+    MAX_FILE_BYTES,
     AgentFixableRefusalError,
+    agent_output_excerpt,
     LaneRefusedError,
     allowed_paths,
     handoff_discrepancies,
@@ -57,7 +58,7 @@ from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract, WorkflowNode, WorkflowNodeType
 from src.models.fleet_models import Catalogue
-from src.models.gate_models import PullRequestRef
+from src.models.gate_models import PullRequestRef, UntrustedItem
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     MAX_HISTORY,
@@ -83,6 +84,8 @@ from src.models.work_item_models import WorkItemStart, WorkItemStop
 
 LANE_KIND = "initiative"
 """The one kind whose graph this lane walks; the others are refused at intake."""
+MAX_INPUT_FILES = 20
+"""The most files of the item attached to one step as inputs."""
 LANE_END_NODE = "ground-prd"
 """The first node past the prd gate: the spec lane, which is not this one. Reaching it ends the walk."""
 HOLD_LABEL_COLOR = "#D73A4A"
@@ -297,6 +300,7 @@ class LaneService(BaseBusinessService):
             async with self._postgres.get_session() as session:
                 stored = await self._items.lane(session, UUID(state.work_item_id))
             brief = stored.brief if stored else None
+        input_files = await self._input_files(state)
         result = await self._steps.run(
             state.work_item_id,
             state.programme,
@@ -307,7 +311,7 @@ class LaneService(BaseBusinessService):
             state.node,
             instructions_for(
                 skill, state.initiative_id, state.branch, state.meta_repo, mode,
-                await self._inputs(state), _mode_outputs(state, mode, allowed), brief,
+                sorted(input_files), _mode_outputs(state, mode, allowed), brief,
                 handoff_guide(
                     await self._pins.envelope_doc(pin), state.node, pin.workflow,
                     pin.contract.reference, state.skills_ref,
@@ -316,6 +320,7 @@ class LaneService(BaseBusinessService):
                 state.problems.get(state.node),
             ),
             allowed,
+            input_files,
         )  # fmt: skip
         state = state.model_copy(
             update={
@@ -386,10 +391,15 @@ class LaneService(BaseBusinessService):
         options = offered_options(
             DecisionPointType.ROUTE_OUTCOME, facts, _n_max(pin),
             readiness_passed=state.last_outcome == "pass",
+            readiness_outcome=state.last_outcome or "pass",
         )  # fmt: skip
         outcome = await self._decisions.decide(
-            ctx, facts, options, f"Where the walk goes after {state.node}", "Route after readiness"
-        )
+            ctx, facts, options,
+            f"Confirm where the walk goes after {state.node}: its handoff outcome was "
+            f"{state.last_outcome or 'pass'}, and the pinned workflow sends that outcome on",
+            "Route after readiness",
+            excerpts=await self._question_excerpt(pin, state),
+        )  # fmt: skip
         if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option is None:
             return await self._wait(state, outcome.refusal or "the decider did not decide")
         choice = outcome.option
@@ -449,10 +459,11 @@ class LaneService(BaseBusinessService):
         facts = await self._facts(pin, state)
         options = offered_options(DecisionPointType.OUTLINE_GATE, facts, _n_max(pin))
         outcome = await self._decisions.decide(
-            ctx, facts, options, f"Whether the outline is decided or skipped for {state.initiative_id}",
+            ctx, facts, options,
+            f"Whether to proceed past the outline for {state.initiative_id} (the gate records pass)",
             f"Decide the {state.node} gate",
         )  # fmt: skip
-        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option not in (PASS, SKIPPED):
+        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != PASS:
             return await self._wait(state, outcome.refusal or f"the decider chose {outcome.option}")
         return await self._advance(
             state, next_node_id(pin.workflow, state.node, outcome.option), outcome.option
@@ -641,32 +652,56 @@ class LaneService(BaseBusinessService):
             state.skills_repo, stored.contract_tag, stored.contract_commit
         )
 
-    async def _tree(self, state: LaneState) -> tuple[str, ...]:
-        ref = (
-            state.branch
-            if await self._forge_github.branch_exists(state.meta_repo, state.branch)
-            else self._settings.base_branch
-        )
-        return await self._forge_github.read_tree_files(state.meta_repo, ref)
+    async def _ref(self, state: LaneState) -> str:
+        """The commit the item's branch is at right now (the base branch before it exists), so every
+        read of one decision sees the same files, the ones the hop just committed."""
+        return await self._tip(state)
 
-    async def _inputs(self, state: LaneState) -> list[str]:
-        prefix = "docs/"
-        return [
-            p for p in await self._tree(state) if p.startswith(prefix) and state.initiative_id in p
-        ]
+    async def _tree(self, state: LaneState, ref: str | None = None) -> tuple[str, ...]:
+        return await self._forge_github.read_tree_files(
+            state.meta_repo, ref or await self._ref(state)
+        )
+
+    async def _input_files(self, state: LaneState) -> dict[str, str]:
+        """The item's own files at the branch head, read to be attached to the step as inputs: the
+        outline, the PRD candidates and promoted PRD, the readiness report and question log, and
+        anything else of this initiative under docs/. Too big or too many are left out, by name."""
+        ref = await self._ref(state)
+        found: dict[str, str] = {}
+        for path in await self._tree(state, ref):
+            if not (path.startswith("docs/") and state.initiative_id in path):
+                continue
+            if len(found) >= MAX_INPUT_FILES:
+                break
+            text = await self._forge_github.read_file_text(state.meta_repo, path, ref)
+            if len(text.encode("utf-8")) <= MAX_FILE_BYTES:
+                found[path] = text
+        return found
+
+    async def _question_excerpt(
+        self, pin: PinnedContract, state: LaneState
+    ) -> tuple[UntrustedItem, ...]:
+        """The question log of the item as a capped, marked excerpt, when a call needs it."""
+        path = readiness_paths(pin.contract, state.initiative_id).questions_path
+        ref = await self._ref(state)
+        if path not in await self._tree(state, ref):
+            return ()
+        text = await self._forge_github.read_file_text(state.meta_repo, path, ref)
+        return (agent_output_excerpt(f"branch {state.branch}", f"{state.meta_repo}:{path}", text),)
 
     async def _latest_candidate(self, pin: PinnedContract, state: LaneState) -> int:
         return max(_candidates(await self._tree(state), state.initiative_id), default=1)
 
     async def _facts(self, pin: PinnedContract, state: LaneState) -> ReadinessFacts:
         """The typed facts of the PRD now, from the branch (never from agent prose)."""
-        files = await self._tree(state)
+        ref = await self._ref(state)
+        files = await self._tree(state, ref)
         paths = readiness_paths(pin.contract, state.initiative_id)
         candidates = _candidates(files, state.initiative_id)
         blocking = 0
         if paths.questions_path in files:
             text = await self._forge_github.read_file_text(
-                state.meta_repo, paths.questions_path, state.branch
+                state.meta_repo, paths.questions_path, ref
             )
             read = read_questions(text)
             if isinstance(read, str):

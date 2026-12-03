@@ -1,6 +1,7 @@
 """Options that break a hard rule are never offered; the call is checked again after it is made."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -34,7 +35,7 @@ def _facts(**changes: object) -> ReadinessFacts:
     return ReadinessFacts.model_validate({**base, **changes})
 
 
-def _ids(point: DecisionPointType, facts: ReadinessFacts, **kw: bool) -> set[str]:
+def _ids(point: DecisionPointType, facts: ReadinessFacts, **kw: Any) -> set[str]:
     return {o.option_id for o in offered_options(point, facts, 4, **kw)}
 
 

@@ -26,6 +26,7 @@ from src.logging import get_logger
 from src.models.kernel_models import IdempotencyKey
 from src.models.paperclip_models import (
     AssignRequest,
+    DocumentRequest,
     PaperclipRequest,
     CommentRequest,
     IssueRequest,
@@ -414,6 +415,30 @@ class PaperclipService(BaseInfraService):
         """The documents attached to an issue (untrusted: whoever the issue lets attach)."""
         path = f"/api/issues/{issue_id}/documents"
         return self._parse_list(_DOCUMENTS, await self._read(path), path)
+
+    async def attach_document(
+        self,
+        run: PaperclipRun,
+        work_item_id: str,
+        step: str,
+        issue_id: str,
+        key: str,
+        title: str,
+        body: str,
+    ) -> None:
+        """Attach a document under a new key. A key that is already there is left as it is, so a
+        retry never overwrites what an agent may have started from it."""
+        if await self.read_document(issue_id, key) is not None:
+            return
+        idempotency = derive_idempotency_key(work_item_id, f"{step}:document:{key}")
+        path = f"/api/issues/{issue_id}/documents/{quote(key, safe='')}"
+        await self._write(
+            run,
+            path,
+            idempotency,
+            DocumentRequest(title=title[:200], body=body, change_summary="Input from Mandate"),
+            method="PUT",
+        )
 
     async def read_document(self, issue_id: str, key: str) -> PaperclipDocument | None:
         """One document by key, or None when the issue has none."""

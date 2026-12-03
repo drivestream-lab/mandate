@@ -75,12 +75,17 @@ def offered_options(
     n_max: int,
     readiness_passed: bool = False,
     red_team_skip_allowed: bool = False,
+    readiness_outcome: str | None = None,
 ) -> tuple[BriefOption, ...]:
     """The options Mandate puts to the decider at this point, computed from typed facts only.
 
     Never offered: sign or authorise without a promoted PRD, any write or sign with an unanswered
     blocking question, promote of a lone un-red-teamed candidate, a revise past the round limit,
     a rival past n-max. `red-team: skip` appears only when policy allows it (v0 does not).
+
+    At the route after readiness the flow is the handoff's: the pin edge of `readiness_outcome` is
+    the only way on, so the decider may confirm it or escalate. It chooses among alternatives only
+    where the skill itself defines a choice, after a pass (red-team a rival, or promote).
     """
     escalate = _option(ESCALATE, "Stop and hand this to a person", "The item waits for a human")
     blocked = facts.unanswered_blocking > 0
@@ -91,8 +96,9 @@ def offered_options(
             return (_option(PROCEED, "Start this step", "The step's agent is assigned"), escalate)
         case DecisionPointType.OUTLINE_GATE:
             return (
-                _option(PASS, "Record the outline as decided", "The walk goes to write-prd"),
-                _option(SKIPPED, "Record the outline as skipped", "The walk goes to write-prd"),
+                _option(
+                    PASS, "Proceed: the outline gate records pass", "The walk goes to write-prd"
+                ),
                 escalate,
             )
         case DecisionPointType.AUTHORISE_ACTION:
@@ -111,7 +117,33 @@ def offered_options(
                 escalate,
             )
         case DecisionPointType.ROUTE_OUTCOME:
+            if readiness_outcome is not None:
+                return _edge_options(
+                    facts, readiness_outcome, n_max, red_team_skip_allowed, escalate
+                )
             return _route_options(facts, n_max, readiness_passed, red_team_skip_allowed, escalate)
+
+
+def _edge_options(
+    facts: ReadinessFacts, outcome: str, n_max: int, skip_allowed: bool, escalate: BriefOption
+) -> tuple[BriefOption, ...]:
+    """Where the handoff's outcome sends the walk, as the one option offered (plus escalate)."""
+    latest = max(facts.candidates, default=0)
+    rounds_left = facts.rounds_used < facts.max_rounds
+    if outcome == "needs-input":
+        if not rounds_left:
+            return (escalate,)
+        return (_option(ANSWER, "Run readiness again so the challenger answers", "A new round starts"), escalate)  # fmt: skip
+    if outcome == "findings":
+        if not rounds_left or not latest:
+            return (escalate,)
+        return (_option(REVISE, f"Revise n={latest}", "write-prd folds the answers"), escalate)
+    if outcome == "pass":
+        if facts.unanswered_blocking > 0:
+            return (escalate,)
+        chosen = _route_options(facts, n_max, True, skip_allowed, escalate)
+        return tuple(o for o in chosen if o.option_id not in (REVISE, ANSWER))
+    return (escalate,)
 
 
 def _route_options(
