@@ -98,6 +98,16 @@ class FleetRepository:
             .values(coordinator_agent_id=agent_id, coordinator_key_file=key_file)
         )
 
+    async def ready_enrolments(self, session: AsyncSession) -> dict[str, tuple[str, str]]:
+        """Each enrolment that reached ready: its onboarding id to (programme, who registered it).
+        A hire the enrolment recorded counts only for one of these."""
+        rows = await session.execute(
+            select(
+                _ONBOARDINGS.c.onboarding_id, _ONBOARDINGS.c.programme, _ONBOARDINGS.c.registered_by
+            ).where(_ONBOARDINGS.c.state == OnboardingStateType.READY.value)
+        )
+        return {str(row.onboarding_id): (row.programme, row.registered_by) for row in rows}
+
     async def find_onboarding(
         self, session: AsyncSession, company_id: str, meta_repo: str, input_digest: str
     ) -> OnboardingRecord | None:

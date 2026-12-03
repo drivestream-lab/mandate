@@ -10,6 +10,7 @@ from src.business_services.roles.role_service import (
     hiring_question_id,
     read_contract_roles,
 )
+from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.gate_models import GateClassType
 from src.models.ledger_models import RungType
@@ -78,7 +79,13 @@ def proposal_for(
 
 
 def role_service(services: Services) -> RoleService:
-    return RoleService(services.postgres, services.non_merge, services.ledger, services.repository)
+    return RoleService(
+        services.postgres,
+        services.non_merge,
+        services.ledger,
+        services.repository,
+        FleetRepository(),
+    )
 
 
 async def hire(
