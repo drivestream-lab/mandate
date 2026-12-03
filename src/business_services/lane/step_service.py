@@ -180,15 +180,18 @@ class StepService(BaseBusinessService):
 
 
 def skill_file_lines(skill: str) -> list[str]:
-    """The fallback under the invocation. Mandate starts the skill the way a person typing it
-    would, on the first line; every pinned skill refuses the agent's own Skill tool
-    (`disable-model-invocation: true`), so if it does not start, the agent follows the skill's
-    SKILL.md, which is its agent path."""
+    """How the agent does the skill. The first line is the invocation a person would type, but
+    Paperclip's runner passes the task to the model as data rather than starting a skill, and
+    every pinned skill refuses the model's own Skill tool (`disable-model-invocation: true`). So
+    the work is done by following the skill's SKILL.md, which is its agent path."""
     return [
-        "If the skill does not start, open its pinned SKILL.md in your workspace "
-        f"(`prayog-skills/skills/{skill}/SKILL.md` when the meta checkout holds it, else the copy "
-        f"Paperclip gave you under your runtime's skills folder, `skills/{skill}--<hash>/SKILL.md`) "
-        "and follow it step by step exactly; do not call it with the Skill tool.",
+        "HOW TO DO THIS: do not call the skill with the Skill tool (it is user-invocable only and "
+        "will be refused). Open the pinned SKILL.md of this skill in your workspace and follow it "
+        "step by step, exactly, as your own procedure:",
+        f"- `prayog-skills/skills/{skill}/SKILL.md` when the meta checkout holds it,",
+        f"- otherwise the copy Paperclip gave you under your runtime's skills folder, "
+        f"`skills/{skill}--<hash>/SKILL.md`.",
+        "Do every step the file lists, in order, and produce what it says to produce.",
     ]
 
 

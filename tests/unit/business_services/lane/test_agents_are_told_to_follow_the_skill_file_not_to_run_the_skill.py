@@ -21,10 +21,10 @@ def test_a_step_starts_with_the_slash_invocation_and_falls_back_to_the_skill_fil
     text = _step()
     first = text.splitlines()[0]
     assert first == "/write-prd ab-12"  # what a person would type, on its own first line
-    assert "If the skill does not start, open its pinned SKILL.md" in text
+    assert "HOW TO DO THIS: do not call the skill with the Skill tool" in text
+    assert "follow it step by step, exactly" in text
     assert "prayog-skills/skills/write-prd/SKILL.md" in text
     assert "skills/write-prd--<hash>/SKILL.md" in text
-    assert "do not call it with the Skill tool" in text
     assert "Run the skill" not in text and "run the skill" not in text
     # The inputs, the mode and the handoff path instructions stay.
     assert "Mode: draft n=1" in text and "docs/outline/ab-12.md" in text
