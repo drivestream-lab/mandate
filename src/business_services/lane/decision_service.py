@@ -96,15 +96,24 @@ class DecisionService(BaseBusinessService):
 
     async def post_notice(self, ctx: DecisionContext, text: str) -> NoticePosted:
         """Comment on the item's issue, inside a run of Mandate's agent. The same key twice is the
-        same comment, so a resumed walk never posts a second notice nor restarts the window."""
+        same comment (found by its marker), so a resumed walk never posts a second notice nor restarts the
+        window."""
         step = decision_key(ctx.node, ctx.visit, ctx.ask)
+        marker = f"[{step}]"
+        for existing in await self._paperclip.list_comments(ctx.item_issue_id):
+            if existing.author_agent_id == self._paperclip.agent_id and marker in existing.body:
+                return self._noticed(existing.id, existing.created_at)
         run = await self._paperclip.open_run(ctx.work_item_id, step)
         comment = await self._paperclip.post_comment(
-            run, ctx.work_item_id, f"{step}:notice", ctx.item_issue_id, text
+            run, ctx.work_item_id, f"{step}:notice", ctx.item_issue_id, f"{text}\n\n{marker}"
         )
+        return self._noticed(comment.id, comment.created_at)
+
+    @staticmethod
+    def _noticed(comment_id: str, created_at: datetime | None) -> NoticePosted:
         return NoticePosted(
-            comment_id=comment.id,
-            posted_at=(comment.created_at or datetime.now(UTC)).astimezone(UTC).isoformat(),
+            comment_id=comment_id,
+            posted_at=(created_at or datetime.now(UTC)).astimezone(UTC).isoformat(),
         )
 
     async def human_state(self, ctx: DecisionContext, notice: NoticePosted) -> HumanState:
