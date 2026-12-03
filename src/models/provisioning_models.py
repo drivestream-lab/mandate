@@ -74,6 +74,8 @@ class AgentDetail(_Wire):
     permissions: AgentFlags
     access: AgentAccess
     budget_monthly_cents: int = 0
+    adapter_config: dict[str, JsonValue] = Field(default_factory=dict)
+    runtime_config: dict[str, JsonValue] = Field(default_factory=dict)
 
 
 class InteractionFlags(_Wire):
@@ -167,6 +169,21 @@ class CreateAgentRequest(_Request):
     instructions_bundle: InstructionsBundle | None = None
 
 
+class UpdateAgentRequest(_Request):
+    """PATCH an agent in place: only what is set is sent. An empty runtime config is meaningful
+    (it drops an AI connection), so it is sent when it is `{}`; only None is left out."""
+
+    name: str | None = None
+    adapter_type: str | None = None
+    adapter_config: dict[str, str] | None = None
+    runtime_config: dict[str, JsonValue] | None = None
+
+
+class SkillSyncRequest(_Request):
+    mode: str = "replace"
+    desired_skills: tuple[str, ...]
+
+
 class AgentFlagsRequest(_Request):
     can_create_agents: bool
     can_create_skills: bool
@@ -206,3 +223,18 @@ class KeyRequest(_Request):
 
 class SkillImportRequest(_Request):
     source: str
+
+
+class AiAccountList(_Wire):
+    """The company's AI connections list: ids and labels of each account, never a credential."""
+
+    connections: tuple["AiAccountWire", ...] = ()
+
+
+class AiAccountWire(_Wire):
+    id: str
+    grant_id: str
+    provider: str
+    method: str
+    ownership: str
+    status: str

@@ -25,6 +25,7 @@ from src.models.provisioning_models import (
     AdapterTestReport,
     AdapterTestRequest,
     AgentDetail,
+    AiAccountList,
     AgentFlagsRequest,
     AgentKeyRecord,
     AgentSkillReport,
@@ -43,6 +44,8 @@ from src.models.provisioning_models import (
     SkillImportRequest,
     SkillImportResult,
     SkillPolicyRequest,
+    SkillSyncRequest,
+    UpdateAgentRequest,
     WhoAmI,
 )
 
@@ -193,6 +196,22 @@ class PaperclipProvisioningService(BaseInfraService):
         await self._send(
             "POST", f"/api/companies/{company_id}/agent-hires", content=request.to_json()
         )
+
+    async def update_agent(self, agent_id: str, request: UpdateAgentRequest) -> None:
+        """Put an agent's name, runtime, config or runtime config back, in place (never deleted)."""
+        await self._send("PATCH", f"/api/agents/{agent_id}", content=request.to_json())
+
+    async def sync_skills(self, agent_id: str, keys: tuple[str, ...]) -> None:
+        """Make these the agent's desired skills, and only these."""
+        await self._send(
+            "POST",
+            f"/api/agents/{agent_id}/skills/sync",
+            content=SkillSyncRequest(desired_skills=keys).to_json(),
+        )
+
+    async def ai_accounts(self, company_id: str) -> AiAccountList:
+        """The company's AI accounts as the board key sees them. Ids and labels only."""
+        return await self._get_as(AiAccountList, f"/api/companies/{company_id}/ai-connections")
 
     async def pause(self, agent_id: str) -> None:
         await self._send("POST", f"/api/agents/{agent_id}/pause", content="{}")

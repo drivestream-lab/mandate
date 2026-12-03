@@ -41,7 +41,7 @@ from src.models.ledger_models import (
     SealedCallRecord,
     StoredLedgerEntry,
 )
-from src.models.fleet_models import FleetEnrolledRecord, FleetStateRecord
+from src.models.fleet_models import FleetEnrolledRecord, FleetRepairedRecord, FleetStateRecord
 from src.models.readiness_models import ReadinessFactsRecord
 
 
@@ -207,6 +207,30 @@ class LedgerAppendService(BaseBusinessService):
         draft = LedgerEntryDraft(
             entry_id=uuid4(),
             entry_type=LedgerEntryType.FLEET_ENROLLED,
+            payload=record.model_dump(mode="json"),
+            version_stamp=stamp,
+        )
+        return await self._append(draft, None)
+
+    async def fleet_enrolled_unchanged(self, record: FleetEnrolledRecord) -> bool:
+        """True when the programme's latest fleet_enrolled entry already says exactly this."""
+        async with self._postgres.get_session() as session:
+            entries = await self._repository.read_all(session)
+        latest = [
+            e
+            for e in entries
+            if e.entry_type == LedgerEntryType.FLEET_ENROLLED
+            and e.payload.get("programme") == record.programme
+        ]
+        return bool(latest) and latest[-1].payload == record.model_dump(mode="json")
+
+    async def append_fleet_repaired(
+        self, record: FleetRepairedRecord, stamp: VersionStamp
+    ) -> StoredLedgerEntry:
+        """Record that an agent was put back to its configuration, and what had drifted."""
+        draft = LedgerEntryDraft(
+            entry_id=uuid4(),
+            entry_type=LedgerEntryType.FLEET_REPAIRED,
             payload=record.model_dump(mode="json"),
             version_stamp=stamp,
         )

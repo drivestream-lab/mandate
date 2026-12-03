@@ -218,9 +218,7 @@ def pinned_skill_keys(
 
 def claimable(state: OnboardingStateType, age_seconds: float, stale_after_seconds: float) -> bool:
     """Whether a run may take the enrolment now. One that is provisioning is someone else's until
-    it has gone stale (a crashed process); one that is ready is done."""
-    if state is OnboardingStateType.READY:
-        return False
+    it has gone stale (a crashed process); one that is ready is run again as a reconcile."""
     if state is OnboardingStateType.PROVISIONING:
         return age_seconds >= stale_after_seconds
     return True
@@ -231,8 +229,10 @@ def retry_wanted(
 ) -> bool:
     """Whether registering the same inputs again should run the job again: when a person has
     something to retry, or the earlier run stopped without finishing."""
-    if state in (OnboardingStateType.WAITING_FOR_HUMAN, OnboardingStateType.FAILED):
+    if state in (
+        OnboardingStateType.WAITING_FOR_HUMAN,
+        OnboardingStateType.FAILED,
+        OnboardingStateType.READY,
+    ):
         return True
-    if state is OnboardingStateType.READY:
-        return False
     return age_seconds >= stale_after_seconds

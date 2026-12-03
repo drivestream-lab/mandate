@@ -27,6 +27,7 @@ class LedgerEntryType(StrEnum):
     READINESS_FACTS = "readiness_facts"
     FLEET_STATE = "fleet_state"
     FLEET_ENROLLED = "fleet_enrolled"
+    FLEET_REPAIRED = "fleet_repaired"
 
 
 class RungType(StrEnum):

@@ -116,6 +116,9 @@ def fleet_settings(
         "provisioner_key_file": key_file,
         "coordinator_keys_dir": coordinators,
         "catalogue_commit": CATALOGUE_COMMIT,
+        # The test stack has no company-shared Claude account and cannot make one: the journeys
+        # that need the account's logic (waiting, binding) say so and turn this on.
+        "require_shared_claude_account": False,
     }
     if catalogue_file is not None:
         fields["catalogue_file"] = catalogue_file

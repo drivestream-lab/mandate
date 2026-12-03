@@ -43,6 +43,8 @@ class FleetRefusalType(StrEnum):
     UNEXPECTED_AGENT = "unexpected-agent"
     ADAPTER_REPORT_UNREADABLE = "adapter-report-unreadable"
     INPUTS_UNREADABLE = "inputs-unreadable"
+    AMBIGUOUS_SHARED_ACCOUNT = "ambiguous-shared-account"
+    REPAIR_NOT_HELD = "repair-not-held"
 
 
 class FleetRefusedError(Exception):
@@ -329,3 +331,26 @@ class FleetEnrolledRecord(BaseModel):
     coordinator_agent_id: str
     agents: tuple[EnrolledAgentRecord, ...]
     checks: tuple[str, ...]
+
+
+class DriftItem(BaseModel):
+    """One thing an agent had drifted from the catalogue, by name: what it held and what it should
+    hold. Never a credential: the ids of a shared account are not secrets, the account is."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    field: str
+    found: str
+    wanted: str
+
+
+class FleetRepairedRecord(BaseModel):
+    """The ledger entry of an agent put back to its configuration: which agent and what drifted."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    programme: str
+    onboarding_id: UUID
+    agent_key: str
+    agent_id: str
+    drifted: tuple[DriftItem, ...] = Field(min_length=1)

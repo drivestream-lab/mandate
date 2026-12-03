@@ -94,7 +94,7 @@ def test_a_same_slug_skill_from_elsewhere_or_two_at_the_pin_are_refused(
 
 def test_an_enrolment_is_taken_over_only_when_it_is_stale() -> None:
     stale = 900.0
-    assert not claimable(OnboardingStateType.READY, 10_000, stale)
+    assert claimable(OnboardingStateType.READY, 10_000, stale)  # a ready fleet is reconciled
     assert not claimable(OnboardingStateType.PROVISIONING, 60, stale)
     assert claimable(OnboardingStateType.PROVISIONING, 901, stale)
     for state in (
@@ -109,7 +109,7 @@ def test_registering_again_retries_what_a_person_can_fix_or_a_dead_run_left() ->
     stale = 900.0
     assert retry_wanted(OnboardingStateType.WAITING_FOR_HUMAN, 0, stale)
     assert retry_wanted(OnboardingStateType.FAILED, 0, stale)
-    assert not retry_wanted(OnboardingStateType.READY, 10_000, stale)
+    assert retry_wanted(OnboardingStateType.READY, 0, stale)  # registering again repairs the fleet
     assert not retry_wanted(OnboardingStateType.PROVISIONING, 60, stale)
     assert retry_wanted(OnboardingStateType.PROVISIONING, 901, stale)
     assert retry_wanted(OnboardingStateType.REGISTERING, 901, stale)
