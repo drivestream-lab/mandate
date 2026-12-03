@@ -122,6 +122,11 @@ def secrets_folder_for(app: JourneyAppType, environ: Mapping[str, str], home: Pa
     return Path(override) if override else home / ".mandate" / "secrets" / app.value
 
 
+def signer_secrets_folder(home: Path) -> Path:
+    """The folder of Mandate's own App (mandate-test), the signer a forge journey must differ from."""
+    return home / ".mandate" / "secrets" / JourneyAppType.TEST.value
+
+
 def gate_app_refusal(app: JourneyAppType, app_id: str) -> str | None:
     """Why a journey that needs mandate/gate-decision cannot run as this App, or None if it can."""
     if app is not JourneyAppType.TEST or app_id != GATE_APP_ID:

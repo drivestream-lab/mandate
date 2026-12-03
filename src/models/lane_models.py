@@ -6,7 +6,6 @@ from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from pydantic.alias_generators import to_camel
 
 _Text = Annotated[str, Field(min_length=1)]
 
@@ -123,15 +122,43 @@ class ForgePullRequestResult(_Frozen):
     created: bool
 
 
-class PaperclipDocument(BaseModel):
-    """An issue document as Paperclip lists it. Everything in it is untrusted agent text."""
+class DecisionContext(_Frozen):
+    """What identifies one decision point of one work item."""
 
-    model_config = ConfigDict(
-        frozen=True, extra="ignore", alias_generator=to_camel, populate_by_name=True
-    )
+    work_item_id: str
+    programme: str
+    node: str
+    visit: int = Field(ge=1)
+    ask: int = Field(default=1, ge=1)
+    point: DecisionPointType
+    item_issue_id: str
+    decider_agent_id: str
+    head_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+    hold_label: str
 
-    key: str
-    body: str | None = None
-    latest_body: str | None = None
-    created_by_agent_id: str | None = None
-    updated_by_agent_id: str | None = None
+
+class NoticePosted(_Frozen):
+    comment_id: str
+    posted_at: str
+    """ISO time the notice was posted: the start of the window, never restarted on a resume."""
+
+
+class HumanState(_Frozen):
+    human_commented: bool
+    held: bool
+    read_at: str
+
+
+class DecisionOutcomeType(StrEnum):
+    ACTED = "acted"
+    HUMAN = "human"
+    ESCALATED = "escalated"
+    REFUSED = "refused"
+
+
+class DecisionOutcome(_Frozen):
+    kind: DecisionOutcomeType
+    option: str | None = None
+    reason: str
+    refusal: str | None = None
+    decision_issue_id: str | None = None

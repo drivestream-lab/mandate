@@ -24,6 +24,7 @@ from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.gates.signoff_service import SignoffService
 from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
 from src.business_services.github.issue_copy_service import IssueCopyService
+from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
 from src.business_services.inbound.inbound_event_service import InboundEventService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
@@ -134,6 +135,7 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (MergeService, MergeService),
     (RoleService, RoleService),
     (ForgeService, ForgeService),
+    (DecisionService, DecisionService),
     (ProgrammeFromMetaService, ProgrammeFromMetaService),
     (ProgrammeReadinessService, ProgrammeReadinessService),
     (FleetOnboardingService, FleetOnboardingService),

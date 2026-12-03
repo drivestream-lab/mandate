@@ -22,7 +22,12 @@ from src.engine.workflows.contract_rules import parse_contract, parse_workflow
 from src.infra_services.github_forge_service import ForgeIdentityError, GitHubForgeService
 from src.models.contract_models import PinnedContract
 from src.models.lane_models import Handoff
-from tests.journeys.journey_support import AppCredentials, RunNamespace, SandboxGitHub
+from tests.journeys.journey_support import (
+    AppCredentials,
+    RunNamespace,
+    SandboxGitHub,
+    signer_secrets_folder,
+)
 
 pytestmark = pytest.mark.req("REQ-23")
 
@@ -35,7 +40,7 @@ _PIN = PinnedContract(
     contract=parse_contract((_FIXTURES / "delivery-contract.yaml").read_text()),
     workflow=parse_workflow((_FIXTURES / "workflow.yaml").read_text()),
 )
-_SIGNER_FOLDER = Path.home() / ".mandate" / "secrets" / "test"
+_SIGNER_FOLDER = signer_secrets_folder(Path.home())
 
 
 def _settings(credentials: AppCredentials) -> GitHubAppSettings:

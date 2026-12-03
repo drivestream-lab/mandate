@@ -201,3 +201,15 @@ def held(labels: Sequence[str], status_blocked: bool, hold_label: str) -> bool:
 def decision_key(node: str, visit: int, ask: int) -> str:
     """The idempotency key of one ask: `decision:{node}:{visit}:{ask}`."""
     return f"decision:{node}:{visit}:{ask}"
+
+
+def stamp_problem(
+    stamp_role: str, stamp_skill: str, stamp_kind: str, role: str, skill: str, kind: str
+) -> str | None:
+    """Why the stamp on a gate call is not the allowed one, or None. Mandate copies the stamp into
+    the attestation and never fills it in, so a stamp for another role, skill or kind signs
+    nothing."""
+    expected = (role, skill, kind)
+    if (stamp_role, stamp_skill, stamp_kind) != expected:
+        return f"the stamp is {(stamp_role, stamp_skill, stamp_kind)}, not {expected}"
+    return None

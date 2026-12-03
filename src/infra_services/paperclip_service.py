@@ -12,6 +12,7 @@ Rules this client keeps:
 """
 
 import uuid
+from urllib.parse import quote
 
 import httpx
 from injector import NoInject, inject
@@ -32,13 +33,17 @@ from src.models.paperclip_models import (
     IssueStatusType,
     InteractionKindType,
     InteractionPermissions,
+    LabelRequest,
     NewIssue,
+    NewLabel,
     NewProject,
     NewQuestion,
     PaperclipAgent,
     PaperclipActivity,
     PaperclipComment,
+    PaperclipDocument,
     PaperclipHealth,
+    PaperclipLabel,
     PaperclipIssue,
     PaperclipProject,
     PaperclipQuestion,
@@ -57,6 +62,14 @@ from src.models.paperclip_models import (
 logger = get_logger()
 
 _MAX_ERROR_TEXT = 300
+_LABELS = TypeAdapter(list[PaperclipLabel])
+_DOCUMENTS = TypeAdapter(list[PaperclipDocument])
+
+
+class _WorkspaceFile(BaseModel):
+    """The answer of the file-resources content route: the file's text."""
+
+    content: str
 
 
 class PaperclipError(Exception):
@@ -341,6 +354,55 @@ class PaperclipService(BaseInfraService):
             return _COMMENTS.validate_json(response.content)
         except ValueError as error:
             raise PaperclipError(f"unexpected answer from Paperclip for {path}") from error
+
+    async def list_labels(self) -> list[PaperclipLabel]:
+        path = f"/api/companies/{self._settings.company_id}/labels"
+        return self._parse_list(_LABELS, await self._read(path), path)
+
+    async def ensure_label(
+        self, run: PaperclipRun, work_item_id: str, step: str, label: NewLabel
+    ) -> PaperclipLabel:
+        """The company label of this name, created when it is missing (the same name twice is
+        one label). Mandate never puts a label on an issue: a person does, to hold it."""
+        for existing in await self.list_labels():
+            if existing.name == label.name:
+                return existing
+        key = derive_idempotency_key(work_item_id, f"{step}:label")
+        path = f"/api/companies/{self._settings.company_id}/labels"
+        response = await self._write(
+            run, path, key, LabelRequest(name=label.name, color=label.color)
+        )
+        return self._parse(PaperclipLabel, response, path)
+
+    async def list_documents(self, issue_id: str) -> list[PaperclipDocument]:
+        """The documents attached to an issue (untrusted: whoever the issue lets attach)."""
+        path = f"/api/issues/{issue_id}/documents"
+        return self._parse_list(_DOCUMENTS, await self._read(path), path)
+
+    async def read_document(self, issue_id: str, key: str) -> PaperclipDocument | None:
+        """One document by key, or None when the issue has none."""
+        path = f"/api/issues/{issue_id}/documents/{quote(key, safe='')}"
+        response = await self._ready().get(path)
+        if response.status_code == 404:
+            return None
+        self._raise_for_status(response, path)
+        return self._parse(PaperclipDocument, response, path)
+
+    async def read_workspace_file(self, issue_id: str, path: str) -> str | None:
+        """A file of the issue's runtime workspace, through the board-only file-resources route.
+
+        The Delivery Coordinator's key is not a board key, so the pinned release answers it with
+        a refusal; that is None here and the caller falls back to issue documents. None also when
+        the file or the workspace is not there."""
+        api = f"/api/issues/{issue_id}/file-resources/content?path={quote(path, safe='')}"
+        response = await self._ready().get(api)
+        if response.status_code in (401, 403, 404, 422):
+            return None
+        self._raise_for_status(response, api)
+        try:
+            return _WorkspaceFile.model_validate_json(response.content).content
+        except ValueError:
+            return None
 
     async def list_questions(self, issue_id: str) -> list[PaperclipQuestion]:
         """The questions Mandate can read on an issue; cards of any other kind are left unread."""

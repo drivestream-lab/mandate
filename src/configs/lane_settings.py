@@ -1,0 +1,28 @@
+"""Lane settings: policy v0's window and the waits around an agent's work."""
+
+from typing import ClassVar
+
+from pydantic import Field
+
+from src.configs.base_settings import BaseSettings
+
+
+class LaneSettings(BaseSettings):
+    """How long Mandate waits for a person, for the decider's answer and for a step."""
+
+    PREFIX: ClassVar[str] = "LANE"
+
+    human_window_seconds: int = Field(
+        default=600, ge=1, description="Policy window: how long a person has to step in (10m)"
+    )
+    answer_timeout_seconds: int = Field(
+        default=900, ge=1, description="How long the decider has to answer one ask"
+    )
+    step_timeout_seconds: int = Field(
+        default=3600, ge=1, description="How long an agent has to finish a step: the stall window"
+    )
+    poll_seconds: float = Field(default=2.0, gt=0, description="How often Paperclip is read")
+    decider_role: str = Field(default="intent-decider", min_length=1)
+    meta_repo: str = Field(default="mandate-sandbox-meta", min_length=1)
+    base_branch: str = Field(default="develop", min_length=1)
+    policy_version: str = Field(default="0.1.0", min_length=1)

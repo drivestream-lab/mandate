@@ -1,0 +1,386 @@
+"""The decision flow of policy v0: notice, window, hold, ask, call, check, record.
+
+Where the contract expects a person, Mandate posts a notice, waits (the workflow's timer, not
+here), reads whether a person stepped in, and only then asks the deciding agent. The decider holds
+no GitHub identity and never sees the policy or the hold. Its answer counts only when it is a
+comment on the decision issue Mandate created, written by the decider's own agent id. Mandate
+computes the options and runs the hard rules again after the call; judgement stays the agent's.
+"""
+
+import asyncio
+import hashlib
+import json
+import re
+from datetime import UTC, datetime
+
+from injector import NoInject, inject
+
+from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.sealed_call_service import SealedCallService
+from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.configs.lane_settings import LaneSettings
+from src.engine.gates.brief import render_role_brief
+from src.engine.lane.decision_rules import (
+    CommentFact,
+    RefusalType,
+    call_refusal,
+    decision_key,
+    held,
+    human_intervened,
+)
+from src.engine.workflows.assignment_rules import step_of
+from src.infra_services.paperclip_service import PaperclipService
+from src.models.assignment_watch_models import (
+    ASSIGN_OPTION,
+    ASSIGNMENT_ROLE,
+    ISSUE_EVIDENCE,
+    AssignmentWatchWiring,
+)
+from src.models.gate_models import BriefOption, GateBrief, GateClassType, RoleBrief
+from src.models.kernel_models import VersionStamp
+from src.models.lane_models import (
+    DecisionContext,
+    DecisionOutcome,
+    DecisionOutcomeType,
+    HumanState,
+    NoticePosted,
+    ReadinessFacts,
+)
+from src.models.ledger_models import (
+    DecisionOption,
+    DecisionRecord,
+    EvidenceReference,
+    RungType,
+)
+from src.models.paperclip_models import IssueStatusType, NewIssue, PaperclipIssue
+from src.models.role_output_models import DecidingRoleCall
+from src.models.signoff_models import MANDATE_ACTOR
+
+POLICY_ROLE = "policy-decision"
+"""The ledger role of a policy v0 decision: what was decided without a person."""
+REFUSAL_ROLE = "policy-refusal"
+_FENCED = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL)
+_CALL_SCHEMA = (
+    '{"option": "<one of the options>", "reasons": ["..."], "evidence_cited": ["..."], '
+    '"stamp": {"role": "...", "skill": "...", "skill_version": "...", "profile": "...", '
+    '"kind": "...", "model": "..."}}'
+)
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class DecisionService(BaseBusinessService):
+    """Runs one decision point of a work item."""
+
+    @inject
+    def __init__(
+        self,
+        paperclip: PaperclipService,
+        ledger: LedgerAppendService,
+        sealed_calls: SealedCallService,
+        wiring: AssignmentWatchWiring,
+        settings: NoInject[LaneSettings | None] = None,
+    ) -> None:
+        super().__init__()
+        self._paperclip = paperclip
+        self._ledger = ledger
+        self._sealed_calls = sealed_calls
+        self._wiring = wiring
+        self._settings = settings if settings is not None else LaneSettings.get_instance()
+
+    @property
+    def stamp(self) -> VersionStamp:
+        return self._wiring.stamp
+
+    async def post_notice(self, ctx: DecisionContext, text: str) -> NoticePosted:
+        """Comment on the item's issue, inside a run of Mandate's agent. The same key twice is the
+        same comment, so a resumed walk never posts a second notice nor restarts the window."""
+        step = decision_key(ctx.node, ctx.visit, ctx.ask)
+        run = await self._paperclip.open_run(ctx.work_item_id, step)
+        comment = await self._paperclip.post_comment(
+            run, ctx.work_item_id, f"{step}:notice", ctx.item_issue_id, text
+        )
+        return NoticePosted(
+            comment_id=comment.id,
+            posted_at=(comment.created_at or datetime.now(UTC)).astimezone(UTC).isoformat(),
+        )
+
+    async def human_state(self, ctx: DecisionContext, notice: NoticePosted) -> HumanState:
+        """Whether a person commented after the notice, or the item is held (the label or a
+        blocked status). Read at the end of the window and again before every irreversible act."""
+        comments = await self._paperclip.list_comments(ctx.item_issue_id)
+        issue = await self._paperclip.get_issue(ctx.item_issue_id)
+        facts = [
+            CommentFact(
+                comment_id=c.id,
+                author_type=c.author_type,
+                author_agent_id=c.author_agent_id,
+                created_at=c.created_at,
+            )
+            for c in comments
+        ]
+        return HumanState(
+            human_commented=human_intervened(facts, notice.comment_id),
+            held=held(
+                [label.name for label in issue.labels],
+                issue.status is IssueStatusType.BLOCKED,
+                ctx.hold_label,
+            ),
+            read_at=datetime.now(UTC).isoformat(),
+        )
+
+    async def decide(
+        self,
+        ctx: DecisionContext,
+        facts: ReadinessFacts,
+        options: tuple[BriefOption, ...],
+        what_is_decided: str,
+        title: str,
+        stamp_check: bool = False,
+    ) -> DecisionOutcome:
+        """Ask the decider (twice at most), check its call against the rules, and record it."""
+        brief = GateBrief(
+            gate_class=GateClassType.INTENT,
+            title=title,
+            what_is_decided=what_is_decided,
+            options=options,
+            recommendation=options[0].option_id,
+            recommendation_reason="Mandate lists the options; it recommends none.",
+            head_sha=ctx.head_sha,
+            evidence=(),
+            after_signoff="Mandate carries out the call, within the rules.",
+        )
+        source = _IssueDecisionSource(self, ctx, facts)
+        call = await self._sealed_calls.obtain_call(source, brief)
+        issue_id = source.last_issue_id
+        if call is None:
+            return await self._refuse(
+                ctx,
+                RefusalType.CALL_INVALID,
+                "the decider gave no valid call in two asks",
+                issue_id,
+            )
+        refusal = call_refusal(ctx.point, call.option, facts, options)
+        if refusal is not None:
+            return await self._refuse(ctx, refusal, f"call {call.option}", issue_id)
+        await self._record(ctx, facts, options, call, issue_id)
+        return DecisionOutcome(
+            kind=DecisionOutcomeType.ACTED,
+            option=call.option,
+            reason=call.reasons[0],
+            decision_issue_id=issue_id,
+        )
+
+    async def record_human(self, ctx: DecisionContext, state: HumanState, why: str) -> None:
+        """The window did not pass without a person: record that nothing was asked."""
+        await self._record_mandate(
+            ctx,
+            REFUSAL_ROLE,
+            "waiting-for-human",
+            f"{why}; read at {state.read_at}",
+        )
+
+    async def _refuse(
+        self, ctx: DecisionContext, refusal: RefusalType, detail: str, issue_id: str | None
+    ) -> DecisionOutcome:
+        await self._record_mandate(ctx, REFUSAL_ROLE, refusal.value, detail)
+        return DecisionOutcome(
+            kind=(
+                DecisionOutcomeType.ESCALATED
+                if refusal is RefusalType.DECIDER_UNSURE
+                else DecisionOutcomeType.REFUSED
+            ),
+            reason=detail,
+            refusal=refusal.value,
+            decision_issue_id=issue_id,
+        )
+
+    async def _record_mandate(
+        self, ctx: DecisionContext, role: str, choice: str, reason: str
+    ) -> None:
+        await self._ledger.record_decision_once(
+            DecisionRecord(
+                actor=MANDATE_ACTOR,
+                role=role,
+                rung=RungType.L0,
+                options_offered=(DecisionOption(option_id=choice, description=reason[:200]),),
+                choice=choice,
+                reasons=(reason,),
+                evidence=(),
+                target_version=f"{ctx.work_item_id}:{ctx.node}:{ctx.visit}:{ctx.ask}",
+                workflow_version=f"policy-v{self._settings.policy_version}",
+                model_version="typed-rule",
+                decided_at=datetime.now(UTC),
+            ),
+            self._wiring.stamp,
+            "the refusal changed",
+        )
+
+    async def _record(
+        self,
+        ctx: DecisionContext,
+        facts: ReadinessFacts,
+        options: tuple[BriefOption, ...],
+        call: DecidingRoleCall,
+        issue_id: str | None,
+    ) -> None:
+        """The policy_decision entry: node, policy version, window, call, reasons, inputs digest."""
+        inputs = facts.model_dump_json()
+        window = f"window {self._settings.human_window_seconds}s, no person stepped in"
+        await self._ledger.record_decision_once(
+            DecisionRecord(
+                actor=ctx.decider_agent_id,
+                role=f"{POLICY_ROLE}:{ctx.node}",
+                rung=RungType.L2,
+                options_offered=tuple(
+                    DecisionOption(option_id=o.option_id, description=o.description)
+                    for o in options
+                ),
+                choice=call.option,
+                reasons=(*call.reasons, window),
+                evidence=(
+                    EvidenceReference(kind="facts", reference=inputs, digest=_sha(inputs)),
+                    *(
+                        EvidenceReference(kind="cited", reference=e, digest=_sha(e))
+                        for e in call.evidence_cited
+                    ),
+                    *(
+                        EvidenceReference(kind=ISSUE_EVIDENCE, reference=i, digest=_sha(i))
+                        for i in ([issue_id] if issue_id else [])
+                    ),
+                ),
+                target_version=f"{ctx.work_item_id}:{ctx.node}:{ctx.visit}:{ctx.ask}",
+                workflow_version=f"policy-v{self._settings.policy_version}",
+                model_version=call.stamp.model if call.stamp else "unstamped",
+                decided_at=datetime.now(UTC),
+            ),
+            self._wiring.stamp,
+            "the decision changed",
+        )
+
+    # The ask ---------------------------------------------------------------------------------
+
+    async def ask_once(
+        self, ctx: DecisionContext, facts: ReadinessFacts, brief: RoleBrief, ask: int
+    ) -> tuple[str, str | None]:
+        """Create (or find) the decision issue for this ask, record the assignment first, assign
+        the decider, and wait for its answer. Returns (issue id, the answer text or None)."""
+        step = decision_key(ctx.node, ctx.visit, ask)
+        node = f"decide-{ctx.node}-a{ask}"
+        issue = await self._find_issue(ctx, node)
+        run = await self._paperclip.open_run(ctx.work_item_id, step)
+        if issue is None:
+            issue = await self._paperclip.create_issue(
+                run,
+                ctx.work_item_id,
+                step,
+                NewIssue(
+                    title=f"Decide {ctx.node} (visit {ctx.visit}, ask {ask})"[:240],
+                    description=self._description(ctx, node, facts, brief),
+                ),
+            )
+        await self._record_assignment(ctx, node, issue.id)
+        if issue.assignee_agent_id != ctx.decider_agent_id:
+            await self._paperclip.assign_issue(
+                run,
+                ctx.work_item_id,
+                f"{step}@{ctx.decider_agent_id}",
+                issue.id,
+                ctx.decider_agent_id,
+            )
+        return issue.id, await self._wait_for_answer(ctx, issue.id)
+
+    async def _find_issue(self, ctx: DecisionContext, node: str) -> PaperclipIssue | None:
+        wanted = f"{ctx.work_item_id}:{node}:{ctx.visit}"
+        for issue in await self._paperclip.list_issues():
+            if issue.created_by_agent_id == self._paperclip.agent_id and step_of(issue) == wanted:
+                return issue
+        return None
+
+    def _description(
+        self, ctx: DecisionContext, node: str, facts: ReadinessFacts, brief: RoleBrief
+    ) -> str:
+        options = json.dumps([o.option_id for o in brief.options])
+        return (
+            f"Work item: {ctx.work_item_id}\n"
+            f"Step: {node} visit {ctx.visit} (role {self._settings.decider_role}) \n\n"
+            f"{render_role_brief(brief)}\n"
+            f"### Facts Mandate computed\n```json\n{facts.model_dump_json(indent=1)}\n```\n\n"
+            f"### How to answer\nComment on this issue with one JSON object in a fenced block, "
+            f"then finish. The option must be one of {options}.\n"
+            f"```json\n{_CALL_SCHEMA}\n```\n"
+        )
+
+    async def _record_assignment(self, ctx: DecisionContext, node: str, issue_id: str) -> None:
+        """The ledger first, so the assignment watch finds the assignment explained."""
+        chosen = f"{ASSIGN_OPTION}:{ctx.decider_agent_id}"
+        await self._ledger.record_decision_once(
+            DecisionRecord(
+                actor=MANDATE_ACTOR,
+                role=ASSIGNMENT_ROLE,
+                rung=RungType.L0,
+                options_offered=(
+                    DecisionOption(option_id="refuse", description="A step decision"),
+                    DecisionOption(option_id=chosen, description="A step decision"),
+                ),
+                choice=chosen,
+                reasons=(f"{node} goes to {ctx.decider_agent_id} hired as the decider",),
+                evidence=(
+                    EvidenceReference(
+                        kind="assigned-agent",
+                        reference=ctx.decider_agent_id,
+                        digest=_sha(ctx.decider_agent_id),
+                    ),
+                    EvidenceReference(
+                        kind=ISSUE_EVIDENCE, reference=issue_id, digest=_sha(issue_id)
+                    ),
+                ),
+                target_version=f"{ctx.work_item_id}:{node}:{ctx.visit}",
+                workflow_version="lane/1",
+                model_version="typed-rule",
+                decided_at=datetime.now(UTC),
+            ),
+            self._wiring.stamp,
+            "the decision changed",
+        )
+
+    async def _wait_for_answer(self, ctx: DecisionContext, issue_id: str) -> str | None:
+        """The text of the last comment on the decision issue written by the decider's agent id,
+        or None when none comes in time. Nobody else's comment counts."""
+        deadline = asyncio.get_running_loop().time() + self._settings.answer_timeout_seconds
+        while True:
+            answers = [
+                c
+                for c in await self._paperclip.list_comments(issue_id)
+                if c.author_agent_id == ctx.decider_agent_id
+            ]
+            if answers:
+                return answers[-1].body
+            if asyncio.get_running_loop().time() >= deadline:
+                return None
+            await asyncio.sleep(self._settings.poll_seconds)
+
+
+class _IssueDecisionSource:
+    """Asks through a decision issue: each ask is a new issue (decision:{node}:{visit}:{ask})."""
+
+    def __init__(
+        self, service: DecisionService, ctx: DecisionContext, facts: ReadinessFacts
+    ) -> None:
+        self._service = service
+        self._ctx = ctx
+        self._facts = facts
+        self._asks = 0
+        self.last_issue_id: str | None = None
+
+    async def request_call(self, brief: RoleBrief) -> str | None:
+        self._asks += 1
+        ctx = self._ctx.model_copy(update={"ask": self._asks})
+        issue_id, text = await self._service.ask_once(ctx, self._facts, brief, self._asks)
+        self.last_issue_id = issue_id
+        if text is None:
+            return None
+        found = _FENCED.findall(text)
+        return found[-1].strip() if found else text.strip()
