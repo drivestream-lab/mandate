@@ -27,6 +27,7 @@ from src.models.provisioning_models import (
 )
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
 from tests.journeys.enrol_a_fleet.support import (
+    ProvisionerDesk,
     META_REPO,
     catalogue_variant,
     enrolment_service,
@@ -50,16 +51,17 @@ async def _repairs(services: Services) -> list[FleetRepairedRecord]:
 
 async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
     mandate_identity: MandateIdentity,
-    provisioner_key_file: Path,
+    provisioner_desk: ProvisionerDesk,
     postgres: PostgresService,
     repository_access: GitHubRepositoryAccessService,
     tmp_path: Path,
 ) -> None:
-    settings = fleet_settings(mandate_identity, provisioner_key_file, tmp_path / "coordinators")
-    service, paperclip, services = await enrolment_service(settings, postgres, repository_access)
-    request = RegisterProgrammeRequest(
-        meta_repo=META_REPO, paperclip_company_id=mandate_identity.company_id
+    company = provisioner_desk.new_company("Mandate repairs", "MRP")
+    settings = fleet_settings(
+        mandate_identity, provisioner_desk.provision(company), tmp_path / "coordinators"
     )
+    service, paperclip, services = await enrolment_service(settings, postgres, repository_access)
+    request = RegisterProgrammeRequest(meta_repo=META_REPO, paperclip_company_id=company)
     try:
         record, _ = await service.register(request, _HOLDER)
         done = await service.run(record.onboarding_id)
@@ -162,19 +164,21 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
 
 async def test_with_no_shared_claude_account_the_run_waits_for_a_person_and_the_agents_stay_paused(
     mandate_identity: MandateIdentity,
-    provisioner_key_file: Path,
+    provisioner_desk: ProvisionerDesk,
     postgres: PostgresService,
     repository_access: GitHubRepositoryAccessService,
     tmp_path: Path,
 ) -> None:
     variant = catalogue_variant(tmp_path, "waits", "version: 0.1.0", "version: 0.1.1")
+    company = provisioner_desk.new_company("Mandate waits", "MWS")
     settings = fleet_settings(
-        mandate_identity, provisioner_key_file, tmp_path / "coordinators", catalogue_file=variant
+        mandate_identity,
+        provisioner_desk.provision(company),
+        tmp_path / "coordinators",
+        catalogue_file=variant,
     ).model_copy(update={"require_shared_claude_account": True})
     service, paperclip, _ = await enrolment_service(settings, postgres, repository_access)
-    request = RegisterProgrammeRequest(
-        meta_repo=META_REPO, paperclip_company_id=mandate_identity.company_id
-    )
+    request = RegisterProgrammeRequest(meta_repo=META_REPO, paperclip_company_id=company)
     try:
         record, _ = await service.register(request, _HOLDER)
         waiting = await service.run(record.onboarding_id)

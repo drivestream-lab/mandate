@@ -124,14 +124,15 @@ class WantedAgent(BaseModel):
 
 
 def adapter_matches(live_type: str, live_config: dict[str, JsonValue], runtime: str) -> bool:
-    """Paperclip turns a claude_local agent into a paperclip_runner whose config names claude; the
-    two are the same runtime. Anything else must be exactly the catalogue's."""
+    """Paperclip turns a `<harness>_local` agent into a paperclip_runner whose config names the
+    harness (claude_local is a runner for claude, codex_local one for codex): the two are the same
+    runtime. Anything else must be exactly the catalogue's."""
     if live_type == runtime:
         return True
     return (
-        runtime == CLAUDE_RUNTIME
+        runtime.endswith("_local")
         and live_type == RUNNER_TYPE
-        and live_config.get("acpxAgent") == "claude"
+        and live_config.get("acpxAgent") == runtime.removesuffix("_local")
     )
 
 
@@ -162,8 +163,8 @@ def agent_drift(live: LiveAgent, wanted: WantedAgent) -> tuple[DriftItem, ...]:
         drift.append(
             DriftItem(
                 field="skills",
-                found=",".join(sorted(live.desired_skills)) or "none",
-                wanted=",".join(sorted(wanted.skills)) or "none",
+                found=_slugs(live.desired_skills),
+                wanted=_slugs(wanted.skills),
             )
         )
     if wanted.persona_hash is not None and live.persona_hash != wanted.persona_hash:
@@ -176,6 +177,11 @@ def agent_drift(live: LiveAgent, wanted: WantedAgent) -> tuple[DriftItem, ...]:
     if problems:
         drift.append(DriftItem(field="rights", found="; ".join(problems), wanted="least rights"))
     return tuple(drift)
+
+
+def _slugs(keys: Collection[str]) -> str:
+    """Skill keys as their short names, for a ledger entry and a message people read."""
+    return ",".join(sorted(key.rsplit("/", 1)[-1] for key in keys)) or "none"
 
 
 def _binding_drift(runtime_config: dict[str, JsonValue], wanted: WantedAgent) -> list[DriftItem]:

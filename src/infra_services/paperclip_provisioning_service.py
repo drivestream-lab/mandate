@@ -201,12 +201,14 @@ class PaperclipProvisioningService(BaseInfraService):
         """Put an agent's name, runtime, config or runtime config back, in place (never deleted)."""
         await self._send("PATCH", f"/api/agents/{agent_id}", content=request.to_json())
 
-    async def sync_skills(self, agent_id: str, keys: tuple[str, ...]) -> None:
-        """Make these the agent's desired skills, and only these."""
+    async def sync_skills(
+        self, agent_id: str, keys: tuple[str, ...], mode: str = "replace"
+    ) -> None:
+        """Replace the agent's desired skills with these, or (mode `remove`) take these away."""
         await self._send(
             "POST",
             f"/api/agents/{agent_id}/skills/sync",
-            content=SkillSyncRequest(desired_skills=keys).to_json(),
+            content=SkillSyncRequest(mode=mode, desired_skills=keys).to_json(),
         )
 
     async def ai_accounts(self, company_id: str) -> AiAccountList:

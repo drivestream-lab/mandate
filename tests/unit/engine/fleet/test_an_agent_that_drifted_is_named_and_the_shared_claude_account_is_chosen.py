@@ -183,5 +183,6 @@ def test_the_coordinator_holds_no_binding_and_its_runtime_config_is_emptied() ->
     assert repaired_runtime_config({"aiConnection": {"mode": "delegated"}}, coordinator) == {}
     # claude_local and the runner Paperclip makes of it are the same runtime.
     assert adapter_matches("paperclip_runner", {"acpxAgent": "claude"}, "claude_local")
+    assert adapter_matches("paperclip_runner", {"acpxAgent": "codex"}, "codex_local")
     assert not adapter_matches("paperclip_runner", {"acpxAgent": "codex"}, "claude_local")
     assert not adapter_matches("claude_local", {}, "process")

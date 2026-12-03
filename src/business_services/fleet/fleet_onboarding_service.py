@@ -832,7 +832,13 @@ class FleetOnboardingService(BaseBusinessService):
         if update.model_dump(exclude_none=True):
             await self._paperclip.update_agent(agent_id, update)
         if "skills" in fields:
-            await self._paperclip.sync_skills(agent_id, tuple(sorted(wanted.skills)))
+            await self._paperclip.sync_skills(agent_id, tuple(sorted(wanted.skills)), "replace")
+            held = (await self._live(agent_id, planned)).desired_skills
+            if held - wanted.skills:
+                # A replace keeps a stale key Paperclip cannot resolve; it is removed by name.
+                await self._paperclip.sync_skills(
+                    agent_id, tuple(sorted(held - wanted.skills)), "remove"
+                )
         if "persona" in fields and planned is not None:
             held = await self._paperclip.instructions(agent_id, PERSONA_ENTRY_FILE)
             await self._paperclip.write_instructions(
@@ -849,7 +855,10 @@ class FleetOnboardingService(BaseBusinessService):
         if again:
             raise FleetRefusedError(
                 FleetRefusalType.REPAIR_NOT_HELD,
-                f"{key}: still drifted after the repair: {sorted(i.field for i in again)}",
+                f"{key}: still drifted after the repair: "
+                + "; ".join(
+                    f"{i.field} holds {i.found[:500]}, wanted {i.wanted[:500]}" for i in again
+                ),
             )
         if planned is not None:
             back = await self._paperclip.instructions(agent_id, PERSONA_ENTRY_FILE)
@@ -1005,7 +1014,8 @@ class FleetOnboardingService(BaseBusinessService):
         )
         raise FleetRefusedError(
             FleetRefusalType.AGENT_NOT_SWITCHED_ON,
-            f"agent {agent_id} stayed paused after resume: {seen}",
+            f"agent {agent_id} stayed paused after resume: {seen}"
+            + (f" (budget {current.budget_monthly_cents})" if current is not None else ""),
         )
 
     # State ---------------------------------------------------------------------------------
