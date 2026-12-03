@@ -23,6 +23,7 @@ from src.models.contract_models import (
 )
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
+from src.models.readiness_models import OPTION_FIELDS
 from src.models.lane_models import Handoff, HandoffForge, PresentFiles
 
 _FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
@@ -433,6 +434,43 @@ def present_files(
         prd_candidate_paths=tuple(p for _, p in candidates),
         promoted_prd_path=prd_path if prd_path in have else None,
         question_log_present=questions_path in have,
+    )
+
+
+def question_record_guide(contract: DeliveryContract, questions_path: str) -> str:
+    """How a node that persists the question log must write it, built from the pin's
+    `records.question` field list and the option fields (never retyped): one fenced yaml block per
+    question; prose and display tables may surround them. Raises when the pin has no such record."""
+    record = contract.records.question
+    if record is None:
+        raise LaneRefusedError("the pinned contract defines no records.question")
+    template: list[str] = []
+    for field in record.fields:
+        if field == "options":
+            template.append("options:")
+            template.append("  - " + "\n    ".join(f"{f}: <{f}>" for f in OPTION_FIELDS))
+        elif field == "blocks":
+            template.append("blocks: true  # or false; exactly true or false")
+        elif field == "answer":
+            template.append('answer: ""  # empty until a person answers')
+        elif field == "round":
+            template.append("round: 1  # a whole number")
+        else:
+            template.append(f"{field}: <{field}>")
+    return "\n".join(
+        [
+            f"QUESTION LOG: `{questions_path}` holds the `records.question` records of the pin "
+            f"({', '.join(record.fields)}). Mandate reads ONLY fenced yaml blocks in it: one "
+            "fenced ```yaml block per question, with exactly these fields and no others. Prose "
+            "and display tables may sit outside the fences; they are not read and nothing outside "
+            "a fence counts as a record or as an answer.",
+            "```yaml",
+            *template,
+            "```",
+            "Clerk every answer a person gives (in chat, in the file, or through a Paperclip "
+            "question card) into that record's `answer` field, in the same turn, in the person's "
+            "own words; never invent an answer. The record has no other field, so add none.",
+        ]
     )
 
 

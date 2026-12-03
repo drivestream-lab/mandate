@@ -53,9 +53,10 @@ from src.engine.lane.lane_rules import (
     outline_dropped,
     parse_handoff,
     present_files,
+    question_record_guide,
     visit_cap,
 )
-from src.engine.workflows.contract_rules import readiness_paths
+from src.engine.workflows.contract_rules import QUESTION_LOG_ARTIFACT, readiness_paths
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.paperclip_service import PaperclipService
@@ -81,6 +82,7 @@ from src.models.lane_models import (
     NewWorkItemRequest,
     ReadinessFacts,
     StepEndType,
+    StepResult,
     WorkItemView,
 )
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
@@ -321,11 +323,7 @@ class LaneService(BaseBusinessService):
             instructions_for(
                 skill, state.initiative_id, state.branch, state.meta_repo, mode,
                 sorted(input_files), _mode_outputs(state, mode, allowed), brief,
-                handoff_guide(
-                    await self._pins.envelope_doc(pin), state.node, pin.workflow,
-                    pin.contract.reference, state.skills_ref,
-                    (_mode_outputs(state, mode, allowed) or [None])[0],
-                ),
+                self._guides(pin, state, node, mode, allowed, await self._pins.envelope_doc(pin)),
                 state.problems.get(state.node),
             ),
             allowed,
@@ -340,6 +338,8 @@ class LaneService(BaseBusinessService):
         if result.end is StepEndType.STALLED:
             return await self._wait(state, f"stalled: {result.detail}")
         outcome_name, handoff, problem = self._read_handoff(pin, state, result.output)
+        if handoff is not None and (bad := self._question_log_problem(pin, state, node, result)):
+            return await self._failed(pin, state, bad, echo=bad)
         if result.end is not StepEndType.DONE or handoff is None:
             return await self._failed(
                 pin, state, problem or result.detail or "the step failed", echo=problem
@@ -814,6 +814,46 @@ class LaneService(BaseBusinessService):
         if problems:
             return "failed", None, "; ".join(problems)
         return parsed.outcome, parsed, None
+
+    def _guides(
+        self,
+        pin: PinnedContract,
+        state: LaneState,
+        node: WorkflowNode,
+        mode: str | None,
+        allowed: list[str],
+        envelope_doc: str,
+    ) -> str:
+        """The handoff envelope for this node and, when the node persists the question log, the
+        form of its records; both from the pin."""
+        guide = handoff_guide(
+            envelope_doc, state.node, pin.workflow, pin.contract.reference, state.skills_ref,
+            (_mode_outputs(state, mode, allowed) or [None])[0],
+        )  # fmt: skip
+        if QUESTION_LOG_ARTIFACT in node.produces:
+            path = readiness_paths(pin.contract, state.initiative_id).questions_path
+            guide += "\n\n" + question_record_guide(pin.contract, path)
+        return guide
+
+    @staticmethod
+    def _question_log_problem(
+        pin: PinnedContract, state: LaneState, node: WorkflowNode, result: StepResult
+    ) -> str | None:
+        """What is wrong with the question log a node left, as the agent can fix it, or None. A
+        node that does not persist the log, or left none, has nothing to check here."""
+        if QUESTION_LOG_ARTIFACT not in node.produces or result.output is None:
+            return None
+        path = readiness_paths(pin.contract, state.initiative_id).questions_path
+        text = result.output.files.get(path)
+        if text is None:
+            return None
+        read = read_questions(text)
+        if isinstance(read, str):
+            return (
+                f"{read}; store each question in {path} as one fenced yaml block with the "
+                "records.question fields"
+            )
+        return None
 
     async def _failed(
         self, pin: PinnedContract, state: LaneState, reason: str, echo: str | None = None

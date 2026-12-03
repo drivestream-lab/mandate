@@ -197,7 +197,9 @@ def call_refusal(
     if option in (SIGN, PROCEED) and point is DecisionPointType.SIGN_GATE:
         if not facts.promoted_prd_present:
             return RefusalType.UNPROMOTED_PRD
-    if option == SIGN or promoted_n(option) is not None or option == REVISE:
+    # Only a sign and a promote wait for the blocking questions: a revise is how their answers are
+    # folded in, and a hop's own outcome is routed whatever is still open.
+    if option == SIGN or promoted_n(option) is not None:
         if facts.unanswered_blocking > 0:
             return RefusalType.UNANSWERED_BLOCKING
     if (n := promoted_n(option)) is not None:

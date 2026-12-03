@@ -199,17 +199,24 @@ def test_only_skill_field_names_appear_in_a_refusal() -> None:
     assert missing == "the question record: row 1 is malformed in raiser"
 
 
-def test_a_blocks_line_or_a_table_outside_the_fences_is_refused_not_ignored() -> None:
+def test_a_record_field_line_outside_the_fences_is_refused_not_ignored() -> None:
     fenced = f"```yaml\n{_QUESTION.format(answer='B')}```\n"
-    for outside in (
-        "blocks: true\nanswer:\n",
-        "| | Choice | Pros | Cons |\n| **A** | x | y | z |\n",
-        "**Recommendation:** A\n",
-        "- blocks: true\n",
-    ):
+    for outside in ("blocks: true\nanswer:\n", "- blocks: true\n", "  answer: B\n"):
         result = read_questions(fenced + "\n" + outside)
         assert result == "the question record has content outside its fenced yaml records", outside
     assert not isinstance(read_questions("# Questions\n\n" + fenced + "\n## More\n"), str)
+
+
+def test_prose_and_display_tables_around_the_fenced_records_are_not_read_and_do_not_count() -> None:
+    fenced = f"```yaml\n{_QUESTION.format(answer='B')}```\n"
+    display = (
+        "| | Choice | Pros | Cons |\n| **A** | x | y | z |\n\n**Recommendation:** A\n"
+        "| answer | A |\n"
+    )
+    read = read_questions(display + "\n" + fenced + "\n" + display)
+    assert not isinstance(read, str) and len(read) == 1 and read[0].answer == "B"
+    # A table of answers alone is not a record: no fenced block means the plain YAML read fails.
+    assert isinstance(read_questions(display), str)
 
 
 def test_a_record_longer_than_the_byte_cap_is_refused() -> None:
