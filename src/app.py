@@ -21,7 +21,13 @@ from src.di.dependency_container import (
     configure_container,
     initialize_all_services,
 )
-from src.di.wiring import WiringScopeType, verify_wiring
+from src.di.wiring import (
+    WiringScopeType,
+    close_api_clients,
+    initialize_api_clients,
+    verify_api_clients,
+    verify_wiring,
+)
 from src.exceptions.app_exceptions import BaseAppException
 from src.infra_services.telemetry_service import TelemetryService
 from src.logging import LoggingContext, get_logger, setup_logging
@@ -41,6 +47,7 @@ async def lifespan(app: FastAPI):
         app.state.container = container
         try:
             await initialize_all_services()
+            verify_api_clients(container, await initialize_api_clients(container))
             container.get(TelemetryService).instrument_app(app)
             logger.info("All services initialized successfully")
         except Exception:
@@ -51,6 +58,7 @@ async def lifespan(app: FastAPI):
     with LoggingContext(startup_correlation_id):
         logger.info("Shutting down mandate application")
         try:
+            await close_api_clients(container)
             await close_all_services()
         except Exception as e:
             logger.error("Error during shutdown", error=str(e))

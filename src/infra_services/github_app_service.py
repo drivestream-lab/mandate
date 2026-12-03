@@ -405,6 +405,11 @@ class GitHubAppService(BaseInfraService):
         self._token_at = 0.0
 
     @property
+    def is_initialised(self) -> bool:
+        """True once initialize() has opened the client; a call before that raises."""
+        return self._client is not None
+
+    @property
     def owner(self) -> str:
         """The organisation Mandate's App works in."""
         return self._settings.owner

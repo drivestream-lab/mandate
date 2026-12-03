@@ -13,6 +13,7 @@ from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.gates.signoff_service import SignoffService
 from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
 from src.business_services.lane.decision_service import DecisionService
+from src.business_services.fleet.coordinator_binding_service import CoordinatorBindingService
 from src.business_services.lane.forge_service import ForgeService
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.lane.output_service import AgentOutputService
@@ -76,6 +77,7 @@ class BusinessServicesModule(Module):
         binder.bind(RoleService, to=RoleService, scope=singleton)
         binder.bind(ForgeService, to=ForgeService, scope=singleton)
         binder.bind(DecisionService, to=DecisionService, scope=singleton)
+        binder.bind(CoordinatorBindingService, to=CoordinatorBindingService, scope=singleton)
         binder.bind(LanePinService, to=LanePinService, scope=singleton)
         binder.bind(StepService, to=StepService, scope=singleton)
         binder.bind(PrdGateService, to=PrdGateService, scope=singleton)

@@ -9,9 +9,11 @@ defaulted.
 """
 
 from collections.abc import Sequence
+from typing import Protocol
 from enum import StrEnum
 
 from injector import Injector
+from pydantic_settings import BaseSettings as PydanticBaseSettings
 
 from src.business_services.fleet.fleet_onboarding_service import FleetOnboardingService
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
@@ -25,6 +27,7 @@ from src.business_services.gates.signoff_service import SignoffService
 from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
 from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.lane.decision_service import DecisionService
+from src.business_services.fleet.coordinator_binding_service import CoordinatorBindingService
 from src.business_services.lane.forge_service import ForgeService
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.lane.output_service import AgentOutputService
@@ -70,6 +73,10 @@ from src.engine.kernel.clock import Clock
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
+from src.configs.fleet_settings import FleetSettings
+from src.configs.github_app_settings import GitHubAppSettings
+from src.configs.settings_presence import none_of_it_set
+from src.logging import get_logger
 from src.infra_services.temporal_lane_client_service import TemporalLaneClient
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
@@ -146,6 +153,7 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (RoleService, RoleService),
     (ForgeService, ForgeService),
     (DecisionService, DecisionService),
+    (CoordinatorBindingService, CoordinatorBindingService),
     (LanePinService, LanePinService),
     (AgentOutputService, AgentOutputService),
     (AgentRoster, FleetRoster),
@@ -186,3 +194,77 @@ def verify_wiring(injector: Injector, scope: WiringScopeType) -> None:
             )
     if problems:
         raise WiringError(problems)
+
+
+class InitialisedClient(Protocol):
+    """A client that must be opened before a route may use it."""
+
+    @property
+    def is_initialised(self) -> bool: ...
+
+    async def initialize(self) -> None: ...
+
+    async def close(self) -> None: ...
+
+
+API_CLIENTS: tuple[tuple[type[InitialisedClient], type[PydanticBaseSettings]], ...] = (
+    (GitHubAppService, GitHubAppSettings),
+    (PaperclipProvisioningService, FleetSettings),
+)
+API_CLIENT_TYPES: tuple[type[InitialisedClient], ...] = tuple(client for client, _ in API_CLIENTS)
+"""The clients the API's routes use (the programmes route reads the meta repo through GitHub and
+enrols through the provisioner). The API opens them in its lifespan, as the worker does for its own."""
+
+logger = get_logger()
+
+
+async def initialize_api_clients(injector: Injector) -> tuple[str, ...]:
+    """Open every API client that is configured; return the names of those that are not.
+
+    A client none of whose settings is set, or whose credential file is not there, is left closed and
+    named (a route that needs it fails, and the start-up says so); a client that is configured and
+    readable but refused (an unrecognised release, an unreachable service) stops the start."""
+    unconfigured: list[str] = []
+    for client_type, settings_type in API_CLIENTS:
+        try:
+            client = injector.get(client_type)
+        except Exception as error:
+            if not none_of_it_set(error, settings_type):
+                raise  # half-set settings are a mistake; the error names the missing fields
+            logger.warning(
+                "API client not configured; routes that need it will fail",
+                client=client_type.__name__,
+            )
+            unconfigured.append(client_type.__name__)
+            continue
+        try:
+            await client.initialize()
+        except OSError as error:
+            # A credential file that is not there (the deploy stack has none): the API still
+            # serves what needs no client, and the start-up says which client is closed and why.
+            logger.error(
+                "API client cannot be opened; routes that need it will fail",
+                client=client_type.__name__,
+                error=str(error),
+            )
+            unconfigured.append(client_type.__name__)
+    return tuple(unconfigured)
+
+
+def verify_api_clients(injector: Injector, unconfigured: Sequence[str]) -> None:
+    """Fail the start when a configured API client is not open."""
+    problems = [
+        f"{client_type.__name__} is configured but was not initialised"
+        for client_type in API_CLIENT_TYPES
+        if client_type.__name__ not in unconfigured and not injector.get(client_type).is_initialised
+    ]
+    if problems:
+        raise WiringError(problems)
+
+
+async def close_api_clients(injector: Injector) -> None:
+    for client_type in reversed(API_CLIENT_TYPES):
+        try:
+            await injector.get(client_type).close()
+        except Exception as error:  # a client that never built has nothing to close
+            logger.warning("API client not closed", client=client_type.__name__, error=str(error))
