@@ -81,6 +81,18 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+class DecisionIssueMismatchError(RuntimeError):
+    """Paperclip answered a create with an issue that is not the one asked for."""
+
+
+def decision_title(ctx: DecisionContext, ask: int) -> str:
+    """The decision issue's title: it names the work item, because Paperclip merges a new issue
+    into any open one of the same title created in the last 48 hours."""
+    return f"Decide {ctx.node} (visit {ctx.visit}, ask {ask}) for work item {ctx.work_item_id}"[
+        :240
+    ]
+
+
 class DecisionService(BaseBusinessService):
     """Runs one decision point of a work item."""
 
@@ -324,9 +336,18 @@ class DecisionService(BaseBusinessService):
                 ctx.work_item_id,
                 step,
                 NewIssue(
-                    title=f"Decide {ctx.node} (visit {ctx.visit}, ask {ask})"[:240],
+                    # Paperclip returns an open issue of the same title instead of creating one, so
+                    # the title names the work item: two items asking the same question differ.
+                    title=decision_title(ctx, ask),
                     description=self._description(ctx, node, facts, brief, stamp),
                 ),
+            )
+        if step_of(issue) != f"{ctx.work_item_id}:{node}:{ctx.visit}":
+            # Whatever Paperclip handed back is not this ask's issue (it merged this create into
+            # another open one): never wait on, or record an assignment for, someone else's issue.
+            raise DecisionIssueMismatchError(
+                f"Paperclip returned issue {issue.id}, which is not the decision issue of "
+                f"{ctx.work_item_id} {node} visit {ctx.visit}"
             )
         await self._record_assignment(ctx, node, issue.id)
         if issue.assignee_agent_id != ctx.decider_agent_id:

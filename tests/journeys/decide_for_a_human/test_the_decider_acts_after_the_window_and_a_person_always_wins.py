@@ -13,7 +13,14 @@ import pytest
 
 from src.business_services.lane.decision_service import POLICY_ROLE, REFUSAL_ROLE, DecisionService
 from src.engine.lane.decision_rules import offered_options
+from src.business_services.gates.sealed_call_service import SealedCallService
+from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.configs.lane_settings import LaneSettings
+from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.infra_services.paperclip_service import PaperclipService
+from src.models.assignment_watch_models import AssignmentWatchWiring
+from src.models.gate_models import GateClassType, RoleBrief
+from tests.journeys.sign_a_gate.support import STAMP
 from src.infra_services.postgres_service import PostgresService
 from src.models.lane_models import (
     DecisionContext,
@@ -175,3 +182,40 @@ async def test_a_gate_call_with_a_stamp_that_is_not_allowed_signs_nothing(
     right = await _context(paperclip, decider(desk, "sign_ok"), DecisionPointType.SIGN_GATE, "prd")
     signed = await decisions.decide(right, _facts(), options, "Sign", "Sign", stamp_check=True)
     assert signed.kind is DecisionOutcomeType.ACTED and signed.option == "sign"
+
+
+async def test_two_work_items_asking_the_same_question_each_get_their_own_decision_issue(
+    paperclip: PaperclipService, desk: AgentDesk, postgres: PostgresService
+) -> None:
+    """Paperclip merges a create into an open issue of the same title; the decision issue's title
+    names its work item, so a second item is never handed the first one's issue (the live walk
+    waited for an answer on another item's issue)."""
+    agent = decider(desk, "first")
+    desk.stop_waking(agent)  # it never answers, so the first decision issue stays open
+    repository = LedgerRepository()
+    ledger = LedgerAppendService(postgres, repository)
+    service = DecisionService(
+        paperclip,
+        ledger,
+        SealedCallService(postgres, ledger, repository),
+        AssignmentWatchWiring(stamp=STAMP, holders=frozenset()),
+        LaneSettings(human_window_seconds=1, answer_timeout_seconds=2, poll_seconds=1.0),
+    )
+    facts = _facts()
+    options = offered_options(DecisionPointType.START_STEP, facts, 4)
+    brief = RoleBrief(
+        gate_class=GateClassType.INTENT,
+        title="Start",
+        what_is_decided="Whether to start write-outline",
+        options=options,
+        head_sha=_HEAD,
+        evidence=(),
+        after_signoff="Mandate carries it out.",
+    )
+    first = await _context(paperclip, agent, DecisionPointType.START_STEP, "write-outline")
+    second = await _context(paperclip, agent, DecisionPointType.START_STEP, "write-outline")
+    one, _ = await service.ask_once(first, facts, brief, 1)
+    two, _ = await service.ask_once(second, facts, brief, 1)
+    assert one != two
+    mine = await paperclip.get_issue(two)
+    assert second.work_item_id in (mine.description or "")
