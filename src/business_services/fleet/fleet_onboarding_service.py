@@ -139,6 +139,12 @@ class FleetRegistrationError(BaseAppException):
         super().__init__(code=code, message=detail, status_code=status_code)
 
 
+PINNED_SKILL_PREFIX = "github/"
+"""The skills Mandate manages on an agent are the ones imported from the pinned GitHub release;
+Paperclip's own built-in skills (a runtime adds them to its agents) are not Mandate's to compare
+or remove."""
+
+
 class _WaitingForHuman(Exception):
     """A check that a person must fix; the agents stay paused. `reason` is the name the state
     carries (what the person has to do)."""
@@ -779,7 +785,9 @@ class FleetOnboardingService(BaseBusinessService):
             adapter_type=detail.adapter_type,
             adapter_config=detail.adapter_config,
             runtime_config=detail.runtime_config,
-            desired_skills=frozenset(e.key for e in report.entries if e.desired),
+            desired_skills=frozenset(
+                e.key for e in report.entries if e.desired and e.key.startswith(PINNED_SKILL_PREFIX)
+            ),
             persona_hash=None if persona is None else persona.content_hash,
             rights=agent_rights(
                 detail.model_copy(
