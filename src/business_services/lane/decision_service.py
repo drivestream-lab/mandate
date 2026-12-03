@@ -83,15 +83,14 @@ def _sha(text: str) -> str:
 
 
 def answer_rules(point: DecisionPointType) -> str:
-    """What the decider may and may not do. A pinned skill is user-invocable only, so the Skill
-    tool refuses it: the decider answers with the JSON, and at the prd gate reads sign-gate's
-    SKILL.md for the rules it judges by without running it."""
+    """What the decider may and may not do. A call is a JSON answer, not a skill run; at the prd
+    gate it judges by the rules of sign-gate's SKILL.md and Mandate computes the attestation."""
     if point is DecisionPointType.SIGN_GATE:
         return (
-            "Mandate computes the attestation from your call. Read sign-gate's SKILL.md for the "
-            "rules you judge by, but do not run it and do not write digests."
+            "Mandate computes the attestation from your call; judge by the rules of sign-gate's "
+            "SKILL.md; do not run it or write digests."
         )
-    return "Answer only with the JSON below. Do not run any skill."
+    return "Answer only with the JSON below; run no skill."
 
 
 class DecisionIssueMismatchError(RuntimeError):

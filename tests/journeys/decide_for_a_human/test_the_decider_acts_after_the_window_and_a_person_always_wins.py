@@ -94,7 +94,7 @@ async def test_with_no_person_in_the_window_the_decider_decides_and_it_is_record
     assert outcome.kind is DecisionOutcomeType.ACTED and outcome.option == "proceed"
     assert outcome.decision_issue_id is not None
     body = (await paperclip.get_issue(outcome.decision_issue_id)).description or ""
-    assert "Answer only with the JSON below. Do not run any skill." in body
+    assert "Answer only with the JSON below; run no skill." in body
     assert "run the skill" not in body.lower()
 
     services = Services(postgres)

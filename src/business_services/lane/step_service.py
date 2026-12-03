@@ -97,9 +97,12 @@ class StepService(BaseBusinessService):
                 step,
                 NewIssue(
                     title=f"{node} visit {visit} for work item {work_item_id}"[:240],
+                    # The invocation is the first line of the task; the lines that say which step
+                    # this is (the assignment watch reads them) follow the instructions.
                     description=(
+                        f"{instructions}\n\n---\n"
                         f"Work item: {work_item_id}\n"
-                        f"Step: {node} visit {visit} (role {role})\n\n{instructions}"
+                        f"Step: {node} visit {visit} (role {role})\n"
                     ),
                 ),
             )
@@ -177,15 +180,15 @@ class StepService(BaseBusinessService):
 
 
 def skill_file_lines(skill: str) -> list[str]:
-    """How the agent does a pinned skill. Every pinned skill is user-invocable only
-    (`disable-model-invocation: true`), so the Skill tool refuses it; the skill's own agent path is
-    to read its SKILL.md and do the same steps."""
+    """The fallback under the invocation. Mandate starts the skill the way a person typing it
+    would, on the first line; every pinned skill refuses the agent's own Skill tool
+    (`disable-model-invocation: true`), so if it does not start, the agent follows the skill's
+    SKILL.md, which is its agent path."""
     return [
-        f"The skill `{skill}` is user-invocable only: do NOT call it with the Skill tool. Open its "
-        "SKILL.md and follow it step by step, exactly, as its agent path says.",
-        f"SKILL.md of `{skill}`: `prayog-skills/skills/{skill}/SKILL.md` in your workspace when the "
-        f"meta checkout holds it, else the copy Paperclip gave you under your runtime's skills "
-        f"folder, `skills/{skill}--<hash>/SKILL.md`.",
+        "If the skill does not start, open its pinned SKILL.md in your workspace "
+        f"(`prayog-skills/skills/{skill}/SKILL.md` when the meta checkout holds it, else the copy "
+        f"Paperclip gave you under your runtime's skills folder, `skills/{skill}--<hash>/SKILL.md`) "
+        "and follow it step by step exactly; do not call it with the Skill tool.",
     ]
 
 
@@ -199,12 +202,14 @@ def instructions_for(
     outputs: list[str],
     brief: str | None,
 ) -> str:
-    """The text the agent is given: what to run, on what, and where to leave the result.
+    """The text the agent is given. Its first line is the slash invocation, `/<skill> <initiative>`,
+    exactly what a person would type: Mandate, the orchestrator, starts the skill. Then the
+    fallback, the inputs and where to leave the result.
 
     The brief is the person's text and goes in marked as data. Mandate never puts an agent's
     earlier output in here; paths only, and the agent reads them from the item's branch."""
     lines = [
-        f"Carry out the pinned skill `{skill}` for initiative `{initiative}`.",
+        f"/{skill} {initiative}",
         *skill_file_lines(skill),
         f"Item branch: `{branch}` of `{meta_repo}` (read only; you commit nothing and open no pull request).",
     ]

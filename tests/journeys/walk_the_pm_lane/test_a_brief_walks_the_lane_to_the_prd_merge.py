@@ -86,7 +86,10 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
     for issue in filed:
         text = issue.description or ""
         assert "run the skill" not in text.lower(), issue.title
-        assert ("SKILL.md" in text) or ("Do not run any skill" in text), issue.title
+        if issue.title.startswith("Decide "):
+            assert "run no skill" in text or "do not run it" in text, issue.title
+        else:  # a step starts with the slash invocation and keeps the SKILL.md fallback
+            assert text.startswith("/") and "SKILL.md" in text, issue.title
 
     # The producers REVIEWERS compares the signer with are the agents of the hops, never the
     # decider: a decision issue is not a hop.
