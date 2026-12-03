@@ -76,6 +76,8 @@ def offered_options(
     readiness_passed: bool = False,
     red_team_skip_allowed: bool = False,
     readiness_outcome: str | None = None,
+    recommend: str | None = None,
+    recommend_n: int | None = None,
 ) -> tuple[BriefOption, ...]:
     """The options Mandate puts to the decider at this point, computed from typed facts only.
 
@@ -119,13 +121,20 @@ def offered_options(
         case DecisionPointType.ROUTE_OUTCOME:
             if readiness_outcome is not None:
                 return _edge_options(
-                    facts, readiness_outcome, n_max, red_team_skip_allowed, escalate
-                )
+                    facts, readiness_outcome, n_max, red_team_skip_allowed, escalate,
+                    recommend, recommend_n,
+                )  # fmt: skip
             return _route_options(facts, n_max, readiness_passed, red_team_skip_allowed, escalate)
 
 
 def _edge_options(
-    facts: ReadinessFacts, outcome: str, n_max: int, skip_allowed: bool, escalate: BriefOption
+    facts: ReadinessFacts,
+    outcome: str,
+    n_max: int,
+    skip_allowed: bool,
+    escalate: BriefOption,
+    recommend: str | None = None,
+    recommend_n: int | None = None,
 ) -> tuple[BriefOption, ...]:
     """Where the handoff's outcome sends the walk, as the one option offered (plus escalate)."""
     latest = max(facts.prd_candidates, default=0)
@@ -134,6 +143,18 @@ def _edge_options(
         if not rounds_left:
             return (escalate,)
         return (_option(ANSWER, "Run readiness again so the challenger answers", "A new round starts"), escalate)  # fmt: skip
+    if outcome == "findings" and recommend == "rival":
+        # A rival is a new candidate and starts its own rounds, so the rounds used on the lone
+        # candidate do not count against it.
+        if not latest or latest >= n_max or len(facts.prd_candidates) != 1:
+            return (escalate,)
+        return (_option(RIVAL_SHAPE, f"Draft the rival n={latest + 1}", "A rival is drafted"), escalate)  # fmt: skip
+    if outcome == "findings" and recommend == "promote":
+        if recommend_n is None or recommend_n not in facts.prd_candidates:
+            return (escalate,)
+        if facts.unanswered_blocking > 0 or len(facts.prd_candidates) < 2:
+            return (escalate,)
+        return (_option(promote_option(recommend_n), f"Promote n={recommend_n}", "write-prd promotes n"), escalate)  # fmt: skip
     if outcome == "findings":
         if not rounds_left or not latest:
             return (escalate,)

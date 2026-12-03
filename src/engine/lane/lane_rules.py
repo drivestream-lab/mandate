@@ -8,7 +8,7 @@ nothing here names a node, a skill or a label of its own except as a test of wha
 import hashlib
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import cast
 
 import yaml
@@ -24,7 +24,7 @@ from src.models.contract_models import (
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
 from src.models.readiness_models import OPTION_FIELDS
-from src.models.lane_models import Handoff, HandoffForge, PresentFiles
+from src.models.lane_models import Handoff, HandoffForge, PresentFiles, ReadinessCall
 
 _FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
 STOP_NODE_ID = "stop"
@@ -499,6 +499,75 @@ CARD_ANSWER_PROBLEM = (
     "answer it yourself (choose an option, give the reason, the source agent and your "
     "confidence); Mandate escalates through its own policy"
 )
+
+
+READINESS_SIGNALS_GUIDE = (
+    "SIGNALS (run-readiness): set `signals` in your handoff to exactly "
+    "`{handover: yes|no, red_team: rival|done|none, recommend: revise|rival|promote, n: <k>}`. "
+    "handover no means `recommend: revise` and n is the latest candidate. Handover yes with the "
+    "red team naming a RIVAL shape means `recommend: rival` (a new candidate n+1 is drafted, n is "
+    "the candidate it rivals; n-max is the pin's cap). Handover yes with two or more candidates "
+    "means `recommend: promote` and n is the candidate to promote. A lone candidate is never "
+    "promoted before its rival exists, and `red_team: skip` is not accepted. Mandate checks these "
+    "against the files and routes by them; your prose decides nothing."
+)
+_HANDOVER = {"yes", "no"}
+_RED_TEAM = {"rival", "done", "none"}
+_RECOMMEND = {"revise", "rival", "promote"}
+
+
+def readiness_call(
+    signals: Mapping[str, object], candidates: tuple[int, ...], n_max: int
+) -> ReadinessCall | str:
+    """The readiness recommendation in the handoff's signals, or why it cannot be used. The words
+    are Mandate's own; nothing of the agent's text is repeated."""
+    handover, red_team = signals.get("handover"), signals.get("red_team")
+    recommend, n = signals.get("recommend"), signals.get("n")
+    if handover not in _HANDOVER:
+        return "signals.handover must be yes or no"
+    if red_team == "skip":
+        return "signals.red_team skip is not accepted by policy; recommend the rival instead"
+    if red_team not in _RED_TEAM:
+        return "signals.red_team must be rival, done or none"
+    if recommend not in _RECOMMEND:
+        return "signals.recommend must be revise, rival or promote"
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        return "signals.n must be a whole number, the candidate the recommendation is about"
+    latest = max(candidates, default=0)
+    if handover == "no" and recommend != "revise":
+        return "signals: handover no means recommend revise"
+    if recommend == "revise" and n != latest:
+        return f"signals: revise is of the latest candidate n={latest}"
+    if recommend == "rival":
+        if handover != "yes" or red_team != "rival":
+            return "signals: a rival needs handover yes and red_team rival"
+        if len(candidates) != 1 or n not in (latest, latest + 1):
+            return f"signals: a rival is drafted only against the one candidate n={latest}"
+        if latest + 1 > n_max:
+            return f"signals: a rival would pass the cap of {n_max} candidates"
+    if recommend == "promote":
+        if handover != "yes":
+            return "signals: promote needs handover yes"
+        if len(candidates) < 2:
+            return "signals: a lone candidate is never promoted before its rival exists"
+        if n not in candidates:
+            return f"signals: n={n} is not one of the candidates {list(candidates)}"
+    return ReadinessCall(
+        handover=str(handover), red_team=str(red_team), recommend=str(recommend), n=n
+    )
+
+
+def outline_dropped_note(contract: DeliveryContract) -> str | None:
+    """What a step is told when the contract drops the outline at write-prd, so its absence after
+    that is read as expected and not as a gap."""
+    dropped = contract.close.drop.get("write-prd", ()) if contract.close else ()
+    if "outline" not in dropped:
+        return None
+    return (
+        "The outline is dropped by the contract at write-prd (close.drop write-prd: [outline]): "
+        "once write-prd has run, its absence from the branch is expected and is not a gap. The PRD "
+        "candidate carries what the outline decided."
+    )
 
 
 def outline_dropped(contract: DeliveryContract, visits: dict[str, int]) -> bool:

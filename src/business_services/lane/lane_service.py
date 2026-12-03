@@ -53,8 +53,11 @@ from src.engine.lane.lane_rules import (
     outline_dropped,
     CARD_ANSWER_PROBLEM,
     card_sourced_answers,
+    READINESS_SIGNALS_GUIDE,
+    outline_dropped_note,
     parse_handoff,
     present_files,
+    readiness_call,
     question_record_guide,
     visit_cap,
 )
@@ -82,6 +85,7 @@ from src.models.lane_models import (
     LaneState,
     LaneStatusType,
     NewWorkItemRequest,
+    ReadinessCall,
     ReadinessFacts,
     StepEndType,
     StepResult,
@@ -342,6 +346,15 @@ class LaneService(BaseBusinessService):
         outcome_name, handoff, problem = self._read_handoff(pin, state, result.output)
         if handoff is not None and (bad := self._question_log_problem(pin, state, node, result)):
             return await self._failed(pin, state, bad, echo=bad)
+        recommend: ReadinessCall | None = None
+        if handoff is not None and state.node == "run-readiness" and outcome_name == "findings":
+            called = readiness_call(
+                handoff.signals, _candidates(await self._tree(state), state.initiative_id),
+                _n_max(pin),
+            )  # fmt: skip
+            if isinstance(called, str):
+                return await self._failed(pin, state, called, echo=called)
+            recommend = called
         if result.end is not StepEndType.DONE or handoff is None:
             return await self._failed(
                 pin, state, problem or result.detail or "the step failed", echo=problem
@@ -372,6 +385,7 @@ class LaneService(BaseBusinessService):
                 "carried_forge": carried,
                 "pending_mode": None,
                 "last_outcome": outcome_name,
+                "recommend": recommend,
                 "problems": {k: v for k, v in state.problems.items() if k != state.node},
             }
         )
@@ -403,6 +417,8 @@ class LaneService(BaseBusinessService):
             DecisionPointType.ROUTE_OUTCOME, facts, _n_max(pin),
             readiness_passed=state.last_outcome == "pass",
             readiness_outcome=state.last_outcome or "pass",
+            recommend=state.recommend.recommend if state.recommend else None,
+            recommend_n=state.recommend.n if state.recommend else None,
         )  # fmt: skip
         outcome = await self._decisions.decide(
             ctx, facts, options,
@@ -417,7 +433,7 @@ class LaneService(BaseBusinessService):
         choice = outcome.option
         latest = max(facts.prd_candidates, default=1)
         targets = set(node.outcomes.values())
-        update: dict[str, object] = {"phase": "start"}
+        update: dict[str, object] = {"phase": "start", "recommend": None}
         if choice == PROCEED:
             target = next_node_id(pin.workflow, state.node, state.last_outcome or "pass")
         elif choice == ANSWER:
@@ -832,6 +848,12 @@ class LaneService(BaseBusinessService):
             envelope_doc, state.node, pin.workflow, pin.contract.reference, state.skills_ref,
             (_mode_outputs(state, mode, allowed) or [None])[0],
         )  # fmt: skip
+        if state.node == "run-readiness":
+            guide += "\n\n" + READINESS_SIGNALS_GUIDE
+        if state.node in ("run-readiness", "write-prd") and (
+            note := outline_dropped_note(pin.contract)
+        ):
+            guide += "\n\n" + note
         if QUESTION_LOG_ARTIFACT in node.produces:
             path = readiness_paths(pin.contract, state.initiative_id).questions_path
             guide += "\n\n" + question_record_guide(pin.contract, path)

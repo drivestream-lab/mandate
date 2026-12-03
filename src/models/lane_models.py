@@ -78,6 +78,16 @@ class CallOptionType(StrEnum):
     RED_TEAM_SKIP = "red-team: skip"
 
 
+class ReadinessCall(_Frozen):
+    """What run-readiness recommends, read from its handoff signals (never from its prose):
+    handover yes or no, the red-team result, and what write-prd does next, for which n."""
+
+    handover: str
+    red_team: str
+    recommend: str
+    n: int = Field(ge=1)
+
+
 class PresentFiles(_Frozen):
     """Which of the item's papers exist on its branch, by name."""
 
@@ -234,6 +244,8 @@ class LaneState(_Frozen):
     """Retries per node after a failed outcome."""
     problems: dict[str, str] = Field(default_factory=dict)
     """Per node, why Mandate refused the last handoff; quoted to the agent on the retry."""
+    recommend: ReadinessCall | None = None
+    """The validated readiness recommendation the route decision confirms; cleared once routed."""
     pending_mode: str | None = None
     """The write-prd mode the last call chose: `draft n=2`, `revise n=1` or `promote n=2`."""
     last_outcome: str | None = None
