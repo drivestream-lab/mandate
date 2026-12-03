@@ -32,13 +32,10 @@ def test_a_step_starts_with_the_slash_invocation_and_falls_back_to_the_skill_fil
 
 
 def test_a_decision_that_is_only_a_call_says_to_answer_with_the_json_and_run_no_skill() -> None:
-    for point in (
-        DecisionPointType.START_STEP,
-        DecisionPointType.ROUTE_OUTCOME,
-        DecisionPointType.OUTLINE_GATE,
-        DecisionPointType.AUTHORISE_ACTION,
-    ):
+    for point in (DecisionPointType.OUTLINE_GATE, DecisionPointType.AUTHORISE_ACTION):
         assert answer_rules(point) == "Answer only with the JSON below; run no skill."
+    for point in (DecisionPointType.START_STEP, DecisionPointType.ROUTE_OUTCOME):
+        assert answer_rules(point).endswith("Answer only with the JSON below; run no skill.")
 
 
 def test_the_prd_gate_says_mandate_computes_the_attestation_and_the_skill_is_only_read() -> None:
@@ -46,3 +43,15 @@ def test_the_prd_gate_says_mandate_computes_the_attestation_and_the_skill_is_onl
     assert "Mandate computes the attestation from your call" in text
     assert "judge by the rules of sign-gate's SKILL.md" in text
     assert "do not run it or write digests" in text
+
+
+def test_a_start_or_route_call_decides_only_whether_the_step_may_start() -> None:
+    for point in (DecisionPointType.START_STEP, DecisionPointType.ROUTE_OUTCOME):
+        text = answer_rules(point)
+        assert "deciding only whether this step may START (or which allowed route to take)" in text
+        assert "The step itself judges quality." in text
+        assert "Proceed unless a person must decide something before the step can begin." in text
+        assert "apply only at the prd gate" in text
+    # The gate's own call stays strict and does not carry the start rule.
+    assert "may START" not in answer_rules(DecisionPointType.SIGN_GATE)
+    assert "may START" not in answer_rules(DecisionPointType.AUTHORISE_ACTION)

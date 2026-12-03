@@ -39,7 +39,9 @@ from src.engine.lane.decision_rules import (
 )
 from src.engine.lane.lane_rules import (
     AgentFixableRefusalError,
+    BRIEF_INPUT,
     MAX_EXCERPT_CHARS,
+    brief_document,
     agent_output_excerpt,
     LaneRefusedError,
     allowed_paths,
@@ -48,6 +50,7 @@ from src.engine.lane.lane_rules import (
     initiative_id_problem,
     next_node_id,
     handoff_guide,
+    outline_dropped,
     parse_handoff,
     present_files,
     visit_cap,
@@ -451,6 +454,7 @@ class LaneService(BaseBusinessService):
             result = await self._prd.run(
                 pin, state, state.meta_repo, self._settings.base_branch, ctx, plan.notice,
                 self._stamp, self._allowed_stamp(pin, state, decider_role), visit,
+                await self._brief_text(state),
             )  # fmt: skip
             if result.hard:
                 return await self._finish(
@@ -679,23 +683,30 @@ class LaneService(BaseBusinessService):
         """The item's own files at the branch head, read to be attached to the step as inputs: the
         outline, the PRD candidates and promoted PRD, the readiness report and question log, and
         anything else of this initiative under docs/. Too big or too many are left out, by name."""
-        return await read_item_files(
+        files = await read_item_files(
             self._forge_github, state.meta_repo, await self._ref(state), state.initiative_id
         )
+        brief = await self._brief_text(state)
+        return {BRIEF_INPUT: brief_document(brief), **files} if brief else files
+
+    async def _brief_text(self, state: LaneState) -> str | None:
+        """The person's brief as stored on the item; agents cannot open the item issue."""
+        async with self._postgres.get_session() as session:
+            stored = await self._items.lane(session, UUID(state.work_item_id))
+        return stored.brief if stored and stored.brief else None
 
     async def _brief_excerpt(self, state: LaneState) -> tuple[UntrustedItem, ...]:
         """The person's brief as a capped excerpt marked as their text, for a call that judges the
         outline against it."""
-        async with self._postgres.get_session() as session:
-            stored = await self._items.lane(session, UUID(state.work_item_id))
-        if stored is None or not stored.brief:
+        brief = await self._brief_text(state)
+        if not brief:
             return ()
         return (
             UntrustedItem(
                 source=UntrustedSourceType.ISSUE_TEXT,
                 author="the person who posted the brief",
                 reference=f"work item {state.work_item_id}",
-                raw=bounded(stored.brief, MAX_EXCERPT_CHARS),
+                raw=bounded(brief, MAX_EXCERPT_CHARS),
             ),
         )
 
@@ -741,6 +752,8 @@ class LaneService(BaseBusinessService):
         return ReadinessFacts(
             **present.model_dump(),
             committed_at=ref,
+            outline_dropped_by_contract=not present.outline_present
+            and outline_dropped(pin.contract, state.visits),
             promoted_prd_present=paths.prd_path in files,
             unanswered_blocking=blocking,
             prd_candidates=candidates,

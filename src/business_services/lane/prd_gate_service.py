@@ -26,7 +26,7 @@ from src.business_services.readiness.readiness_facts_service import ReadinessFac
 from src.business_services.release.merge_service import MergeService, MergeStateType
 from src.engine.gates.merge_rules import APPROVE_CHOICE, merge_decision_record
 from src.engine.lane.decision_rules import AllowedStamp, offered_options
-from src.engine.lane.lane_rules import visit_cap
+from src.engine.lane.lane_rules import BRIEF_INPUT, brief_document, visit_cap
 from src.engine.workflows.contract_rules import readiness_paths
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -105,6 +105,7 @@ class PrdGateService(BaseBusinessService):
         stamp: VersionStamp,
         allowed: AllowedStamp,
         visit: int,
+        brief: str | None = None,
     ) -> GateResult:
         if state.pr_number is None:
             return GateResult(False, "the gate has no pull request")
@@ -144,9 +145,10 @@ class PrdGateService(BaseBusinessService):
             f"Whether to sign the prd gate for {state.initiative_id} on {head2}",
             "Sign the PRD gate",
             stamp_check=True, allowed=allowed,
-            inputs=await read_item_files(
-                self._forge_github, meta_repo, head2, state.initiative_id
-            ),
+            inputs={
+                **({BRIEF_INPUT: brief_document(brief)} if brief else {}),
+                **await read_item_files(self._forge_github, meta_repo, head2, state.initiative_id),
+            },
         )  # fmt: skip
         if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != "sign":
             return GateResult(

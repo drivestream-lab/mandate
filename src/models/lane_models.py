@@ -102,6 +102,9 @@ class ReadinessFacts(_Frozen):
     prd_candidate_paths: tuple[str, ...] = ()
     promoted_prd_path: str | None = None
     question_log_present: bool = False
+    outline_dropped_by_contract: bool = False
+    """True when the outline is absent because the contract drops it once write-prd has run
+    (close.drop write-prd: [outline]); its absence is then expected, not a gap in the source chain."""
     committed_at: str = ""
     """The commit these facts were computed at: the branch tip when the decision was asked."""
     rounds_used: int = Field(ge=0)

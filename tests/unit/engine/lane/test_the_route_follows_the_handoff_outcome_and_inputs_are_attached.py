@@ -85,3 +85,11 @@ def test_an_input_key_is_never_an_output_key_and_fits_the_document_key_rules() -
         key = input_key(path)
         assert key != document_key(path) and key == input_key(path)
         assert len(key) <= 64 and key.startswith("in--")
+
+
+def test_every_step_lists_the_brief_among_its_inputs_not_only_the_first() -> None:
+    text = instructions_for(
+        "run-readiness", "ab-12", "lane/ab-12", "meta", None,
+        ["brief", "docs/prd/ab-12/1.md"], ["docs/readiness/ab-12/questions.md"], None,
+    )  # fmt: skip
+    assert "- `brief` is the issue document `in--brief`" in text

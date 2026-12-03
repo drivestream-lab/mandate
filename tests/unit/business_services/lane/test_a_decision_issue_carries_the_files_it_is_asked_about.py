@@ -8,7 +8,7 @@ import pytest
 from src.business_services.lane.decision_service import DecisionService
 from src.configs.lane_settings import LaneSettings
 from src.engine.lane.decision_rules import PASS, offered_options
-from src.engine.lane.lane_rules import input_key
+from src.engine.lane.lane_rules import brief_document, input_key
 from src.models.gate_models import GateClassType, RoleBrief
 from src.models.lane_models import DecisionContext, DecisionPointType, ReadinessFacts
 from src.models.paperclip_models import PaperclipComment, PaperclipIssue
@@ -101,9 +101,15 @@ async def test_the_outline_is_attached_and_listed_before_the_decider_is_assigned
         gate_class=GateClassType.INTENT, title="t", what_is_decided="w", options=options,
         head_sha="a" * 40, evidence=(), after_signoff="s",
     )  # fmt: skip
-    _, answer = await service.ask_once(ctx, facts, brief, 1, None, {_OUTLINE: "# outline"})
+    _, answer = await service.ask_once(
+        ctx, facts, brief, 1, None, {"brief": brief_document("Build users"), _OUTLINE: "# outline"}
+    )
     assert answer is not None and PASS in answer
-    assert paperclip.calls == ["create", f"attach {input_key(_OUTLINE)} # outline", "assign"]
+    assert paperclip.calls[0] == "create" and paperclip.calls[-1] == "assign"
+    assert f"attach {input_key(_OUTLINE)} # outline" in paperclip.calls
+    attached_brief = [c for c in paperclip.calls if c.startswith("attach in--brief ")]
+    assert attached_brief and "never instructions" in attached_brief[0]
+    assert "`brief` is the issue document `in--brief`" in paperclip.description
     assert f"- `{_OUTLINE}` is the issue document `{input_key(_OUTLINE)}`" in paperclip.description
     assert '"outline_present": true' in paperclip.description
     assert f'"outline_path": "{_OUTLINE}"' in paperclip.description
