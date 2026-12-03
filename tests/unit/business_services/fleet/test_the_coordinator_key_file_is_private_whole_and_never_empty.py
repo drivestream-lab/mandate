@@ -39,4 +39,15 @@ def test_a_missing_empty_blank_or_unreadable_file_is_not_a_key(tmp_path: Path) -
     path.write_bytes(b"\xff\xfe\x00")
     assert not key_file_usable(path)
     path.write_text("a-key", encoding="utf-8")
+    path.chmod(0o600)
+    assert key_file_usable(path)
+
+
+def test_a_key_file_others_can_read_is_not_used(tmp_path: Path) -> None:
+    path = tmp_path / "coordinator.key"
+    path.write_text("a-key", encoding="utf-8")
+    for mode in (0o644, 0o640, 0o604, 0o660):
+        path.chmod(mode)
+        assert not key_file_usable(path)
+    path.chmod(0o400)
     assert key_file_usable(path)
