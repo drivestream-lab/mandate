@@ -176,6 +176,19 @@ class StepService(BaseBusinessService):
             await asyncio.sleep(self._settings.poll_seconds)
 
 
+def skill_file_lines(skill: str) -> list[str]:
+    """How the agent does a pinned skill. Every pinned skill is user-invocable only
+    (`disable-model-invocation: true`), so the Skill tool refuses it; the skill's own agent path is
+    to read its SKILL.md and do the same steps."""
+    return [
+        f"The skill `{skill}` is user-invocable only: do NOT call it with the Skill tool. Open its "
+        "SKILL.md and follow it step by step, exactly, as its agent path says.",
+        f"SKILL.md of `{skill}`: `prayog-skills/skills/{skill}/SKILL.md` in your workspace when the "
+        f"meta checkout holds it, else the copy Paperclip gave you under your runtime's skills "
+        f"folder, `skills/{skill}--<hash>/SKILL.md`.",
+    ]
+
+
 def instructions_for(
     skill: str,
     initiative: str,
@@ -191,7 +204,8 @@ def instructions_for(
     The brief is the person's text and goes in marked as data. Mandate never puts an agent's
     earlier output in here; paths only, and the agent reads them from the item's branch."""
     lines = [
-        f"Run the skill `{skill}` for initiative `{initiative}`.",
+        f"Carry out the pinned skill `{skill}` for initiative `{initiative}`.",
+        *skill_file_lines(skill),
         f"Item branch: `{branch}` of `{meta_repo}` (read only; you commit nothing and open no pull request).",
     ]
     if mode:

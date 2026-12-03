@@ -75,7 +75,7 @@ def main() -> int:
     run = json.loads(call_paperclip("GET", f"/api/heartbeat-runs/{os.environ['PAPERCLIP_RUN_ID']}"))
     issue_id = run["issueId"]
     text = json.loads(call_paperclip("GET", f"/api/issues/{issue_id}"))["description"]
-    skill = re.search(r"Run the skill `([^`]+)` for initiative `([^`]+)`", text)
+    skill = re.search(r"Carry out the pinned skill `([^`]+)` for initiative `([^`]+)`", text)
     assert skill is not None
     name, ident = skill.group(1), skill.group(2)
     mode = re.search(r"^Mode: (.+)$", text, re.MULTILINE)

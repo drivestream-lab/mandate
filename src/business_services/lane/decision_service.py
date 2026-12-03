@@ -52,6 +52,7 @@ from src.models.lane_models import (
     DecisionContext,
     DecisionOutcome,
     DecisionOutcomeType,
+    DecisionPointType,
     HumanState,
     NoticePosted,
     ReadinessFacts,
@@ -79,6 +80,18 @@ _CALL_SCHEMA = (
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def answer_rules(point: DecisionPointType) -> str:
+    """What the decider may and may not do. A pinned skill is user-invocable only, so the Skill
+    tool refuses it: the decider answers with the JSON, and at the prd gate reads sign-gate's
+    SKILL.md for the rules it judges by without running it."""
+    if point is DecisionPointType.SIGN_GATE:
+        return (
+            "Mandate computes the attestation from your call. Read sign-gate's SKILL.md for the "
+            "rules you judge by, but do not run it and do not write digests."
+        )
+    return "Answer only with the JSON below. Do not run any skill."
 
 
 class DecisionIssueMismatchError(RuntimeError):
@@ -383,6 +396,7 @@ class DecisionService(BaseBusinessService):
             f"### Facts Mandate computed\n```json\n{facts.model_dump_json(indent=1)}\n```\n\n"
             f"### How to answer\nComment on this issue with one JSON object in a fenced block, "
             f"then finish. The option must be one of {options}.\n"
+            f"{answer_rules(ctx.point)}\n"
             f"```json\n{_CALL_SCHEMA}\n```\n"
             + (
                 ""
