@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 from src.models.gate_models import BriefOption
 from src.models.lane_models import DecisionPointType, ReadinessFacts
+from src.models.role_output_models import CallStamp
 
 ESCALATE = "escalate"
 PROCEED = "proceed"
@@ -83,6 +84,8 @@ def offered_options(
     """
     escalate = _option(ESCALATE, "Stop and hand this to a person", "The item waits for a human")
     blocked = facts.unanswered_blocking > 0
+    if facts.visits >= facts.visit_cap:
+        return (escalate,)
     match point:
         case DecisionPointType.START_STEP:
             return (_option(PROCEED, "Start this step", "The step's agent is assigned"), escalate)
@@ -100,11 +103,13 @@ def offered_options(
                 escalate,
             )
         case DecisionPointType.SIGN_GATE:
-            options: list[BriefOption] = []
-            if facts.promoted_prd_present and not blocked:
-                options.append(_option(SIGN, "Sign the PRD gate", "The PRD merges into develop"))
-            options.append(_option(REVISE, "Do not sign; revise", "The walk returns to write-prd"))
-            return (*options, escalate)
+            if blocked or not facts.promoted_prd_present:
+                return (escalate,)
+            return (
+                _option(SIGN, "Sign the PRD gate", "The PRD merges into develop"),
+                _option(REVISE, "Do not sign; revise", "The walk returns to write-prd"),
+                escalate,
+            )
         case DecisionPointType.ROUTE_OUTCOME:
             return _route_options(facts, n_max, readiness_passed, red_team_skip_allowed, escalate)
 
@@ -134,7 +139,7 @@ def _route_options(
         )
     if lone and not facts.red_team_done and skip_allowed:
         options.append(_option(RED_TEAM_SKIP, "Skip the red team", "The PM records a skip"))
-    if not lone or facts.red_team_done or (lone and skip_allowed):
+    if not lone or facts.red_team_done:
         for n in facts.candidates:
             options.append(_option(promote_option(n), f"Promote n={n}", "write-prd promotes n"))
     if readiness_passed and facts.promoted_prd_present:
@@ -174,7 +179,10 @@ def call_refusal(
 def human_intervened(comments: Sequence[CommentFact], notice_comment_id: str) -> bool:
     """True when a person commented after the notice. A person is `authorType: user` with no agent
     behind it; an agent's or the system's comment never counts. Order is by time, then by the
-    order Paperclip listed them."""
+    order Paperclip listed them. Fails closed: when the notice is not in the list the window cannot
+    be read, so this answers True (a person is treated as having stepped in)."""
+    if notice_comment_id not in {comment.comment_id for comment in comments}:
+        return True
     ordered = sorted(
         enumerate(comments),
         key=lambda pair: (pair[1].created_at is None, pair[1].created_at, pair[0]),
@@ -203,13 +211,35 @@ def decision_key(node: str, visit: int, ask: int) -> str:
     return f"decision:{node}:{visit}:{ask}"
 
 
-def stamp_problem(
-    stamp_role: str, stamp_skill: str, stamp_kind: str, role: str, skill: str, kind: str
-) -> str | None:
-    """Why the stamp on a gate call is not the allowed one, or None. Mandate copies the stamp into
-    the attestation and never fills it in, so a stamp for another role, skill or kind signs
-    nothing."""
-    expected = (role, skill, kind)
-    if (stamp_role, stamp_skill, stamp_kind) != expected:
-        return f"the stamp is {(stamp_role, stamp_skill, stamp_kind)}, not {expected}"
-    return None
+class AllowedStamp(BaseModel):
+    """The values a gate call's stamp may carry: Mandate copies the stamp into the attestation and
+    never fills it in, so anything else signs nothing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    role: str
+    skill: str
+    skill_version: str
+    profile: str
+    kind: str
+    models: tuple[str, ...]
+
+
+def stamp_problem(stamp: CallStamp | None, allowed: AllowedStamp) -> str | None:
+    """Why the stamp on a gate call is not an allowed one, or None."""
+    if stamp is None:
+        return "the call carries no stamp"
+    wrong = [
+        name
+        for name, got, want in (
+            ("role", stamp.role, allowed.role),
+            ("skill", stamp.skill, allowed.skill),
+            ("skill_version", stamp.skill_version, allowed.skill_version),
+            ("profile", stamp.profile, allowed.profile),
+            ("kind", stamp.kind, allowed.kind),
+        )
+        if got != want
+    ]
+    if stamp.model not in allowed.models:
+        wrong.append("model")
+    return f"the stamp differs in: {', '.join(wrong)}" if wrong else None

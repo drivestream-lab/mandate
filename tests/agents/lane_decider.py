@@ -3,7 +3,8 @@
 It reads the decision issue Mandate created, finds the options Mandate offered, and answers by a
 fixed rule set in DECIDER_MODE, as a comment on that issue written with the run's own key: `first`
 picks the first option that is not escalate, `sign` always answers sign, `promote` answers the
-first promote option or the first option, `garbage` answers text that is not a call. It calls no
+first promote option or the first option, `garbage` answers a block that is not a call, `sign_ok` signs with the allowed stamp. Every
+mode first posts a plain progress note, which is not an answer. It calls no
 model and holds no GitHub identity.
 """
 
@@ -24,6 +25,16 @@ _STAMP = {
 }
 
 
+_ALLOWED_STAMP = {
+    "role": "intent-decider",
+    "skill": "sign-gate",
+    "skill_version": "3.0.0-rc.5",
+    "profile": "mandate",
+    "kind": "initiative",
+    "model": "claude-haiku-5-5",
+}
+
+
 def _options(description: str) -> list[str]:
     found = re.search(r"must be one of (\[.*?\])\.", description)
     return list(json.loads(found.group(1))) if found else []
@@ -35,20 +46,22 @@ def main() -> int:
     issue = json.loads(call_paperclip("GET", f"/api/issues/{issue_id}"))
     options = _options(issue["description"])
     mode = os.environ.get("DECIDER_MODE", "first")
+    call_paperclip("POST", f"/api/issues/{issue_id}/comments", {"body": "Looking at the facts."})
     if mode == "garbage":
-        body = "I think we should go ahead."
+        body = '```json\n{"option": ""}\n```'
     else:
         usable = [o for o in options if o != "escalate"] or options
         choice = {
             "first": usable[0],
             "sign": "sign",
+            "sign_ok": "sign",
             "promote": next((o for o in usable if o.startswith("promote")), usable[0]),
         }[mode]
         call = {
             "option": choice,
             "reasons": [f"{choice} follows from the facts Mandate computed"],
             "evidence_cited": ["facts"],
-            "stamp": _STAMP,
+            "stamp": _ALLOWED_STAMP if mode == "sign_ok" else _STAMP,
         }
         body = "```json\n" + json.dumps(call) + "\n```"
     call_paperclip("POST", f"/api/issues/{issue_id}/comments", {"body": body})

@@ -136,3 +136,8 @@ def test_the_visit_cap_is_derived_from_the_contract_maxima() -> None:
     cap = visit_cap(_CONTRACT, _WORKFLOW)
     assert cap == 4 + 4 * (1 + 2 * 3) + 1 + 3
     assert cap > 3 * 4 * 2  # room for every round of every candidate
+
+
+def test_a_drop_that_would_delete_the_promoted_prd_is_refused() -> None:
+    with pytest.raises(LaneRefusedError):
+        drop_paths(_CONTRACT, "closure", "ab", ["docs/prd/ab.md"])

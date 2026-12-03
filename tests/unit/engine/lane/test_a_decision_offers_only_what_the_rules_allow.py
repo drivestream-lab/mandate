@@ -141,3 +141,9 @@ def test_hold_is_a_label_or_a_blocked_status_and_keys_are_stable() -> None:
         held(["hold"], False, "hold") and held([], True, "hold") and not held(["x"], False, "hold")
     )
     assert decision_key("run-readiness", 3, 2) == "decision:run-readiness:3:2"
+
+
+def test_a_missing_notice_fails_closed_as_a_person_stepping_in() -> None:
+    only = CommentFact(comment_id="x", author_type="agent", author_agent_id="a")
+    assert human_intervened([only], "gone")
+    assert human_intervened([], "gone")

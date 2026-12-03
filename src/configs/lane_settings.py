@@ -26,3 +26,8 @@ class LaneSettings(BaseSettings):
     meta_repo: str = Field(default="mandate-sandbox-meta", min_length=1)
     base_branch: str = Field(default="develop", min_length=1)
     policy_version: str = Field(default="0.1.0", min_length=1)
+    stamp_skill: str = Field(default="sign-gate", min_length=1)
+    stamp_skill_version: str = Field(default="3.0.0-rc.5", min_length=1)
+    stamp_profile: str = Field(default="mandate", min_length=1)
+    stamp_kind: str = Field(default="initiative", min_length=1)
+    stamp_models: tuple[str, ...] = Field(default=("claude-haiku-5-5",), min_length=1)

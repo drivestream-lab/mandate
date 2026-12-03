@@ -21,12 +21,14 @@ from src.business_services.ledger.ledger_append_service import LedgerAppendServi
 from src.configs.lane_settings import LaneSettings
 from src.engine.gates.brief import render_role_brief
 from src.engine.lane.decision_rules import (
+    AllowedStamp,
     CommentFact,
     RefusalType,
     call_refusal,
     decision_key,
     held,
     human_intervened,
+    stamp_problem,
 )
 from src.engine.workflows.assignment_rules import step_of
 from src.infra_services.paperclip_service import PaperclipService
@@ -174,12 +176,26 @@ class DecisionService(BaseBusinessService):
         refusal = call_refusal(ctx.point, call.option, facts, options)
         if refusal is not None:
             return await self._refuse(ctx, refusal, f"call {call.option}", issue_id)
+        if stamp_check:
+            problem = stamp_problem(call.stamp, self._allowed_stamp())
+            if problem is not None:
+                return await self._refuse(ctx, RefusalType.CALL_INVALID, problem, issue_id)
         await self._record(ctx, facts, options, call, issue_id)
         return DecisionOutcome(
             kind=DecisionOutcomeType.ACTED,
             option=call.option,
             reason=call.reasons[0],
             decision_issue_id=issue_id,
+        )
+
+    def _allowed_stamp(self) -> AllowedStamp:
+        return AllowedStamp(
+            role=self._settings.decider_role,
+            skill=self._settings.stamp_skill,
+            skill_version=self._settings.stamp_skill_version,
+            profile=self._settings.stamp_profile,
+            kind=self._settings.stamp_kind,
+            models=self._settings.stamp_models,
         )
 
     async def record_human(self, ctx: DecisionContext, state: HumanState, why: str) -> None:
@@ -356,14 +372,15 @@ class DecisionService(BaseBusinessService):
         )
 
     async def _wait_for_answer(self, ctx: DecisionContext, issue_id: str) -> str | None:
-        """The text of the last comment on the decision issue written by the decider's agent id,
-        or None when none comes in time. Nobody else's comment counts."""
+        """The text of the last comment on the decision issue written by the decider's agent id
+        that holds a call block, or None when none comes in time. Nobody else's comment counts,
+        and a progress note from the decider is not an answer, so it does not use up the retry."""
         deadline = asyncio.get_running_loop().time() + self._settings.answer_timeout_seconds
         while True:
             answers = [
                 c
                 for c in await self._paperclip.list_comments(issue_id)
-                if c.author_agent_id == ctx.decider_agent_id
+                if c.author_agent_id == ctx.decider_agent_id and _FENCED.search(c.body)
             ]
             if answers:
                 return answers[-1].body

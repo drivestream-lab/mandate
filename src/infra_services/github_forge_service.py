@@ -71,6 +71,13 @@ def commit_trailer(work_item: str, node: str, visit: int) -> str:
     return "\n".join(f"{key}: {value}" for key, value in zip(TRAILER_KEYS, values, strict=True))
 
 
+def message_has_trailer(message: str, trailer: str) -> bool:
+    """True when every line of the trailer is, whole, a line of the commit message: visit 1 never
+    matches visit 12."""
+    lines = {line.strip() for line in message.splitlines()}
+    return all(line in lines for line in trailer.splitlines())
+
+
 class ForgeIdentityError(GitHubError):
     """The forge would act as the signer, or its identity cannot be told apart."""
 
@@ -129,7 +136,7 @@ class GitHubForgeService(GitHubAppService):
             for item in batch:
                 if item.sha == base_tip:
                     return None
-                if trailer in item.commit.message:
+                if message_has_trailer(item.commit.message, trailer):
                     return item.sha
             if len(batch) < _PAGE:
                 return None

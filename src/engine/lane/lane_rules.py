@@ -219,6 +219,8 @@ def drop_paths(
     promoted PRD is never among them (`prd` drops at closure, not here)."""
     if contract.close is None:
         raise LaneRefusedError("the contract has no close rules")
+    if "prd" in contract.close.drop.get(drop_at, ()):
+        raise LaneRefusedError(f"a drop at {drop_at} would delete the promoted PRD")
     gone: set[str] = set()
     existing = tuple(present)
     for name in contract.close.drop.get(drop_at, ()):

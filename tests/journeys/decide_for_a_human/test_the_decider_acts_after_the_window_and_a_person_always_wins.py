@@ -161,3 +161,17 @@ async def test_the_hold_label_on_the_item_is_seen_and_the_label_is_made_once(
     assert again.id == label.id
     desk.label(ctx.item_issue_id, [label.id])
     assert (await decisions.human_state(ctx, notice)).held
+
+
+async def test_a_gate_call_with_a_stamp_that_is_not_allowed_signs_nothing(
+    decisions: DecisionService, paperclip: PaperclipService, desk: AgentDesk
+) -> None:
+    wrong = await _context(paperclip, decider(desk, "sign"), DecisionPointType.SIGN_GATE, "prd")
+    options = offered_options(wrong.point, _facts(), 4)
+    assert "sign" in {o.option_id for o in options}
+    refused = await decisions.decide(wrong, _facts(), options, "Sign", "Sign", stamp_check=True)
+    assert refused.kind is DecisionOutcomeType.REFUSED and "stamp differs" in refused.reason
+
+    right = await _context(paperclip, decider(desk, "sign_ok"), DecisionPointType.SIGN_GATE, "prd")
+    signed = await decisions.decide(right, _facts(), options, "Sign", "Sign", stamp_check=True)
+    assert signed.kind is DecisionOutcomeType.ACTED and signed.option == "sign"
