@@ -251,6 +251,10 @@ class SandboxGitHub:
         self._created_pulls.append((repo, number))
         return number
 
+    def track_pull_request(self, repo: str, number: int) -> None:
+        """Close this pull request at cleanup (one opened by the product under test)."""
+        self._created_pulls.append((repo, number))
+
     def pull_request_state(self, repo: str, number: int) -> str:
         with self._client() as client:
             response = client.get(f"/{repo}/pulls/{number}").raise_for_status()

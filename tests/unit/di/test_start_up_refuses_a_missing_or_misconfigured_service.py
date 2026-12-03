@@ -21,6 +21,10 @@ def worker_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_APP_APP_ID_FILE", str(tmp_path / "app-id"))
     monkeypatch.setenv("GITHUB_APP_INSTALLATION_ID_FILE", str(tmp_path / "installation-id"))
     monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY_FILE", str(tmp_path / "private-key"))
+    for key in ("APP_ID", "INSTALLATION_ID", "PRIVATE_KEY"):
+        monkeypatch.setenv(
+            f"GITHUB_FORGE_{key}_FILE", str(tmp_path / key.lower().replace("_", "-"))
+        )
     monkeypatch.setenv("PAPERCLIP_BASE_URL", "http://paperclip.invalid")
     monkeypatch.setenv("PAPERCLIP_COMPANY_ID", "company")
     monkeypatch.setenv("PAPERCLIP_AGENT_ID", "agent")
