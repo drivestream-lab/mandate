@@ -1,0 +1,172 @@
+"""The PM lane as a Temporal workflow: one per work item, walking the pinned graph a block at a time.
+
+The workflow only sequences: it asks for a block's plan (which posts the notice), waits the rest of
+the policy window with a timer, then runs the block. Every side effect is in the activities, each
+idempotent, and the walk's state is stored on the item's row, so a restarted worker resumes where
+the item stands. It continues as new after every block, so the history stays small. A person who
+stepped in or put the hold label on pauses the item; removing the label resumes it, and any other
+pause waits for a `resume` signal.
+"""
+
+from datetime import datetime, timedelta
+
+from temporalio import workflow
+from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
+
+with workflow.unsafe.imports_passed_through():
+    from pydantic import BaseModel, ConfigDict
+
+    from src.models.lane_models import LaneState, LaneStatusType, NewWorkItemRequest
+    from src.models.workflow_activity_models import (
+        ActivityNameType,
+        LaneBlockResult,
+        LaneFailInput,
+        LaneFailResult,
+        LaneIntakeInput,
+        LaneReleasedResult,
+        LaneRunInput,
+        LaneStateInput,
+        LaneStateResult,
+    )
+
+_SHORT = timedelta(minutes=5)
+_STEP = timedelta(hours=3)
+_HOLD_POLL = timedelta(seconds=5)
+_HOLD_POLL_MAX = timedelta(seconds=60)
+_WAITS_BEFORE_NEW_RUN = 120
+"""A long wait for a person starts a new run now and then, so its history stays small."""
+_HEARTBEAT = timedelta(seconds=45)
+"""A worker killed hard stops beating; the block is tried again within this time."""
+_RETRIES = RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=2))
+_ONCE = RetryPolicy(maximum_attempts=1)
+"""A block that failed in a way the walk could not name is not tried again blindly: it stops."""
+
+
+class LaneInput(BaseModel):
+    """What a lane workflow starts with: a new item's request, or the state to carry on from."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    work_item_id: str
+    programme: str = ""
+    meta_repo: str = ""
+    request: NewWorkItemRequest | None = None
+    state: LaneState | None = None
+
+
+@workflow.defn
+class LaneWorkflow:
+    """Walks one work item along the pinned workflow."""
+
+    def __init__(self) -> None:
+        self._resume = False
+
+    @workflow.signal
+    def resume(self) -> None:
+        """A person resumed the item."""
+        self._resume = True
+
+    @workflow.run
+    async def run(self, start: LaneInput) -> LaneState:
+        try:
+            return await self._walk(start)
+        except ActivityError as error:
+            # An activity ran out of attempts: the item is marked failed with the reason (on its
+            # row and in the ledger) before the workflow ends, so it never stays `running`.
+            await workflow.execute_activity(
+                ActivityNameType.LANE_FAIL.value,
+                LaneFailInput(work_item_id=start.work_item_id, reason=str(error.cause or error)),
+                result_type=LaneFailResult,
+                start_to_close_timeout=_SHORT,
+                retry_policy=_RETRIES,
+            )
+            raise
+
+    async def _walk(self, start: LaneInput) -> LaneState:
+        state = start.state
+        if state is None:
+            assert start.request is not None
+            state = (
+                await workflow.execute_activity(
+                    ActivityNameType.LANE_INTAKE.value,
+                    LaneIntakeInput(
+                        work_item_id=start.work_item_id,
+                        programme=start.programme,
+                        meta_repo=start.meta_repo,
+                        request=start.request,
+                    ),
+                    result_type=LaneStateResult,
+                    start_to_close_timeout=_SHORT,
+                    heartbeat_timeout=_HEARTBEAT,
+                    retry_policy=_ONCE,
+                )
+            ).state
+        if state.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
+            return state
+        if state.status is LaneStatusType.WAITING_FOR_HUMAN:
+            state = await self._wait_for_a_person(state)
+        plan = (
+            await workflow.execute_activity(
+                ActivityNameType.LANE_BEGIN_BLOCK.value,
+                LaneStateInput(state=state),
+                result_type=LaneBlockResult,
+                start_to_close_timeout=_SHORT,
+                retry_policy=_RETRIES,
+            )
+        ).plan
+        if plan.window_ends_at is not None:
+            remaining = datetime.fromisoformat(plan.window_ends_at) - workflow.now()
+            if remaining > timedelta(0):
+                await workflow.sleep(remaining)
+        state = (
+            await workflow.execute_activity(
+                ActivityNameType.LANE_RUN_BLOCK.value,
+                LaneRunInput(plan=plan),
+                result_type=LaneStateResult,
+                start_to_close_timeout=_STEP,
+                heartbeat_timeout=_HEARTBEAT,
+                retry_policy=_RETRIES,
+            )
+        ).state
+        if state.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
+            return state
+        workflow.continue_as_new(LaneInput(work_item_id=state.work_item_id, state=state))
+
+    async def _wait_for_a_person(self, state: LaneState) -> LaneState:
+        """Wait until a person resumes the item, or, for a hold, until the label is gone. The poll
+        backs off, and after a while a new run takes over, so the history stays small."""
+        held = (state.waiting_reason or "").startswith("held")
+        interval = _HOLD_POLL
+        for _ in range(_WAITS_BEFORE_NEW_RUN):
+            if self._resume:
+                break
+            try:
+                await workflow.wait_condition(lambda: self._resume, timeout=interval)
+            except TimeoutError:
+                interval = min(interval * 2, _HOLD_POLL_MAX)
+                if (
+                    held
+                    and (
+                        await workflow.execute_activity(
+                            ActivityNameType.LANE_HOLD_RELEASED.value,
+                            LaneStateInput(state=state),
+                            result_type=LaneReleasedResult,
+                            start_to_close_timeout=_SHORT,
+                            retry_policy=_RETRIES,
+                        )
+                    ).released
+                ):
+                    break
+        else:
+            workflow.continue_as_new(LaneInput(work_item_id=state.work_item_id, state=state))
+        self._resume = False
+        return (
+            await workflow.execute_activity(
+                ActivityNameType.LANE_RESUME.value,
+                LaneStateInput(state=state),
+                result_type=LaneStateResult,
+                start_to_close_timeout=_SHORT,
+                retry_policy=_RETRIES,
+            )
+        ).state

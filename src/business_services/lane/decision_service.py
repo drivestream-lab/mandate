@@ -11,11 +11,13 @@ import asyncio
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.gates.reviewers_scope_service import DECISION_STEP_PREFIX
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.configs.lane_settings import LaneSettings
@@ -38,7 +40,13 @@ from src.models.assignment_watch_models import (
     ISSUE_EVIDENCE,
     AssignmentWatchWiring,
 )
-from src.models.gate_models import BriefOption, GateBrief, GateClassType, RoleBrief
+from src.models.gate_models import (
+    BriefOption,
+    GateBrief,
+    GateClassType,
+    RoleBrief,
+    UntrustedItem,
+)
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     DecisionContext,
@@ -118,9 +126,12 @@ class DecisionService(BaseBusinessService):
             posted_at=(created_at or datetime.now(UTC)).astimezone(UTC).isoformat(),
         )
 
-    async def human_state(self, ctx: DecisionContext, notice: NoticePosted) -> HumanState:
-        """Whether a person commented after the notice, or the item is held (the label or a
-        blocked status). Read at the end of the window and again before every irreversible act."""
+    async def human_state(
+        self, ctx: DecisionContext, notice: NoticePosted, github_labels: Sequence[str] = ()
+    ) -> HumanState:
+        """Whether a person commented after the notice, or the item is held (the label on the item's
+        issue or, once the pull request exists, on the pull request; or a blocked status). Read at
+        the end of the window and again before every irreversible act."""
         comments = await self._paperclip.list_comments(ctx.item_issue_id)
         issue = await self._paperclip.get_issue(ctx.item_issue_id)
         facts = [
@@ -135,7 +146,7 @@ class DecisionService(BaseBusinessService):
         return HumanState(
             human_commented=human_intervened(facts, notice.comment_id),
             held=held(
-                [label.name for label in issue.labels],
+                [*(label.name for label in issue.labels), *github_labels],
                 issue.status is IssueStatusType.BLOCKED,
                 ctx.hold_label,
             ),
@@ -150,6 +161,8 @@ class DecisionService(BaseBusinessService):
         what_is_decided: str,
         title: str,
         stamp_check: bool = False,
+        allowed: AllowedStamp | None = None,
+        excerpts: tuple[UntrustedItem, ...] = (),
     ) -> DecisionOutcome:
         """Ask the decider (twice at most), check its call against the rules, and record it."""
         brief = GateBrief(
@@ -162,8 +175,11 @@ class DecisionService(BaseBusinessService):
             head_sha=ctx.head_sha,
             evidence=(),
             after_signoff="Mandate carries out the call, within the rules.",
+            untrusted=excerpts,
         )
-        source = _IssueDecisionSource(self, ctx, facts)
+        source = _IssueDecisionSource(
+            self, ctx, facts, (allowed or self._allowed_stamp()) if stamp_check else None
+        )
         call = await self._sealed_calls.obtain_call(source, brief)
         issue_id = source.last_issue_id
         if call is None:
@@ -177,7 +193,7 @@ class DecisionService(BaseBusinessService):
         if refusal is not None:
             return await self._refuse(ctx, refusal, f"call {call.option}", issue_id)
         if stamp_check:
-            problem = stamp_problem(call.stamp, self._allowed_stamp())
+            problem = stamp_problem(call.stamp, allowed or self._allowed_stamp())
             if problem is not None:
                 return await self._refuse(ctx, RefusalType.CALL_INVALID, problem, issue_id)
         await self._record(ctx, facts, options, call, issue_id)
@@ -186,6 +202,7 @@ class DecisionService(BaseBusinessService):
             option=call.option,
             reason=call.reasons[0],
             decision_issue_id=issue_id,
+            stamp=call.stamp,
         )
 
     def _allowed_stamp(self) -> AllowedStamp:
@@ -288,12 +305,17 @@ class DecisionService(BaseBusinessService):
     # The ask ---------------------------------------------------------------------------------
 
     async def ask_once(
-        self, ctx: DecisionContext, facts: ReadinessFacts, brief: RoleBrief, ask: int
+        self,
+        ctx: DecisionContext,
+        facts: ReadinessFacts,
+        brief: RoleBrief,
+        ask: int,
+        stamp: AllowedStamp | None = None,
     ) -> tuple[str, str | None]:
         """Create (or find) the decision issue for this ask, record the assignment first, assign
         the decider, and wait for its answer. Returns (issue id, the answer text or None)."""
         step = decision_key(ctx.node, ctx.visit, ask)
-        node = f"decide-{ctx.node}-a{ask}"
+        node = f"{DECISION_STEP_PREFIX}{ctx.node}-a{ask}"
         issue = await self._find_issue(ctx, node)
         run = await self._paperclip.open_run(ctx.work_item_id, step)
         if issue is None:
@@ -303,7 +325,7 @@ class DecisionService(BaseBusinessService):
                 step,
                 NewIssue(
                     title=f"Decide {ctx.node} (visit {ctx.visit}, ask {ask})"[:240],
-                    description=self._description(ctx, node, facts, brief),
+                    description=self._description(ctx, node, facts, brief, stamp),
                 ),
             )
         await self._record_assignment(ctx, node, issue.id)
@@ -325,7 +347,12 @@ class DecisionService(BaseBusinessService):
         return None
 
     def _description(
-        self, ctx: DecisionContext, node: str, facts: ReadinessFacts, brief: RoleBrief
+        self,
+        ctx: DecisionContext,
+        node: str,
+        facts: ReadinessFacts,
+        brief: RoleBrief,
+        stamp: AllowedStamp | None = None,
     ) -> str:
         options = json.dumps([o.option_id for o in brief.options])
         return (
@@ -336,6 +363,12 @@ class DecisionService(BaseBusinessService):
             f"### How to answer\nComment on this issue with one JSON object in a fenced block, "
             f"then finish. The option must be one of {options}.\n"
             f"```json\n{_CALL_SCHEMA}\n```\n"
+            + (
+                ""
+                if stamp is None
+                else "### The stamp this gate accepts (copy it into your call)\n"
+                f"```json mandate-stamp\n{stamp.model_dump_json(indent=1)}\n```\n"
+            )
         )
 
     async def _record_assignment(self, ctx: DecisionContext, node: str, issue_id: str) -> None:
@@ -393,18 +426,27 @@ class _IssueDecisionSource:
     """Asks through a decision issue: each ask is a new issue (decision:{node}:{visit}:{ask})."""
 
     def __init__(
-        self, service: DecisionService, ctx: DecisionContext, facts: ReadinessFacts
+        self,
+        service: DecisionService,
+        ctx: DecisionContext,
+        facts: ReadinessFacts,
+        stamp: AllowedStamp | None = None,
     ) -> None:
+        self._stamp = stamp
         self._service = service
         self._ctx = ctx
         self._facts = facts
-        self._asks = 0
+        # Each resume of the item starts a new pair of asks, so an answer from before a person
+        # stepped in is never reused.
+        self._asks = (ctx.ask - 1) * 2
         self.last_issue_id: str | None = None
 
     async def request_call(self, brief: RoleBrief) -> str | None:
         self._asks += 1
-        ctx = self._ctx.model_copy(update={"ask": self._asks})
-        issue_id, text = await self._service.ask_once(ctx, self._facts, brief, self._asks)
+        ctx = self._ctx
+        issue_id, text = await self._service.ask_once(
+            ctx, self._facts, brief, self._asks, self._stamp
+        )
         self.last_issue_id = issue_id
         if text is None:
             return None

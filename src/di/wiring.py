@@ -26,6 +26,13 @@ from src.business_services.gates.signoff_voiding_service import SignoffVoidingSe
 from src.business_services.github.issue_copy_service import IssueCopyService
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
+from src.business_services.lane.lane_service import LaneService
+from src.business_services.lane.output_service import AgentOutputService
+from src.business_services.lane.pin_service import LanePinService
+from src.business_services.lane.prd_gate_service import PrdGateService
+from src.business_services.lane.roster import AgentRoster, FleetRoster
+from src.business_services.lane.step_service import StepService
+from src.business_services.lane.work_item_query_service import WorkItemQueryService
 from src.business_services.inbound.inbound_event_service import InboundEventService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.outbox.outbox_dispatch_service import (
@@ -63,6 +70,7 @@ from src.engine.kernel.clock import Clock
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
+from src.infra_services.temporal_lane_client_service import TemporalLaneClient
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
@@ -113,6 +121,8 @@ APP_SERVICES: tuple[WiredService, ...] = (
     (SignoffVoidingService, SignoffVoidingService),
     (SealedCallService, SealedCallService),
     (UnguardedMergeSweepService, UnguardedMergeSweepService),
+    (TemporalLaneClient, TemporalLaneClient),
+    (WorkItemQueryService, WorkItemQueryService),
 )
 """What the API process needs: the database, the ledger and the services that need nothing from
 GitHub or Paperclip."""
@@ -136,6 +146,12 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (RoleService, RoleService),
     (ForgeService, ForgeService),
     (DecisionService, DecisionService),
+    (LanePinService, LanePinService),
+    (AgentOutputService, AgentOutputService),
+    (AgentRoster, FleetRoster),
+    (StepService, StepService),
+    (PrdGateService, PrdGateService),
+    (LaneService, LaneService),
     (ProgrammeFromMetaService, ProgrammeFromMetaService),
     (ProgrammeReadinessService, ProgrammeReadinessService),
     (FleetOnboardingService, FleetOnboardingService),

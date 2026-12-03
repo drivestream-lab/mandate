@@ -122,10 +122,20 @@ class ReviewersScopeService(BaseBusinessService):
                 and record.role == ASSIGNMENT_ROLE
                 and record.target_version.startswith(prefix)
                 and record.choice.startswith(f"{ASSIGN_OPTION}:")
+                and not _is_decision_issue(record.target_version, prefix)
             ):
                 found.add(assigned)
         found.update(item.author for item in artifacts)
         return frozenset(found)
+
+
+DECISION_STEP_PREFIX = "decide-"
+"""The step name of a decision issue: the deciding agent is assigned it, and a decision is not a
+hop that produced the change, so it never makes the decider a producer of what it decides."""
+
+
+def _is_decision_issue(target_version: str, prefix: str) -> bool:
+    return target_version.removeprefix(prefix).startswith(DECISION_STEP_PREFIX)
 
 
 def read_mapping(text: str, path: str) -> dict[str, object]:

@@ -5,6 +5,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict
 
 from src.models.assignment_watch_models import AssignmentSweepReport
+from src.models.lane_models import BlockPlan, LaneState, NewWorkItemRequest
 
 
 class ActivityNameType(StrEnum):
@@ -15,6 +16,12 @@ class ActivityNameType(StrEnum):
     """
 
     SWEEP_STEP_ASSIGNMENTS = "step.sweep_step_assignments"
+    LANE_INTAKE = "lane.intake"
+    LANE_BEGIN_BLOCK = "lane.begin_block"
+    LANE_RUN_BLOCK = "lane.run_block"
+    LANE_HOLD_RELEASED = "lane.hold_released"
+    LANE_RESUME = "lane.resume"
+    LANE_FAIL = "lane.fail"
 
 
 class ActivityInput(BaseModel):
@@ -37,3 +44,47 @@ class AssignmentWatchResult(ActivityOutput):
     """What one sweep of the assignments found."""
 
     report: AssignmentSweepReport
+
+
+class LaneIntakeInput(ActivityInput):
+    """Start an item: who asked for what, in which programme and meta repo."""
+
+    work_item_id: str
+    programme: str
+    meta_repo: str
+    request: NewWorkItemRequest
+
+
+class LaneStateResult(ActivityOutput):
+    """The walk's state after an activity."""
+
+    state: LaneState
+
+
+class LaneStateInput(ActivityInput):
+    """The walk's state going into an activity."""
+
+    state: LaneState
+
+
+class LaneBlockResult(ActivityOutput):
+    plan: BlockPlan
+
+
+class LaneRunInput(ActivityInput):
+    plan: BlockPlan
+
+
+class LaneReleasedResult(ActivityOutput):
+    released: bool
+
+
+class LaneFailInput(ActivityInput):
+    """An item whose workflow gave up: which one, and why."""
+
+    work_item_id: str
+    reason: str
+
+
+class LaneFailResult(ActivityOutput):
+    """Nothing to say: the item is marked."""

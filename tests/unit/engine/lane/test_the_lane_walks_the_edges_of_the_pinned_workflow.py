@@ -141,3 +141,36 @@ def test_the_visit_cap_is_derived_from_the_contract_maxima() -> None:
 def test_a_drop_that_would_delete_the_promoted_prd_is_refused() -> None:
     with pytest.raises(LaneRefusedError):
         drop_paths(_CONTRACT, "closure", "ab", ["docs/prd/ab.md"])
+
+
+def _hop(paths: list[str]) -> Handoff:
+    forge = ", ".join(f'"{p}"' for p in paths)
+    parsed = parse_handoff(
+        "handoff:\n  contract: sdd-delivery/v3\n  stage: write-prd\n  outcome: pass\n"
+        "  artifact: {path: null}\n  blockers: []\n  signals: {}\n  next_candidates: []\n"
+        f"  human_checkpoint: false\n  external_action: false\n  forge: {{includable: [{forge}]}}\n"
+    )
+    assert isinstance(parsed, Handoff)
+    return parsed
+
+
+def test_a_hop_commits_only_what_its_mode_may_write() -> None:
+    from src.engine.lane.lane_rules import workspace_commit_plan
+
+    candidate, promoted = "docs/prd/ab/1.md", "docs/prd/ab.md"
+    both = {candidate: "c", promoted: "p"}
+
+    def plan(paths: list[str], only: str) -> tuple[dict[str, str], tuple[str, ...]]:
+        return workspace_commit_plan(
+            _CONTRACT, _WORKFLOW, "write-prd", "ab", _hop(paths), both, frozenset({only})
+        )
+
+    # A draft or revise hop writes its candidate; naming the promoted PRD is refused, and nothing
+    # is committed.
+    assert plan([candidate], candidate) == ({candidate: "c"}, ())
+    files, refusals = plan([candidate, promoted], candidate)
+    assert files == {} and any(promoted in r for r in refusals)
+    # Only a promote hop writes the promoted PRD.
+    assert plan([promoted], promoted) == ({promoted: "p"}, ())
+    files, refusals = plan([candidate], promoted)
+    assert files == {} and refusals

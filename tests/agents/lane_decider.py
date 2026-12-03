@@ -40,12 +40,34 @@ def _options(description: str) -> list[str]:
     return list(json.loads(found.group(1))) if found else []
 
 
+def _lane_choice(usable: list[str]) -> str:
+    """A PM's cycle: follow the pass edge, sign, or authorise when offered; answer questions; name
+    the rival; promote the latest n; the first option only as a last resort."""
+    for wanted in ("sign", "proceed", "pass", "answer", "rival-shape"):
+        if wanted in usable:
+            return wanted
+    promotes = sorted(o for o in usable if o.startswith("promote"))
+    return promotes[-1] if promotes else usable[0]
+
+
 def main() -> int:
     run = json.loads(call_paperclip("GET", f"/api/heartbeat-runs/{os.environ['PAPERCLIP_RUN_ID']}"))
     issue_id = run["issueId"]
     issue = json.loads(call_paperclip("GET", f"/api/issues/{issue_id}"))
     options = _options(issue["description"])
     mode = os.environ.get("DECIDER_MODE", "first")
+    hint = re.search(r"```json mandate-stamp\n(.*?)```", issue["description"], re.DOTALL)
+    stamp = _STAMP
+    if hint is not None:
+        allowed = json.loads(hint.group(1))
+        stamp = {
+            "role": allowed["role"],
+            "skill": allowed["skill"],
+            "skill_version": allowed["skill_version"],
+            "profile": allowed["profile"],
+            "kind": allowed["kind"],
+            "model": allowed["models"][0],
+        }
     call_paperclip("POST", f"/api/issues/{issue_id}/comments", {"body": "Looking at the facts."})
     if mode == "garbage":
         body = '```json\n{"option": ""}\n```'
@@ -56,12 +78,13 @@ def main() -> int:
             "sign": "sign",
             "sign_ok": "sign",
             "promote": next((o for o in usable if o.startswith("promote")), usable[0]),
+            "lane": _lane_choice(usable),
         }[mode]
         call = {
             "option": choice,
             "reasons": [f"{choice} follows from the facts Mandate computed"],
             "evidence_cited": ["facts"],
-            "stamp": _ALLOWED_STAMP if mode == "sign_ok" else _STAMP,
+            "stamp": _ALLOWED_STAMP if mode == "sign_ok" else stamp,
         }
         body = "```json\n" + json.dumps(call) + "\n```"
     call_paperclip("POST", f"/api/issues/{issue_id}/comments", {"body": body})

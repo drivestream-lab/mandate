@@ -5,6 +5,7 @@ The pinned workflow and contract are the only source of edges, artifact paths, l
 nothing here names a node, a skill or a label of its own except as a test of what the pin says.
 """
 
+import hashlib
 import re
 from collections.abc import Iterable
 
@@ -18,6 +19,8 @@ from src.models.contract_models import (
     WorkflowNode,
     WorkflowNodeType,
 )
+from src.engine.gates.untrusted_rules import bounded
+from src.models.gate_models import UntrustedItem, UntrustedSourceType
 from src.models.lane_models import Handoff, HandoffForge
 
 _FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
@@ -240,6 +243,7 @@ def workspace_commit_plan(
     initiative: str,
     handoff: Handoff,
     offered_files: dict[str, str],
+    only: frozenset[str] | None = None,
 ) -> tuple[dict[str, str], tuple[str, ...]]:
     """What the forge commits after a content hop: (files, refusals).
 
@@ -253,7 +257,10 @@ def workspace_commit_plan(
     if policy == "disabled":
         return {}, ()
     requested = handoff.forge.includable if handoff.forge else ()
-    accepted, refused = split_includable(requested, allowed_paths(contract, node, initiative))
+    allowed = allowed_paths(contract, node, initiative)
+    if only is not None:
+        allowed = allowed & only
+    accepted, refused = split_includable(requested, allowed)
     refusals = [f"{path} is not includable for {node_id}" for path in refused]
     if len(accepted) > MAX_INCLUDABLE_FILES:
         refusals.append(f"{len(accepted)} files are more than {MAX_INCLUDABLE_FILES}")
@@ -269,3 +276,32 @@ def workspace_commit_plan(
     if policy == "required" and not files and not refusals:
         refusals.append(f"{node_id} requires files to publish and none were included")
     return ({} if refusals else files), tuple(refusals)
+
+
+HANDOFF_DOCUMENT_KEY = "handoff"
+MAX_DOCUMENT_KEY = 64
+MAX_EXCERPT_CHARS = 2_000
+"""The most agent-written text one brief carries, per excerpt."""
+
+
+def document_key(path: str) -> str:
+    """The issue document key an agent attaches a file under: the path in lower case with `/` as
+    `--` and `.` as `_`, which Paperclip accepts (`[a-z0-9][a-z0-9_-]*`, at most 64). A path whose
+    key would be longer, or would not fit that shape, gets `f-` and a digest prefix instead, so
+    the same path always has the same key and two paths never share one."""
+    key = path.lower().replace("/", "--").replace(".", "_")
+    if len(key) <= MAX_DOCUMENT_KEY and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", key):
+        return key
+    return "f-" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:40]
+
+
+def agent_output_excerpt(agent_id: str, reference: str, raw: str) -> UntrustedItem:
+    """The only way agent-written text enters a brief: cut to a cap, with the cut stated, and
+    marked untrusted with the agent that wrote it and where it lives. Nothing reads instructions
+    out of it, and the decider is told so by the mark."""
+    return UntrustedItem(
+        source=UntrustedSourceType.AGENT_OUTPUT,
+        author=agent_id,
+        reference=reference,
+        raw=bounded(raw, MAX_EXCERPT_CHARS),
+    )

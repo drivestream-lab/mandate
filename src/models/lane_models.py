@@ -7,6 +7,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from src.models.role_output_models import CallStamp
+
 _Text = Annotated[str, Field(min_length=1)]
 
 
@@ -162,3 +164,107 @@ class DecisionOutcome(_Frozen):
     reason: str
     refusal: str | None = None
     decision_issue_id: str | None = None
+    stamp: CallStamp | None = None
+
+
+class LaneStatusType(StrEnum):
+    """Where an item stands on the lane (the runner's own running/stopped state stays as it was)."""
+
+    STARTING = "starting"
+    RUNNING = "running"
+    WAITING_FOR_HUMAN = "waiting_for_human"
+    COMPLETE = "complete"
+    FAILED = "failed"
+
+
+MAX_HISTORY = 60
+"""Transitions kept in the state; every one is also in the ledger."""
+
+
+class LaneState(_Frozen):
+    """Everything a walk needs to continue, small enough to carry through continue-as-new and
+    stored whole on the item's row. The pin is not in it: it is read per item from the row."""
+
+    work_item_id: str
+    programme: str
+    kind: str
+    initiative_id: str
+    branch: str
+    item_issue_id: str
+    node: str
+    phase: str = "start"
+    """`start` runs the node; `route` is the decision after run-readiness about where to go."""
+    meta_repo: str = ""
+    skills_repo: str = ""
+    skills_ref: str = ""
+    profile: str = ""
+    resumes: int = 0
+    """How often a person resumed the item; each resume starts a fresh notice and window."""
+    carried_forge: dict[str, str] = Field(default_factory=dict)
+    """The title and body-from the latest handoff gave for the pull request."""
+    status: LaneStatusType = LaneStatusType.RUNNING
+    waiting_reason: str | None = None
+    visits: dict[str, int] = Field(default_factory=dict)
+    total_visits: int = 0
+    rounds: dict[str, int] = Field(default_factory=dict)
+    """Readiness question rounds used per candidate n."""
+    attempts: dict[str, int] = Field(default_factory=dict)
+    """Retries per node after a failed outcome."""
+    pending_mode: str | None = None
+    """The write-prd mode the last call chose: `draft n=2`, `revise n=1` or `promote n=2`."""
+    last_outcome: str | None = None
+    pr_number: int | None = None
+    carried_title: str | None = None
+    history: tuple[str, ...] = ()
+
+
+class BlockPlan(_Frozen):
+    """What begin_block decided: the node, whether a person is given a window, and when it ends."""
+
+    node: str
+    point: DecisionPointType | None
+    notice: NoticePosted | None = None
+    window_ends_at: str | None = None
+    state: LaneState
+
+
+class WorkItemView(_Frozen):
+    """What GET /api/v1/work-items/{id} says."""
+
+    work_item_id: str
+    status: LaneStatusType
+    programme: str | None = None
+    initiative_id: str | None = None
+    node: str | None = None
+    waiting_reason: str | None = None
+    pull_request: int | None = None
+    history: tuple[str, ...] = ()
+
+
+class NewWorkItemRequest(_Frozen):
+    programme: str = Field(min_length=1)
+    kind: str = Field(min_length=1)
+    brief: str = Field(min_length=1, max_length=20_000)
+
+
+class AgentOutput(_Frozen):
+    """What an agent left for a step, as read (untrusted text): the files by path, the handoff text,
+    and where each came from."""
+
+    files: dict[str, str] = Field(default_factory=dict)
+    handoff_text: str | None = None
+    sources: dict[str, str] = Field(default_factory=dict)
+
+
+class StepEndType(StrEnum):
+    DONE = "done"
+    STALLED = "stalled"
+    RUN_FAILED = "run_failed"
+
+
+class StepResult(_Frozen):
+    end: StepEndType
+    issue_id: str
+    agent_id: str
+    output: AgentOutput | None = None
+    detail: str = ""
