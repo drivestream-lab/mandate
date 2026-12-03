@@ -19,7 +19,12 @@ from src.business_services.lane.output_service import AgentOutputService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.roles.role_service import RoleService
 from src.configs.lane_settings import LaneSettings
-from src.engine.lane.lane_rules import HANDOFF_DOCUMENT_KEY, document_key, input_key
+from src.engine.lane.lane_rules import (
+    HANDOFF_DOCUMENT_KEY,
+    NO_ASKING_RULE,
+    document_key,
+    input_key,
+)
 from src.engine.workflows.assignment_rules import step_of
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.assignment_watch_models import (
@@ -242,6 +247,7 @@ def instructions_for(
             f"{problem}. Fix exactly that and nothing else.",
         ]
     lines += [
+        NO_ASKING_RULE,
         "",
         "Leave the result as issue documents on THIS issue, written by you:",
         *[f"- file `{p}` as document key `{document_key(p)}`" for p in outputs],

@@ -51,6 +51,8 @@ from src.engine.lane.lane_rules import (
     next_node_id,
     handoff_guide,
     outline_dropped,
+    CARD_ANSWER_PROBLEM,
+    card_sourced_answers,
     parse_handoff,
     present_files,
     question_record_guide,
@@ -853,6 +855,8 @@ class LaneService(BaseBusinessService):
                 f"{read}; store each question in {path} as one fenced yaml block with the "
                 "records.question fields"
             )
+        if card_sourced_answers(q.answer for q in read):
+            return CARD_ANSWER_PROBLEM
         return None
 
     async def _failed(

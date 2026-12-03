@@ -467,11 +467,38 @@ def question_record_guide(contract: DeliveryContract, questions_path: str) -> st
             "```yaml",
             *template,
             "```",
-            "Clerk every answer a person gives (in chat, in the file, or through a Paperclip "
-            "question card) into that record's `answer` field, in the same turn, in the person's "
-            "own words; never invent an answer. The record has no other field, so add none.",
+            "Answer every question yourself, as the skill's same-persona answers: choose an option, "
+            "give the reason, the source (agent) and your confidence, all written in the `answer` "
+            "text (the record has no other field, so add none). If a question truly needs a "
+            "person (business priority, legal, money), leave its `answer` empty with `blocks: "
+            "true` and finish with outcome `needs-input`. Mandate's policy then decides; you "
+            "never ask a person yourself.",
         ]
     )
+
+
+NO_ASKING_RULE = (
+    "Do not ask a person anything directly. Never use question cards or request_human_input."
+)
+"""The line every step issue carries: people take part only through Mandate's notice-and-window,
+the decider's escalate and the hold label."""
+_CARD_SOURCE = re.compile(
+    r"request_human_input|ask_user_questions|question[- ]card|interaction[- ]card|"
+    r"\binteraction\s*(?:id\b|#|\d)|paperclip (?:question|card)",
+    re.IGNORECASE,
+)
+
+
+def card_sourced_answers(answers: Iterable[str]) -> int:
+    """How many answers cite an interaction or a question card as where the answer came from."""
+    return sum(1 for answer in answers if _CARD_SOURCE.search(answer))
+
+
+CARD_ANSWER_PROBLEM = (
+    "an answer in the question log cites an interaction or a question card as its source; "
+    "answer it yourself (choose an option, give the reason, the source agent and your "
+    "confidence); Mandate escalates through its own policy"
+)
 
 
 def outline_dropped(contract: DeliveryContract, visits: dict[str, int]) -> bool:

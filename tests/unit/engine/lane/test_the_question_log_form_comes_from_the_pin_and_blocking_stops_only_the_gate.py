@@ -8,7 +8,14 @@ import yaml
 
 from src.engine.gates.readiness_rules import read_questions
 from src.engine.lane.decision_rules import RefusalType, call_refusal, offered_options
-from src.engine.lane.lane_rules import LaneRefusedError, question_record_guide
+from src.business_services.lane.step_service import instructions_for
+from src.engine.lane.lane_rules import (
+    CARD_ANSWER_PROBLEM,
+    NO_ASKING_RULE,
+    LaneRefusedError,
+    card_sourced_answers,
+    question_record_guide,
+)
 from src.engine.workflows.contract_rules import parse_contract
 from src.models.lane_models import DecisionPointType, ReadinessFacts
 
@@ -37,11 +44,18 @@ def test_the_guide_lists_the_pins_nine_fields_in_one_fenced_yaml_block() -> None
     assert tuple(template["options"][0]) == ("id", "text", "pros", "cons")
 
 
-def test_the_guide_says_to_clerk_a_persons_answer_into_the_answer_field() -> None:
+def test_the_guide_has_the_agent_answer_every_question_itself_or_finish_needs_input() -> None:
     guide = question_record_guide(_CONTRACT, _PATH)
-    assert "Clerk every answer a person gives" in guide
-    assert "Paperclip question card" in guide and "`answer` field" in guide
-    assert "never invent an answer" in guide
+    assert (
+        "Answer every question yourself, as the skill's same-persona answers: choose an option, "
+        "give the reason, the source (agent) and your confidence" in guide
+    )
+    assert (
+        "leave its `answer` empty with `blocks: true` and finish with outcome `needs-input`"
+        in guide
+    )
+    assert "Mandate's policy then decides" in guide and "you never ask a person yourself" in guide
+    assert "question card" not in guide
 
 
 def test_a_filled_template_is_a_record_the_reader_accepts() -> None:
@@ -107,3 +121,30 @@ def test_a_sign_or_a_promote_still_waits_for_the_blocking_questions() -> None:
     assert call_refusal(DecisionPointType.ROUTE_OUTCOME, "promote n=2", blocked, route) is (
         RefusalType.UNANSWERED_BLOCKING
     )
+
+
+def test_every_step_says_never_to_ask_a_person_directly() -> None:
+    for skill in ("write-outline", "write-prd", "run-readiness"):
+        text = instructions_for(skill, "ab-12", "lane/ab-12", "meta", None, [], ["x.md"], None)
+        assert (
+            "Do not ask a person anything directly. Never use question cards or request_human_input."
+            in text
+        )
+    assert NO_ASKING_RULE.startswith("Do not ask a person anything directly.")
+
+
+def test_an_answer_that_cites_a_card_or_interaction_is_caught_and_the_message_is_fixable() -> None:
+    cards = [
+        "B. source: question card answered by KD",
+        "A (interaction 12 from the person)",
+        "see request_human_input result",
+        "Interaction Card says C",
+    ]
+    assert card_sourced_answers(cards) == 4
+    clean = [
+        "B: it keeps one contract. source: agent, confidence: high", "", "A",
+        "A: pay by credit card; the user interaction model stays",
+    ]  # fmt: skip
+    assert card_sourced_answers(clean) == 0
+    assert "answer it yourself" in CARD_ANSWER_PROBLEM
+    assert "Mandate escalates through its own policy" in CARD_ANSWER_PROBLEM
