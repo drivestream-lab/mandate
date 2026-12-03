@@ -1,0 +1,55 @@
+# The fleet catalogue: how each contract role is set up in a programme's Paperclip company.
+# KD reviews every change. A change is a new version; the version below is recorded with every
+# enrolment. Roles, skills and gates are read from the pinned contract and workflow, and this
+# file is checked against them: a role not in the contract is refused (unknown-role), a role the
+# lane needs without an entry here is refused (no-baseline-for-role), a skill that is not the
+# role's on the lane is refused (skill-not-of-role), and a lane skill no stance holds is refused
+# (role-skill-unassigned).
+version: 0.1.0
+roles:
+  product-manager:
+    paperclip_role: pm
+    runtime: claude_local
+    model: claude-haiku-5-5
+    stances:
+      builder:
+        persona: personas/product-manager.builder.md
+        skills_from_role: [write-outline, write-prd]
+      challenger:
+        persona: personas/product-manager.challenger.md
+        skills_from_role: [run-readiness]
+    card:
+      version: 1
+      responsibilities:
+        - Write the outline and the PRD for the brief
+        - Raise and answer readiness questions on the PRD
+      tools: [read-repo, write-meta-workspace]
+      environments: [meta-workspace]
+      gates_held: []
+      budget_monthly_cents: 2000
+      rung: L0
+  intent-decider:
+    paperclip_role: general
+    runtime: claude_local
+    model: claude-haiku-5-5
+    stances:
+      decider:
+        persona: personas/intent-decider.md
+        skills_from_role: [sign-gate]
+    card:
+      version: 1
+      responsibilities:
+        - Decide whether the outline and the PRD build the right thing
+      tools: [read-repo]
+      environments: [meta-workspace]
+      gates_held: [intent]
+      budget_monthly_cents: 1000
+      rung: L0
+# Mandate's own agent. It runs no model and holds no skill; it carries out decisions by
+# assigning tasks, and nothing else.
+delivery_coordinator:
+  paperclip_role: general
+  runtime: process
+  adapter_config:
+    command: "true"
+  budget_monthly_cents: 100

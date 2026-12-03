@@ -64,6 +64,10 @@ services:
       DATABASE_URL: postgres://paperclip:${STACK_DB_PASSWORD:?set by test_stack_up.sh}@paperclip-db:5432/paperclip
       BETTER_AUTH_SECRET: ${STACK_AUTH_SECRET:?set by test_stack_up.sh}
       PAPERCLIP_TOOL_ACTION_SIGNING_SECRET: ${STACK_SIGNING_SECRET:?set by test_stack_up.sh}
+      # The Claude runtime pack the baseline image ships; without these the company-level
+      # test of the claude_local runtime reports it unavailable (the lab's Paperclip sets them).
+      PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT: /opt/paperclip-runner/provider-pack
+      PAPERCLIP_ACPX_PROVIDER_PACKAGE_MANIFEST: /opt/paperclip-runner/provider-pack/package.json
     ports:
       - "127.0.0.1::3100"
     healthcheck:

@@ -1,0 +1,150 @@
+"""Pure rules that read the pinned workflow: the lane a profile starts, and the pin cross-checks.
+
+The lane is the graph of the kind whose first block is the profile's entrypoint, from that
+entrypoint up to and including the first gate that merges. Nothing here names a role, skill, gate
+or kind: the contract and the workflow say them. No IO.
+"""
+
+import re
+
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from src.models.contract_models import DeliveryContract, GraphBlock, WorkflowDefinition
+from src.models.fleet_models import FleetRefusalType, FleetRefusedError, Lane, LaneEntry
+
+_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+_SKILL_BLOCKS = frozenset({"step", "review"})
+
+
+class HarnessProfile(BaseModel):
+    """profiles/<name>.yaml of the pinned skills release: what the profile's agents need."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    profile: str
+    requirements_skills: tuple[str, ...]
+
+
+class SkillsPin(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    repo: str
+    ref: str
+    profile: str
+    skills: tuple[str, ...]
+
+
+class HarnessPin(BaseModel):
+    """The meta repo's .harness-pin.yaml: the contract and the skills release it pins."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    delivery_contract: str
+    agent_skills: SkillsPin
+
+
+def read_harness_pin(text: str) -> HarnessPin:
+    try:
+        return HarnessPin.model_validate(yaml.safe_load(text))
+    except (yaml.YAMLError, ValidationError) as error:
+        raise FleetRefusedError(
+            FleetRefusalType.INPUTS_UNREADABLE, "the harness pin does not load"
+        ) from error
+
+
+def read_profile(text: str) -> HarnessProfile:
+    try:
+        return HarnessProfile.model_validate(yaml.safe_load(text))
+    except (yaml.YAMLError, ValidationError) as error:
+        raise FleetRefusedError(
+            FleetRefusalType.INPUTS_UNREADABLE, "the harness profile does not load"
+        ) from error
+
+
+def check_pin(pin_ref: str, submodule_commit: str, tag_tip: str | None) -> None:
+    """The pin's ref must be the submodule's commit, or an immutable tag whose tip is that commit.
+
+    `tag_tip` is the commit the ref resolves to now, or None when it was not resolved. A ref that
+    is a commit is compared directly; a tag that resolves anywhere else is refused.
+    """
+    if _COMMIT.fullmatch(submodule_commit) is None:
+        raise FleetRefusedError(
+            FleetRefusalType.PIN_MISMATCH, "the prayog-skills submodule is not at a commit"
+        )
+    if _COMMIT.fullmatch(pin_ref) is not None:
+        if pin_ref != submodule_commit:
+            raise FleetRefusedError(
+                FleetRefusalType.PIN_MISMATCH,
+                f"the pin names {pin_ref}, the submodule is at {submodule_commit}",
+            )
+        return
+    if tag_tip != submodule_commit:
+        shown = "nothing" if tag_tip is None else tag_tip
+        raise FleetRefusedError(
+            FleetRefusalType.PIN_MISMATCH,
+            f"the pin tag {pin_ref} resolves to {shown}, the submodule is at {submodule_commit}",
+        )
+
+
+def derive_lane(contract: DeliveryContract, workflow: WorkflowDefinition, profile: str) -> Lane:
+    """The lane of the kind that starts at the profile's entrypoint."""
+    entry = workflow.entrypoints.get(profile)
+    if entry is None:
+        raise FleetRefusedError(
+            FleetRefusalType.INPUTS_UNREADABLE, f"the workflow has no entrypoint for {profile}"
+        )
+    starting = [
+        (name, kind.graph)
+        for name, kind in sorted(workflow.kinds.items())
+        if kind.graph and kind.graph[0].skill == entry and kind.graph[0].block in _SKILL_BLOCKS
+    ]
+    if len(starting) != 1:
+        raise FleetRefusedError(
+            FleetRefusalType.INPUTS_UNREADABLE,
+            f"{len(starting)} kinds start at {entry}; the lane needs exactly one",
+        )
+    kind, graph = starting[0]
+    by_name = {_name(block): block for block in graph}
+    entries: list[LaneEntry] = []
+    current = graph[0]
+    seen: set[str] = set()
+    while True:
+        name = _name(current)
+        if name in seen:
+            raise FleetRefusedError(FleetRefusalType.INPUTS_UNREADABLE, f"{kind} loops at {name}")
+        seen.add(name)
+        entries.append(_entry(current))
+        if current.block == "gate" and current.merge is not None and current.blocking:
+            break
+        if current.next is None or current.next not in by_name:
+            raise FleetRefusedError(
+                FleetRefusalType.INPUTS_UNREADABLE,
+                f"the lane of {kind} ends at {name} before any merge gate",
+            )
+        current = by_name[current.next]
+    known = {*contract.roles.core, *contract.roles.deciders, *contract.roles.optional}
+    for lane_entry in entries:
+        if lane_entry.role not in known:
+            raise FleetRefusedError(
+                FleetRefusalType.UNKNOWN_ROLE,
+                f"{lane_entry.role} is on the lane of {kind} but is not a role of the contract",
+            )
+    return Lane(kind=kind, entries=tuple(entries))
+
+
+def _name(block: GraphBlock) -> str:
+    return block.id or block.skill or block.block
+
+
+def _entry(block: GraphBlock) -> LaneEntry:
+    if block.block in _SKILL_BLOCKS and block.role is not None and block.skill is not None:
+        return LaneEntry(role=block.role, skill=block.skill)
+    if block.block == "gate" and block.decider is not None:
+        return LaneEntry(
+            role=block.decider, skill=block.skill, gate=block.id, gate_class=block.gate_class
+        )
+    raise FleetRefusedError(
+        FleetRefusalType.INPUTS_UNREADABLE,
+        f"{_name(block)} on the lane has no role or decider",
+    )

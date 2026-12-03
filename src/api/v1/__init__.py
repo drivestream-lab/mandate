@@ -2,7 +2,10 @@
 
 from fastapi import APIRouter
 
+from src.api.v1.programme_routes import router as programme_router
+
 api_router = APIRouter()
+api_router.include_router(programme_router)
 
 # Example:
 # from src.api.v1.example_routes import router as example_router

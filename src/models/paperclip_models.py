@@ -246,6 +246,7 @@ class SkillPolicy(_PaperclipRecord):
     """The company skill policy."""
 
     default_effect: str
+    revision: int = 0
     materialized: bool = True
     rules: tuple[SkillPolicyRule, ...] = ()
 

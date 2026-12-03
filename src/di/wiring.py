@@ -13,6 +13,7 @@ from enum import StrEnum
 
 from injector import Injector
 
+from src.business_services.fleet.fleet_onboarding_service import FleetOnboardingService
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
 from src.business_services.gates.gate_opening_service import GateOpeningService
 from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
@@ -47,6 +48,7 @@ from src.business_services.release.unguarded_merge_sweep_service import (
 from src.business_services.roles.role_service import RoleService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.database.postgres.connection_manager import PostgresConnectionManager
+from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.database.postgres.repository.gates.gate_repository import GateRepository
 from src.database.postgres.repository.inbound.inbound_event_repository import (
     InboundEventRepository,
@@ -59,6 +61,7 @@ from src.engine.kernel.clock import Clock
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.infra_services.redis_service import RedisService
@@ -98,6 +101,7 @@ APP_SERVICES: tuple[WiredService, ...] = (
     (InboundEventRepository, InboundEventRepository),
     (OutboxRepository, OutboxRepository),
     (WorkItemRepository, WorkItemRepository),
+    (FleetRepository, FleetRepository),
     (LedgerAppendService, LedgerAppendService),
     (InboundEventService, InboundEventService),
     (OutboxTransport, UnwiredOutboxTransportService),
@@ -112,6 +116,7 @@ GitHub or Paperclip."""
 
 WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (PaperclipService, PaperclipService),
+    (PaperclipProvisioningService, PaperclipProvisioningService),
     (GitHubAppService, GitHubAppService),
     (AttestationService, AttestationService),
     (RepositoryAccess, GitHubRepositoryAccessService),
@@ -127,6 +132,7 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (RoleService, RoleService),
     (ProgrammeFromMetaService, ProgrammeFromMetaService),
     (ProgrammeReadinessService, ProgrammeReadinessService),
+    (FleetOnboardingService, FleetOnboardingService),
     (IssueCopyService, IssueCopyService),
     (AssignmentWatchWiring, AssignmentWatchWiring),
     (StallPolicy, StallPolicy),

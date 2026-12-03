@@ -2,6 +2,7 @@
 
 from injector import Binder, Module, singleton
 
+from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.database.postgres.repository.gates.gate_repository import GateRepository
 from src.database.postgres.repository.inbound.inbound_event_repository import (
     InboundEventRepository,
@@ -20,3 +21,4 @@ class RepositoryModule(Module):
         binder.bind(InboundEventRepository, to=InboundEventRepository, scope=singleton)
         binder.bind(OutboxRepository, to=OutboxRepository, scope=singleton)
         binder.bind(WorkItemRepository, to=WorkItemRepository, scope=singleton)
+        binder.bind(FleetRepository, to=FleetRepository, scope=singleton)
