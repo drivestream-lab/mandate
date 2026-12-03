@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.models.lane_models import LaneState, LaneStatusType
+
 _NON_BLANK = r"\S"
 
 
@@ -72,3 +74,15 @@ class WorkItemArtifact(NewWorkItemArtifact):
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
     recorded_at: datetime
+
+
+class LaneRecord(BaseModel):
+    """An item on the lane as stored: the walk state, its pin and the brief (untrusted text)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    state: LaneState
+    status: LaneStatusType
+    contract_tag: str
+    contract_commit: str
+    brief: str

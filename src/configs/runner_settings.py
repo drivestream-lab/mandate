@@ -2,7 +2,7 @@
 
 from typing import ClassVar
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 from src.configs.base_settings import BaseSettings
 from src.models.assignment_watch_models import MIN_STALL_SECONDS
@@ -14,6 +14,12 @@ class RunnerSettings(BaseSettings):
     PREFIX: ClassVar[str] = "RUNNER"
 
     temporal_address: str = Field(default="localhost:7233", min_length=1)
+    temporal_namespace: str = Field(
+        default="default",
+        min_length=1,
+        validation_alias=AliasChoices("TEMPORAL_NAMESPACE", "RUNNER_TEMPORAL_NAMESPACE"),
+        description="The Temporal namespace the API starts items in and the worker serves",
+    )
     task_queue: str = Field(default="mandate-runner", min_length=1)
     hiring_holders: tuple[str, ...] = Field(
         default=(), description="Paperclip user ids whose hiring decisions count"

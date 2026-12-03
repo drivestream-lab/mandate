@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from injector import NoInject, inject
@@ -38,7 +39,13 @@ from src.models.assignment_watch_models import (
     ISSUE_EVIDENCE,
     AssignmentWatchWiring,
 )
-from src.models.gate_models import BriefOption, GateBrief, GateClassType, RoleBrief
+from src.models.gate_models import (
+    BriefOption,
+    GateBrief,
+    GateClassType,
+    RoleBrief,
+    UntrustedItem,
+)
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     DecisionContext,
@@ -118,9 +125,12 @@ class DecisionService(BaseBusinessService):
             posted_at=(created_at or datetime.now(UTC)).astimezone(UTC).isoformat(),
         )
 
-    async def human_state(self, ctx: DecisionContext, notice: NoticePosted) -> HumanState:
-        """Whether a person commented after the notice, or the item is held (the label or a
-        blocked status). Read at the end of the window and again before every irreversible act."""
+    async def human_state(
+        self, ctx: DecisionContext, notice: NoticePosted, github_labels: Sequence[str] = ()
+    ) -> HumanState:
+        """Whether a person commented after the notice, or the item is held (the label on the item's
+        issue or, once the pull request exists, on the pull request; or a blocked status). Read at
+        the end of the window and again before every irreversible act."""
         comments = await self._paperclip.list_comments(ctx.item_issue_id)
         issue = await self._paperclip.get_issue(ctx.item_issue_id)
         facts = [
@@ -135,7 +145,7 @@ class DecisionService(BaseBusinessService):
         return HumanState(
             human_commented=human_intervened(facts, notice.comment_id),
             held=held(
-                [label.name for label in issue.labels],
+                [*(label.name for label in issue.labels), *github_labels],
                 issue.status is IssueStatusType.BLOCKED,
                 ctx.hold_label,
             ),
@@ -150,6 +160,8 @@ class DecisionService(BaseBusinessService):
         what_is_decided: str,
         title: str,
         stamp_check: bool = False,
+        allowed: AllowedStamp | None = None,
+        excerpts: tuple[UntrustedItem, ...] = (),
     ) -> DecisionOutcome:
         """Ask the decider (twice at most), check its call against the rules, and record it."""
         brief = GateBrief(
@@ -162,6 +174,7 @@ class DecisionService(BaseBusinessService):
             head_sha=ctx.head_sha,
             evidence=(),
             after_signoff="Mandate carries out the call, within the rules.",
+            untrusted=excerpts,
         )
         source = _IssueDecisionSource(self, ctx, facts)
         call = await self._sealed_calls.obtain_call(source, brief)
@@ -177,7 +190,7 @@ class DecisionService(BaseBusinessService):
         if refusal is not None:
             return await self._refuse(ctx, refusal, f"call {call.option}", issue_id)
         if stamp_check:
-            problem = stamp_problem(call.stamp, self._allowed_stamp())
+            problem = stamp_problem(call.stamp, allowed or self._allowed_stamp())
             if problem is not None:
                 return await self._refuse(ctx, RefusalType.CALL_INVALID, problem, issue_id)
         await self._record(ctx, facts, options, call, issue_id)
@@ -186,6 +199,7 @@ class DecisionService(BaseBusinessService):
             option=call.option,
             reason=call.reasons[0],
             decision_issue_id=issue_id,
+            stamp=call.stamp,
         )
 
     def _allowed_stamp(self) -> AllowedStamp:
@@ -398,12 +412,14 @@ class _IssueDecisionSource:
         self._service = service
         self._ctx = ctx
         self._facts = facts
-        self._asks = 0
+        # Each resume of the item starts a new pair of asks, so an answer from before a person
+        # stepped in is never reused.
+        self._asks = (ctx.ask - 1) * 2
         self.last_issue_id: str | None = None
 
     async def request_call(self, brief: RoleBrief) -> str | None:
         self._asks += 1
-        ctx = self._ctx.model_copy(update={"ask": self._asks})
+        ctx = self._ctx
         issue_id, text = await self._service.ask_once(ctx, self._facts, brief, self._asks)
         self.last_issue_id = issue_id
         if text is None:

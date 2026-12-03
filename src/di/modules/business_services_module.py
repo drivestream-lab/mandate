@@ -14,6 +14,13 @@ from src.business_services.gates.signoff_service import SignoffService
 from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
+from src.business_services.lane.lane_service import LaneService
+from src.business_services.lane.output_service import AgentOutputService
+from src.business_services.lane.pin_service import LanePinService
+from src.business_services.lane.prd_gate_service import PrdGateService
+from src.business_services.lane.roster import AgentRoster, FleetRoster
+from src.business_services.lane.step_service import StepService
+from src.business_services.lane.work_item_query_service import WorkItemQueryService
 from src.business_services.inbound.inbound_event_service import InboundEventService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.outbox.outbox_dispatch_service import (
@@ -69,7 +76,24 @@ class BusinessServicesModule(Module):
         binder.bind(RoleService, to=RoleService, scope=singleton)
         binder.bind(ForgeService, to=ForgeService, scope=singleton)
         binder.bind(DecisionService, to=DecisionService, scope=singleton)
+        binder.bind(LanePinService, to=LanePinService, scope=singleton)
+        binder.bind(StepService, to=StepService, scope=singleton)
+        binder.bind(PrdGateService, to=PrdGateService, scope=singleton)
+        binder.bind(LaneService, to=LaneService, scope=singleton)
+        binder.bind(WorkItemQueryService, to=WorkItemQueryService, scope=singleton)
         binder.bind(ProgrammeReadinessService, to=ProgrammeReadinessService, scope=singleton)
+
+    @singleton
+    @provider
+    def agent_output(
+        self, paperclip: PaperclipService, workspace: PaperclipProvisioningService
+    ) -> AgentOutputService:
+        return AgentOutputService(paperclip, workspace)
+
+    @singleton
+    @provider
+    def agent_roster(self, fleet: FleetOnboardingService) -> AgentRoster:
+        return FleetRoster(fleet)
 
     @singleton
     @provider

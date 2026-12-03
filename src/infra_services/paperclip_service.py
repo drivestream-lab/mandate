@@ -66,12 +66,6 @@ _LABELS = TypeAdapter(list[PaperclipLabel])
 _DOCUMENTS = TypeAdapter(list[PaperclipDocument])
 
 
-class _WorkspaceFile(BaseModel):
-    """The answer of the file-resources content route: the file's text."""
-
-    content: str
-
-
 class PaperclipError(Exception):
     """Base for every refusal or failure of the Paperclip client."""
 
@@ -387,22 +381,6 @@ class PaperclipService(BaseInfraService):
             return None
         self._raise_for_status(response, path)
         return self._parse(PaperclipDocument, response, path)
-
-    async def read_workspace_file(self, issue_id: str, path: str) -> str | None:
-        """A file of the issue's runtime workspace, through the board-only file-resources route.
-
-        The Delivery Coordinator's key is not a board key, so the pinned release answers it with
-        a refusal; that is None here and the caller falls back to issue documents. None also when
-        the file or the workspace is not there."""
-        api = f"/api/issues/{issue_id}/file-resources/content?path={quote(path, safe='')}"
-        response = await self._ready().get(api)
-        if response.status_code in (401, 403, 404, 422):
-            return None
-        self._raise_for_status(response, api)
-        try:
-            return _WorkspaceFile.model_validate_json(response.content).content
-        except ValueError:
-            return None
 
     async def list_questions(self, issue_id: str) -> list[PaperclipQuestion]:
         """The questions Mandate can read on an issue; cards of any other kind are left unread."""

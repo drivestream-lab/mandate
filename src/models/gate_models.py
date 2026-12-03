@@ -31,6 +31,7 @@ class UntrustedSourceType(StrEnum):
     COMMENT = "comment"
     CODE = "code"
     COMMIT_MESSAGE = "commit_message"
+    AGENT_OUTPUT = "agent_output"
 
 
 class UntrustedItem(BaseModel):

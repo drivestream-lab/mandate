@@ -75,6 +75,21 @@ sys.exit(1)
 }
 
 wait_for_db
-PYTHONDONTWRITEBYTECODE=1 ./scripts/run_postgres_migration.sh
-# The service starts as the app user, without the owner's user or file path in its environment.
-exec "${DROP[@]}" env -u POSTGRES_MIGRATION_USER -u POSTGRES_MIGRATION_PASSWORD_FILE HOME=/app python -m src.main
+# MANDATE_PROCESS picks what this container runs: the API service (the default), which also
+# applies the migrations, or the Temporal worker that walks the lane, which waits for the database
+# and never migrates (one process owns the schema).
+case "${MANDATE_PROCESS:-service}" in
+    service)
+        PYTHONDONTWRITEBYTECODE=1 ./scripts/run_postgres_migration.sh
+        MODULE=src.main
+        ;;
+    worker)
+        MODULE=src.worker_main
+        ;;
+    *)
+        echo "[ERROR] MANDATE_PROCESS must be service or worker, not ${MANDATE_PROCESS}; refusing to start"
+        exit 1
+        ;;
+esac
+# The process starts as the app user, without the owner's user or file path in its environment.
+exec "${DROP[@]}" env -u POSTGRES_MIGRATION_USER -u POSTGRES_MIGRATION_PASSWORD_FILE HOME=/app python -m "${MODULE}"

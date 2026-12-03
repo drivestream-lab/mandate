@@ -9,6 +9,7 @@ from src.engine.kernel.clock import Clock
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
+from src.infra_services.temporal_lane_client_service import TemporalLaneClient
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
@@ -35,6 +36,7 @@ class InfraModule(Module):
         binder.bind(PaperclipProvisioningService, to=PaperclipProvisioningService, scope=singleton)
         binder.bind(GitHubAppService, to=GitHubAppService, scope=singleton)
         binder.bind(GitHubForgeService, to=GitHubForgeService, scope=singleton)
+        binder.bind(TemporalLaneClient, to=TemporalLaneClient, scope=singleton)
         binder.bind(RepositoryAccess, to=GitHubRepositoryAccessService, scope=singleton)
         binder.bind(Clock, to=SystemClockService, scope=singleton)
         logger.debug("Infrastructure services module configured")

@@ -404,6 +404,11 @@ class GitHubAppService(BaseInfraService):
         self._token: str | None = None
         self._token_at = 0.0
 
+    @property
+    def owner(self) -> str:
+        """The organisation Mandate's App works in."""
+        return self._settings.owner
+
     async def initialize(self) -> None:
         if self._client is None:
             self._client = httpx.AsyncClient(

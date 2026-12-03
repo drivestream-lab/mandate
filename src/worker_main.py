@@ -27,6 +27,7 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
+from src.business_services.lane.lane_service import LaneService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.configs.runner_settings import RunnerSettings
 from src.di.dependency_container import (
@@ -37,6 +38,7 @@ from src.di.dependency_container import (
 )
 from src.di.wiring import WiringScopeType, verify_wiring
 from src.engine.workflows.assignment_watch_workflow import AssignmentWatchWorkflow
+from src.engine.workflows.lane_workflow import LaneWorkflow
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -47,6 +49,12 @@ from src.models.workflow_activity_models import (
     ActivityOutput,
     AssignmentWatchInput,
     AssignmentWatchResult,
+    LaneBlockResult,
+    LaneIntakeInput,
+    LaneReleasedResult,
+    LaneRunInput,
+    LaneStateInput,
+    LaneStateResult,
 )
 
 ActivityHandler = Callable[..., Awaitable[ActivityOutput]]
@@ -57,8 +65,38 @@ async def sweep_step_assignments(payload: AssignmentWatchInput) -> AssignmentWat
     return AssignmentWatchResult(report=await provide_service(AssignmentWatchService).sweep())
 
 
+async def lane_intake(payload: LaneIntakeInput) -> LaneStateResult:
+    state = await provide_service(LaneService).intake(
+        payload.work_item_id, payload.programme, payload.request, payload.meta_repo
+    )
+    return LaneStateResult(state=state)
+
+
+async def lane_begin_block(payload: LaneStateInput) -> LaneBlockResult:
+    return LaneBlockResult(plan=await provide_service(LaneService).begin_block(payload.state))
+
+
+async def lane_run_block(payload: LaneRunInput) -> LaneStateResult:
+    return LaneStateResult(state=await provide_service(LaneService).run_block(payload.plan))
+
+
+async def lane_hold_released(payload: LaneStateInput) -> LaneReleasedResult:
+    return LaneReleasedResult(
+        released=await provide_service(LaneService).hold_released(payload.state)
+    )
+
+
+async def lane_resume(payload: LaneStateInput) -> LaneStateResult:
+    return LaneStateResult(state=await provide_service(LaneService).resume(payload.state))
+
+
 ACTIVITY_REGISTRY: dict[ActivityNameType, ActivityHandler] = {
     ActivityNameType.SWEEP_STEP_ASSIGNMENTS: sweep_step_assignments,
+    ActivityNameType.LANE_INTAKE: lane_intake,
+    ActivityNameType.LANE_BEGIN_BLOCK: lane_begin_block,
+    ActivityNameType.LANE_RUN_BLOCK: lane_run_block,
+    ActivityNameType.LANE_HOLD_RELEASED: lane_hold_released,
+    ActivityNameType.LANE_RESUME: lane_resume,
 }
 
 
@@ -82,7 +120,7 @@ def build_worker(client: Client, task_queue: str) -> Worker:
     return Worker(
         client,
         task_queue=task_queue,
-        workflows=[AssignmentWatchWorkflow],
+        workflows=[AssignmentWatchWorkflow, LaneWorkflow],
         workflow_runner=SandboxedWorkflowRunner(
             restrictions=SandboxRestrictions.default.with_passthrough_modules("pydantic")
         ),
@@ -128,7 +166,9 @@ async def run_worker() -> None:
         await service.initialize()
     try:
         client = await Client.connect(
-            settings.temporal_address, data_converter=pydantic_data_converter
+            settings.temporal_address,
+            namespace=settings.temporal_namespace,
+            data_converter=pydantic_data_converter,
         )
         await start_assignment_watch(
             client,

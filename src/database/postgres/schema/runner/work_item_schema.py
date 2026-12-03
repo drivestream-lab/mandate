@@ -3,6 +3,7 @@
 import uuid
 
 from sqlalchemy import Boolean, Column, ForeignKey, TIMESTAMP, Text, UUID, func
+from sqlalchemy.dialects.postgresql import JSONB
 
 from src.database.postgres.schema.base_postgres_schema import PostgresBaseModel
 
@@ -25,6 +26,15 @@ class WorkItemSchema(PostgresBaseModel):
     contract_commit = Column(Text, nullable=False)
     stop_reason = Column(Text, nullable=True)
     stopped_by = Column(Text, nullable=True)
+    programme = Column(Text, nullable=True)
+    kind = Column(Text, nullable=True)
+    initiative_id = Column(Text, nullable=True, unique=True)
+    brief = Column(Text, nullable=True)
+    """The brief as written by the person: untrusted text, stored as data and never run."""
+    lane_status = Column(Text, nullable=True)
+    lane_node = Column(Text, nullable=True)
+    lane_state = Column(JSONB, nullable=True)
+    lane_updated_at = Column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class WorkItemArtifactSchema(PostgresBaseModel):
