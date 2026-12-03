@@ -9,7 +9,7 @@ check supplies evidence and never decides. Mandate compares typed facts here; it
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -22,6 +22,7 @@ from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
 from src.business_services.gates.sealed_call_service import DecidingRoleCallSource
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
+from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.engine.gates.non_merge_rules import decision_from_answer
 from src.engine.kernel.idempotency_key import derive_idempotency_key
@@ -171,15 +172,34 @@ def hired_key(programme: str, role: str) -> str:
     return f"{_HIRED}:{programme}:{role}"
 
 
-def _is_hiring_decision(record: DecisionRecord, holders: frozenset[str]) -> bool:
-    """A hiring decision carries the role card as evidence and was made by a gate holder."""
-    return record.actor in holders and any(
-        item.kind == ROLE_CARD_EVIDENCE for item in record.evidence
+ENROLMENT_EVIDENCE = "enrolment"
+"""The evidence kind of a hire an enrolment recorded; its reference is the onboarding id."""
+
+
+def _is_hiring_decision(
+    record: DecisionRecord,
+    programme: str,
+    holders: frozenset[str],
+    enrolments: Mapping[str, tuple[str, str]],
+) -> bool:
+    """A hiring decision carries the role card as evidence and was made by a gate holder, or is the
+    hire of an enrolment that reached ready: its onboarding is on this programme and was registered
+    by the very person the decision names (the registrant is the one who hired, KD's design)."""
+    if not any(item.kind == ROLE_CARD_EVIDENCE for item in record.evidence):
+        return False
+    if record.actor in holders:
+        return True
+    return any(
+        item.kind == ENROLMENT_EVIDENCE
+        and enrolments.get(item.reference) == (programme, record.actor)
+        for item in record.evidence
     )
 
 
 def current_assignments(
-    entries: Sequence[StoredLedgerEntry], holders: frozenset[str]
+    entries: Sequence[StoredLedgerEntry],
+    holders: frozenset[str],
+    enrolments: Mapping[str, tuple[str, str]] | None = None,
 ) -> tuple[RoleAssignment, ...]:
     """Who is hired where: the latest hiring decision per agent, programme and role, in ledger
     order, counts when it says hire. A correction replaces the decision it corrects. Only a
@@ -194,7 +214,11 @@ def current_assignments(
         else:
             continue
         parts = record.role.split(":")
-        if len(parts) == 3 and parts[0] == _HIRED and _is_hiring_decision(record, holders):
+        if (
+            len(parts) == 3
+            and parts[0] == _HIRED
+            and _is_hiring_decision(record, parts[1], holders, enrolments or {})
+        ):
             card = next(item for item in record.evidence if item.kind == ROLE_CARD_EVIDENCE)
             latest[(record.target_version, parts[1], parts[2])] = (record.choice, card.digest)
     return tuple(
@@ -280,8 +304,10 @@ class RoleService(BaseBusinessService):
         non_merge: NonMergeDecisionService,
         ledger: LedgerAppendService,
         ledger_repository: LedgerRepository,
+        fleet: FleetRepository,
     ) -> None:
         super().__init__()
+        self._fleet = fleet
         self._postgres = postgres_service
         self._non_merge = non_merge
         self._ledger = ledger
@@ -405,7 +431,11 @@ class RoleService(BaseBusinessService):
     async def assignments(self, holders: frozenset[str]) -> tuple[RoleAssignment, ...]:
         """Who is hired where, read from the ledger alone, trusting only the holders' decisions."""
         async with self._postgres.get_session() as session:
-            return current_assignments(await self._repository.read_all(session), holders)
+            return current_assignments(
+                await self._repository.read_all(session),
+                holders,
+                await self._fleet.ready_enrolments(session),
+            )
 
     async def require_in_role(
         self, action: AgentAction, holders: frozenset[str], stamp: VersionStamp
