@@ -176,7 +176,9 @@ class DecisionService(BaseBusinessService):
             after_signoff="Mandate carries out the call, within the rules.",
             untrusted=excerpts,
         )
-        source = _IssueDecisionSource(self, ctx, facts)
+        source = _IssueDecisionSource(
+            self, ctx, facts, (allowed or self._allowed_stamp()) if stamp_check else None
+        )
         call = await self._sealed_calls.obtain_call(source, brief)
         issue_id = source.last_issue_id
         if call is None:
@@ -302,7 +304,12 @@ class DecisionService(BaseBusinessService):
     # The ask ---------------------------------------------------------------------------------
 
     async def ask_once(
-        self, ctx: DecisionContext, facts: ReadinessFacts, brief: RoleBrief, ask: int
+        self,
+        ctx: DecisionContext,
+        facts: ReadinessFacts,
+        brief: RoleBrief,
+        ask: int,
+        stamp: AllowedStamp | None = None,
     ) -> tuple[str, str | None]:
         """Create (or find) the decision issue for this ask, record the assignment first, assign
         the decider, and wait for its answer. Returns (issue id, the answer text or None)."""
@@ -317,7 +324,7 @@ class DecisionService(BaseBusinessService):
                 step,
                 NewIssue(
                     title=f"Decide {ctx.node} (visit {ctx.visit}, ask {ask})"[:240],
-                    description=self._description(ctx, node, facts, brief),
+                    description=self._description(ctx, node, facts, brief, stamp),
                 ),
             )
         await self._record_assignment(ctx, node, issue.id)
@@ -339,7 +346,12 @@ class DecisionService(BaseBusinessService):
         return None
 
     def _description(
-        self, ctx: DecisionContext, node: str, facts: ReadinessFacts, brief: RoleBrief
+        self,
+        ctx: DecisionContext,
+        node: str,
+        facts: ReadinessFacts,
+        brief: RoleBrief,
+        stamp: AllowedStamp | None = None,
     ) -> str:
         options = json.dumps([o.option_id for o in brief.options])
         return (
@@ -350,6 +362,12 @@ class DecisionService(BaseBusinessService):
             f"### How to answer\nComment on this issue with one JSON object in a fenced block, "
             f"then finish. The option must be one of {options}.\n"
             f"```json\n{_CALL_SCHEMA}\n```\n"
+            + (
+                ""
+                if stamp is None
+                else "### The stamp this gate accepts (copy it into your call)\n"
+                f"```json mandate-stamp\n{stamp.model_dump_json(indent=1)}\n```\n"
+            )
         )
 
     async def _record_assignment(self, ctx: DecisionContext, node: str, issue_id: str) -> None:
@@ -407,8 +425,13 @@ class _IssueDecisionSource:
     """Asks through a decision issue: each ask is a new issue (decision:{node}:{visit}:{ask})."""
 
     def __init__(
-        self, service: DecisionService, ctx: DecisionContext, facts: ReadinessFacts
+        self,
+        service: DecisionService,
+        ctx: DecisionContext,
+        facts: ReadinessFacts,
+        stamp: AllowedStamp | None = None,
     ) -> None:
+        self._stamp = stamp
         self._service = service
         self._ctx = ctx
         self._facts = facts
@@ -420,7 +443,9 @@ class _IssueDecisionSource:
     async def request_call(self, brief: RoleBrief) -> str | None:
         self._asks += 1
         ctx = self._ctx
-        issue_id, text = await self._service.ask_once(ctx, self._facts, brief, self._asks)
+        issue_id, text = await self._service.ask_once(
+            ctx, self._facts, brief, self._asks, self._stamp
+        )
         self.last_issue_id = issue_id
         if text is None:
             return None

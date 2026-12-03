@@ -22,7 +22,6 @@ from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.roster import AgentRoster
 from src.business_services.lane.step_service import StepService, instructions_for
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
-from src.configs.fleet_settings import FleetSettings
 from src.configs.lane_settings import LaneSettings
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.engine.fleet.lane_rules import derive_lane
@@ -180,7 +179,7 @@ class LaneService(BaseBusinessService):
             programme=programme,
             kind=request.kind,
             initiative_id=initiative,
-            branch=f"lane/{initiative}",
+            branch=f"{self._settings.branch_prefix}/{initiative}",
             item_issue_id=issue.id,
             node=entry,
             meta_repo=meta_repo,
@@ -655,7 +654,7 @@ class LaneService(BaseBusinessService):
 
     def _load_catalogue(self) -> Catalogue:
         if self._catalogue is None:
-            path = FleetSettings.get_instance().catalogue_file
+            path = self._settings.catalogue_file
             self._catalogue = Catalogue.model_validate(yaml.safe_load(path.read_text("utf-8")))
         return self._catalogue
 

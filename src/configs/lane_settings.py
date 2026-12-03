@@ -1,5 +1,6 @@
 """Lane settings: policy v0's window and the waits around an agent's work."""
 
+from pathlib import Path
 from typing import ClassVar
 
 from pydantic import Field
@@ -25,6 +26,12 @@ class LaneSettings(BaseSettings):
     decider_role: str = Field(default="intent-decider", min_length=1)
     meta_repo: str = Field(default="mandate-sandbox-meta", min_length=1)
     base_branch: str = Field(default="develop", min_length=1)
+    branch_prefix: str = Field(
+        default="lane", min_length=1, description="Item branches are named <prefix>/<initiative>"
+    )
+    catalogue_file: Path = Field(
+        default=Path(__file__).resolve().parents[2] / "fleet" / "catalogue.yaml"
+    )
     policy_version: str = Field(default="0.1.0", min_length=1)
     stamp_skill: str = Field(default="sign-gate", min_length=1)
     stamp_skill_version: str = Field(default="3.0.0-rc.5", min_length=1)

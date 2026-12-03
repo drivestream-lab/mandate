@@ -127,6 +127,11 @@ def signer_secrets_folder(home: Path) -> Path:
     return home / ".mandate" / "secrets" / JourneyAppType.TEST.value
 
 
+def forge_secrets_folder(home: Path) -> Path:
+    """The folder of the pool App that authors a work item's commits and pull requests (test-2)."""
+    return home / ".mandate" / "secrets" / JourneyAppType.TEST_2.value
+
+
 def gate_app_refusal(app: JourneyAppType, app_id: str) -> str | None:
     """Why a journey that needs mandate/gate-decision cannot run as this App, or None if it can."""
     if app is not JourneyAppType.TEST or app_id != GATE_APP_ID:

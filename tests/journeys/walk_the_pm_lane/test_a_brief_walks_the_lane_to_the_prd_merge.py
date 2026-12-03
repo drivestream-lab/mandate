@@ -1,0 +1,67 @@
+"""Journey: a brief walks the PM lane by itself and the prd gate merges into develop.
+
+Real Paperclip, Temporal, Postgres and the sandbox meta repo; scripted agents (ADR-022) play the
+product manager (builder and challenger) and the intent-decider, each hired into its role. The forge
+is the pool App test-2 and Mandate's own App (mandate-test) signs and merges at L2. The window is 6
+seconds. The cycle is the whole one: a readiness round that needs input, one that names a rival, the
+rival, the decider naming n, the promote, a passing readiness, the pull request and the gate.
+"""
+
+import pytest
+
+from src.models.lane_models import LaneStatusType
+from tests.journeys.journey_support import AppCredentials
+from tests.journeys.assignment_watch.support import META_REPO
+from tests.journeys.walk_the_pm_lane.conftest import Lane, make_worker
+from tests.journeys.walk_the_pm_lane.support import (
+    assert_nothing_twice,
+    github_get,
+    start,
+    until,
+)
+
+pytestmark = [pytest.mark.req("REQ-23"), pytest.mark.gate_app_only]
+
+
+async def test_a_brief_walks_write_outline_to_a_merged_prd(
+    lane: Lane, test_app_credentials: AppCredentials
+) -> None:
+    async with make_worker(lane.client, lane.queue, lane.service):
+        item = await start(lane)
+        done = await until(
+            lane,
+            item,
+            {LaneStatusType.COMPLETE, LaneStatusType.FAILED, LaneStatusType.WAITING_FOR_HUMAN},
+        )
+    assert done.status is LaneStatusType.COMPLETE, (done.waiting_reason, done.history)
+    trail = [h for h in done.history if " -> " in h]
+    visited = [h.split(" -> ")[0] for h in trail]
+    assert visited[:4] == ["write-outline", "outline", "write-prd", "run-readiness"], visited
+    assert visited.count("run-readiness") >= 4 and visited.count("write-prd") >= 3, visited
+    assert visited[-3:] == ["run-readiness", "prd-pr-action", "prd"], visited
+    assert any(h.startswith("prd -> ground-prd") for h in trail), trail
+
+    token = test_app_credentials.installation_token((META_REPO,))
+    pull = github_get(token, f"/repos/drivestream-lab/{META_REPO}/pulls/{done.pr_number}").json()
+    assert pull["merged"] is True and pull["base"]["ref"] == "develop" and pull["draft"] is False
+    assert pull["user"]["login"].endswith("[bot]") and "test-2" in pull["user"]["login"]
+    assert "prd/approved" in [label["name"] for label in pull["labels"]]
+    assert "prd/revised" in [label["name"] for label in pull["labels"]]
+    merged = github_get(
+        token,
+        f"/repos/drivestream-lab/{META_REPO}/contents/docs/prd/{done.initiative_id}.md?ref=develop",
+    )
+    assert merged.status_code == 200
+    gone = github_get(
+        token,
+        f"/repos/drivestream-lab/{META_REPO}/contents/docs/readiness/{done.initiative_id}/questions.md?ref=develop",
+    )
+    assert gone.status_code == 404
+
+    decider = lane.agents[("intent-decider", "decider")]
+    decided = await lane.services.decisions_by(decider)
+    assert decided >= 8, decided  # every point of the walk, and the gate's merge decision
+    kinds = await lane.services.entry_types()
+    assert "readiness_facts" in kinds and kinds.count("decision") > decided
+    await assert_nothing_twice(lane, item, done, token)
+    assert (await lane.services.ledger.verify()).is_intact
