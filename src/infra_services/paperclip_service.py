@@ -70,6 +70,10 @@ class PaperclipError(Exception):
     """Base for every refusal or failure of the Paperclip client."""
 
 
+class PaperclipNotBoundError(PaperclipError):
+    """The client has no identity yet: no company has a Delivery Coordinator enrolled."""
+
+
 class UnrecognisedReleaseError(PaperclipError):
     """Paperclip's release is not the pinned one, or could not be read: Mandate stops."""
 
@@ -128,12 +132,41 @@ class PaperclipService(BaseInfraService):
         settings: NoInject[PaperclipSettings | None] = None,
         *,
         pinned_commit: NoInject[str] = PINNED_PAPERCLIP_COMMIT,
+        deferred: NoInject[bool] = False,
     ) -> None:
-        """`pinned_commit` is for tests that need another pin; it is never read from configuration."""
-        self._settings = settings if settings is not None else PaperclipSettings.get_instance()
+        """`pinned_commit` is for tests that need another pin; it is never read from configuration.
+
+        A `deferred` client has no identity yet: Mandate's agent in a company is the Delivery
+        Coordinator onboarding creates, so a worker started before any onboarding has none. It is
+        bound later with `bind`; until then every call that needs the identity raises."""
+        if settings is not None or deferred:
+            self._bound: PaperclipSettings | None = settings
+        else:
+            self._bound = PaperclipSettings.get_instance()
         self._pinned_commit = pinned_commit
         self._client: httpx.AsyncClient | None = None
         self._opened_runs: set[str] = set()
+
+    @property
+    def _settings(self) -> PaperclipSettings:
+        if self._bound is None:
+            raise PaperclipNotBoundError("no Delivery Coordinator is enrolled yet")
+        return self._bound
+
+    @property
+    def is_bound(self) -> bool:
+        """True when this client has an identity (a company, an agent and its key)."""
+        return self._bound is not None
+
+    @property
+    def is_initialised(self) -> bool:
+        return self._client is not None
+
+    async def bind(self, settings: PaperclipSettings) -> None:
+        """Take this identity (the Coordinator of an enrolled company) and open the connection."""
+        await self.close()
+        self._bound = settings
+        await self.initialize()
 
     @property
     def agent_id(self) -> str:
@@ -143,6 +176,9 @@ class PaperclipService(BaseInfraService):
     async def initialize(self) -> None:
         """Read the agent token, open the connection and refuse an unrecognised release."""
         if self._client is not None:
+            return
+        if self._bound is None:
+            logger.warning("Paperclip client waits for an enrolled Delivery Coordinator")
             return
         token = self._settings.token_file.read_text(encoding="utf-8").strip()
         client = httpx.AsyncClient(

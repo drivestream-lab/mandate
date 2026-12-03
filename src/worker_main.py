@@ -27,6 +27,7 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
+from src.business_services.fleet.coordinator_binding_service import CoordinatorBindingService
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.configs.runner_settings import RunnerSettings
@@ -43,6 +44,7 @@ from src.infra_services.activity_heartbeat import with_heartbeat
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.workflow_activity_models import (
     ActivityInput,
@@ -171,6 +173,7 @@ async def run_worker() -> None:
     await initialize_all_services()
     clients = (
         provide_service(PaperclipService),
+        provide_service(PaperclipProvisioningService),
         provide_service(GitHubAppService),
         provide_service(GitHubForgeService),
         provide_service(AttestationService),
@@ -188,8 +191,18 @@ async def run_worker() -> None:
             settings.task_queue,
             timedelta(seconds=settings.assignment_watch_interval_seconds),
         )
-        async with build_worker(client, settings.task_queue):
-            await asyncio.Event().wait()
+        paperclip = provide_service(PaperclipService)
+        binding = (
+            None
+            if paperclip.is_bound
+            else asyncio.create_task(provide_service(CoordinatorBindingService).run())
+        )
+        try:
+            async with build_worker(client, settings.task_queue):
+                await asyncio.Event().wait()
+        finally:
+            if binding is not None:
+                binding.cancel()
     finally:
         for service in reversed(clients):
             await service.close()

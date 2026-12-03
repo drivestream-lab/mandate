@@ -56,6 +56,27 @@ class FleetRepository:
             coordinator_key_file=row.coordinator_key_file,
         )
 
+    async def coordinated_programmes(self, session: AsyncSession) -> list[ProgrammeRecord]:
+        """Every programme whose Delivery Coordinator onboarding has stored, oldest first."""
+        rows = await session.execute(
+            select(_PROGRAMMES)
+            .where(
+                _PROGRAMMES.c.coordinator_agent_id.is_not(None),
+                _PROGRAMMES.c.coordinator_key_file.is_not(None),
+            )
+            .order_by(_PROGRAMMES.c.id)
+        )
+        return [
+            ProgrammeRecord(
+                programme=row.programme,
+                company_id=row.company_id,
+                meta_repo=row.meta_repo,
+                coordinator_agent_id=row.coordinator_agent_id,
+                coordinator_key_file=row.coordinator_key_file,
+            )
+            for row in rows
+        ]
+
     async def save_programme(self, session: AsyncSession, record: ProgrammeRecord) -> None:
         """Insert the programme, or refuse a second company or meta repo for the same name."""
         await session.execute(

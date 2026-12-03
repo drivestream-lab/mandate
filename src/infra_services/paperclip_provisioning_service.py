@@ -99,6 +99,10 @@ class PaperclipProvisioningService(BaseInfraService):
             raise
         self._client = client
 
+    @property
+    def is_initialised(self) -> bool:
+        return self._client is not None
+
     async def close(self) -> None:
         if self._client is not None:
             await self._client.aclose()
