@@ -132,6 +132,37 @@ class FleetRepository:
         )
         await session.flush()
 
+    async def claim(
+        self, session: AsyncSession, onboarding_id: UUID, token: UUID, agent_ids: dict[str, str]
+    ) -> None:
+        """Make the enrolment this run's: provisioning, with the run's token. Any earlier run
+        holds another token and stops at its next step."""
+        await session.execute(
+            update(_ONBOARDINGS)
+            .where(_ONBOARDINGS.c.onboarding_id == onboarding_id)
+            .values(
+                state=OnboardingStateType.PROVISIONING.value,
+                reason=None,
+                detail=None,
+                agent_ids=agent_ids,
+                claim_token=token,
+                state_changed_at=text("clock_timestamp()"),
+            )
+        )
+
+    async def touch(self, session: AsyncSession, onboarding_id: UUID, token: UUID) -> bool:
+        """Show the run is alive. False when another run has taken the enrolment over."""
+        result = await session.execute(
+            update(_ONBOARDINGS)
+            .where(
+                _ONBOARDINGS.c.onboarding_id == onboarding_id,
+                _ONBOARDINGS.c.claim_token == token,
+            )
+            .values(state_changed_at=text("clock_timestamp()"))
+            .returning(_ONBOARDINGS.c.id)
+        )
+        return result.first() is not None
+
     async def set_state(
         self,
         session: AsyncSession,
@@ -140,10 +171,16 @@ class FleetRepository:
         reason: str | None,
         detail: str | None,
         agent_ids: dict[str, str],
-    ) -> None:
-        await session.execute(
+        token: UUID | None = None,
+    ) -> bool:
+        """Set the state. With a token, only while that run still holds the enrolment; False
+        when it does not."""
+        condition = [_ONBOARDINGS.c.onboarding_id == onboarding_id]
+        if token is not None:
+            condition.append(_ONBOARDINGS.c.claim_token == token)
+        result = await session.execute(
             update(_ONBOARDINGS)
-            .where(_ONBOARDINGS.c.onboarding_id == onboarding_id)
+            .where(*condition)
             .values(
                 state=state.value,
                 reason=reason,
@@ -151,4 +188,6 @@ class FleetRepository:
                 agent_ids=agent_ids,
                 state_changed_at=text("clock_timestamp()"),
             )
+            .returning(_ONBOARDINGS.c.id)
         )
+        return result.first() is not None

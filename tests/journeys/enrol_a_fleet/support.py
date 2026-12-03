@@ -129,8 +129,13 @@ async def enrolment_service(
     postgres: PostgresService,
     repositories: RepositoryAccess,
     enrolment_ledger: LedgerAppendService | None = None,
+    provisioning: PaperclipProvisioningService | None = None,
 ) -> tuple[FleetOnboardingService, PaperclipProvisioningService, Services]:
-    provisioning = PaperclipProvisioningService(settings)
+    """The enrolment service over real Paperclip, GitHub and Postgres. A subclass of the real
+    provisioning client (or ledger) may be given to make one call fail; nothing is replaced."""
+    provisioning = (
+        provisioning if provisioning is not None else PaperclipProvisioningService(settings)
+    )
     await provisioning.initialize()
     services = Services(postgres)
     service = FleetOnboardingService(

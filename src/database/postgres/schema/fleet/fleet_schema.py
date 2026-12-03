@@ -43,6 +43,7 @@ class OnboardingSchema(PostgresBaseModel):
     state = Column(Text, nullable=False)
     reason = Column(Text, nullable=True)
     detail = Column(Text, nullable=True)
+    claim_token = Column(UUID(as_uuid=True), nullable=True)
     agent_ids = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     state_changed_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("clock_timestamp()")
