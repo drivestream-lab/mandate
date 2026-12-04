@@ -27,26 +27,6 @@ SUPPORTED_BLOCKS = frozenset({"step", "review", "gate", "parallel", "loop", "sto
 """The block types Mandate's step engine can run; a contract that needs another is refused."""
 CONTRACT_PATH = "delivery-contract.yaml"
 WORKFLOW_PATH = "workflow.yaml"
-PROMOTED_PRD_ARTIFACT = "prd"
-"""The contract's artifact for the promoted PRD (docs/prd/{id}.md in rc.5): the only PRD a gate can
-decide. write-prd, mode 3: "Copy that file to `docs/prd/{id}.md`"."""
-PRD_CANDIDATE_ARTIFACT = "prd-candidate"
-"""The contract's artifact for a PRD candidate (docs/prd/{id}/{n}.md in rc.5, n-max 4)."""
-QUESTION_LOG_ARTIFACT = "question-log"
-"""The readiness question record file (docs/readiness/{id}/questions.md in rc.5)."""
-READINESS_ARTIFACTS = (QUESTION_LOG_ARTIFACT, "readiness-report")
-QUESTION_FIELDS = (
-    "question",
-    "scenario",
-    "example",
-    "recommendation",
-    "options",
-    "raiser",
-    "blocks",
-    "answer",
-    "round",
-)
-"""run-readiness: "Each row uses `records.question`", with the rc.5 fields including `options`."""
 
 
 class ContractRefusedError(ValueError):
@@ -128,22 +108,15 @@ def _node_refusals(contract: DeliveryContract, workflow: WorkflowDefinition) -> 
 
 
 def _lifecycle_refusals(contract: DeliveryContract) -> Iterator[str]:
-    """What rc.5 and after give the PRD lane, and what a walk-time paper's drop must agree with."""
+    """What every artifact's lifetime and every close.drop entry must agree with. Nothing here asks
+    for a particular artifact: the lanes' own artifacts are the pin's business."""
     for name, artifact in sorted(contract.artifacts.items()):
         if artifact.lifecycle is None:
             yield f"artifact {name} has no lifetime setting"
         elif artifact.lifecycle is ArtifactLifecycleType.WALK_TIME and artifact.drop_at is None:
             yield f"walk-time artifact {name} has no drop-at"
-    candidate = contract.artifacts.get(PRD_CANDIDATE_ARTIFACT)
-    if candidate is None:
-        yield f"the contract defines no {PRD_CANDIDATE_ARTIFACT} artifact"
-    elif candidate.n_max is None:
-        yield f"{PRD_CANDIDATE_ARTIFACT} has no n-max"
-    if PROMOTED_PRD_ARTIFACT not in contract.artifacts:
-        yield f"the contract defines no {PROMOTED_PRD_ARTIFACT} artifact"
-    for name in READINESS_ARTIFACTS:
-        if name not in contract.artifacts:
-            yield f"the contract defines no {name} artifact"
+        if "{n}" in artifact.path and artifact.n_max is None:
+            yield f"artifact {name} is numbered ({{n}}) but has no n-max"
     if contract.close is None:
         yield "the contract has no close rules, so nothing says which sign drops which papers"
     else:
@@ -159,13 +132,6 @@ def _lifecycle_refusals(contract: DeliveryContract) -> Iterator[str]:
                         f"close drops {name} at {drop_at}, but the artifact says it is "
                         f"dropped at {artifact.drop_at}"
                     )
-    question = contract.records.question
-    if question is None:
-        yield "the contract has no question record"
-    else:
-        for field in QUESTION_FIELDS:
-            if field not in question.fields:
-                yield f"the question record has no {field} field"
 
 
 _SUPERSEDED_PREFIX = "superseded-"
@@ -213,17 +179,21 @@ def _walk(blocks: tuple[GraphBlock, ...]) -> Iterator[str]:
         yield from _walk(block.body)
 
 
-def readiness_paths(contract: DeliveryContract, initiative: str) -> ReadinessPaths:
-    """The promoted PRD's path and the question record's path of one initiative, from the
-    contract's artifact templates (`prd` and `question-log`). Raises ContractRefusedError when the
-    contract lacks either or the id is not a plain id."""
-    prd = contract.artifacts.get(PROMOTED_PRD_ARTIFACT)
-    questions = contract.artifacts.get(QUESTION_LOG_ARTIFACT)
-    if prd is None or questions is None:
-        raise ContractRefusedError("the contract defines no prd or question-log artifact")
+def readiness_paths(
+    contract: DeliveryContract, initiative: str, promoted: str, questions: str
+) -> ReadinessPaths:
+    """The promoted artifact's path and the question record's path of one initiative, from the
+    contract's templates of the two artifacts the forge policy names for the gate. Raises
+    ContractRefusedError when the contract lacks either or the id is not a plain id."""
+    promoted_artifact = contract.artifacts.get(promoted)
+    questions_artifact = contract.artifacts.get(questions)
+    if promoted_artifact is None or questions_artifact is None:
+        raise ContractRefusedError(f"the contract defines no {promoted} or {questions} artifact")
     try:
         return ReadinessPaths(
-            initiative=initiative, prd_template=prd.path, questions_template=questions.path
+            initiative=initiative,
+            prd_template=promoted_artifact.path,
+            questions_template=questions_artifact.path,
         )
     except ValidationError as error:
         raise ContractRefusedError(

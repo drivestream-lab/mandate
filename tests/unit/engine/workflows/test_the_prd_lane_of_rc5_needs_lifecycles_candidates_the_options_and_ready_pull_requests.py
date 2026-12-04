@@ -92,13 +92,14 @@ def test_an_artifact_with_no_lifetime_and_a_walk_time_paper_with_no_drop_are_nam
     assert "walk-time artifact question-log has no drop-at" in refusals
 
 
-def test_a_contract_with_no_prd_candidate_or_no_limit_on_candidates_is_refused() -> None:
+def test_a_numbered_artifact_with_no_limit_is_refused_and_no_artifact_is_required_by_name() -> None:
     no_limit = _without(_CONTRACT, ", n-max: 4")
-    assert "prd-candidate has no n-max" in _refusals(no_limit)
-    no_candidate = _CONTRACT.replace("prd-candidate:", "prd-draft:").replace(
+    assert "artifact prd-candidate is numbered ({n}) but has no n-max" in _refusals(no_limit)
+    # The lanes' own artifacts are the pin's business: renaming one is not a refusal.
+    renamed = _CONTRACT.replace("prd-candidate:", "prd-draft:").replace(
         "promote: [prd-candidate]", "promote: [prd-draft]"
     )
-    assert "the contract defines no prd-candidate artifact" in _refusals(no_candidate)
+    assert not any("prd-draft" in r or "prd-candidate" in r for r in _refusals(renamed))
 
 
 def test_a_close_rule_that_drops_a_paper_at_another_gate_than_the_artifact_says_is_refused() -> (
@@ -114,11 +115,6 @@ def test_a_close_rule_that_drops_a_paper_at_another_gate_than_the_artifact_says_
         in refusals
     )
     assert "close drops ghost at closure, which is not an artifact" in refusals
-
-
-def test_a_question_record_without_options_is_refused() -> None:
-    contract = _CONTRACT.replace("recommendation, options, raiser", "recommendation, raiser")
-    assert "the question record has no options field" in _refusals(contract)
 
 
 def test_a_node_that_asks_for_a_draft_pull_request_is_refused() -> None:

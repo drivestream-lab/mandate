@@ -7,8 +7,6 @@ import pytest
 
 from src.engine.workflows.contract_rules import (
     CONTRACT_PATH,
-    PRD_CANDIDATE_ARTIFACT,
-    PROMOTED_PRD_ARTIFACT,
     WORKFLOW_PATH,
     contract_refusals,
     parse_contract,
@@ -34,13 +32,13 @@ async def test_the_real_rc5_files_load_and_the_prd_lane_is_as_the_skills_define_
     )
 
     assert contract_refusals(contract, workflow, "sdd-delivery/v3") == ()
-    candidate = contract.artifacts[PRD_CANDIDATE_ARTIFACT]
+    candidate = contract.artifacts["prd-candidate"]
     assert (candidate.path, candidate.n_max, candidate.drop_at) == (
         "docs/prd/{id}/{n}.md",
         4,
         "promote",
     )
-    promoted = contract.artifacts[PROMOTED_PRD_ARTIFACT]
+    promoted = contract.artifacts["prd"]
     assert promoted.path == "docs/prd/{id}.md"
     assert promoted.lifecycle is ArtifactLifecycleType.WALK_TIME
     assert contract.close is not None

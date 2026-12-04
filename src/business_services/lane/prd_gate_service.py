@@ -33,6 +33,7 @@ from src.infra_services.github_forge_service import GitHubForgeService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract
 from src.models.reviewers_models import ReviewersProgramme
+from src.models.policy_models import GatePolicy
 from src.models.gate_models import BriefOption
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
@@ -106,22 +107,27 @@ class PrdGateService(BaseBusinessService):
         stamp: VersionStamp,
         allowed: AllowedStamp,
         visit: int,
+        gate: GatePolicy,
         brief: str | None = None,
         cap: int = 1,
     ) -> GateResult:
         if state.pr_number is None:
             return GateResult(False, "the gate has no pull request")
         ref = PullRequestRef(repo=meta_repo, number=state.pr_number)
-        paths = readiness_paths(pin.contract, state.initiative_id)
+        paths = readiness_paths(pin.contract, state.initiative_id, gate.promoted, gate.questions)
         head1 = await self._forge_github.read_branch_tip(meta_repo, state.branch)
 
         if (stop := await self._stopped(ctx, notice, ref)) is not None:
             return GateResult(False, stop)
         recorded = await self._facts.record_facts(self._github, meta_repo, head1, paths, stamp)
 
-        drop = await self._forge.commit_drop(
-            pin, meta_repo, state.branch, base, state.work_item_id, state.initiative_id,
-            "prd", visit, "prd-gate",
+        drop = (
+            await self._forge.commit_drop(
+                pin, meta_repo, state.branch, base, state.work_item_id, state.initiative_id,
+                state.node, visit, gate.drops_at,
+            )
+            if gate.drops_at
+            else None
         )  # fmt: skip
         head2 = drop.sha if drop is not None else head1
         files = await self._forge_github.read_tree_files(meta_repo, head2)

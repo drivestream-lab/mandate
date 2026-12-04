@@ -88,7 +88,7 @@ def test_an_initiative_id_that_is_not_a_plain_id_is_refused(initiative: str) -> 
     with pytest.raises(ValueError):
         _paths(initiative)
     with pytest.raises(ContractRefusedError):
-        readiness_paths(_CONTRACT, initiative)
+        readiness_paths(_CONTRACT, initiative, "prd", "question-log")
 
 
 def test_a_template_without_exactly_one_id_is_refused() -> None:
@@ -99,11 +99,11 @@ def test_a_template_without_exactly_one_id_is_refused() -> None:
 
 
 def test_paths_are_derived_from_the_contracts_artifact_templates() -> None:
-    paths = readiness_paths(_CONTRACT, "INIT-A")
+    paths = readiness_paths(_CONTRACT, "INIT-A", "prd", "question-log")
     assert paths.prd_path == "docs/prd/INIT-A.md"
     assert paths.questions_path == "docs/readiness/INIT-A/questions.md"
     with pytest.raises(ContractRefusedError):
-        readiness_paths(parse_contract(CONTRACT_TEXT), "INIT-A")
+        readiness_paths(parse_contract(CONTRACT_TEXT), "INIT-A", "prd", "question-log")
 
 
 def test_nothing_is_recorded_for_a_malformed_record() -> None:

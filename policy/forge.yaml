@@ -20,3 +20,12 @@ writes:
 outcomes:
   action_done: pass
   merge_on: pass
+
+# What a blocking merge gate checks and drops, until the pin's own validators judge it (W2-T7):
+# the artifact its pull request must carry (the attestation covers it), the question record whose
+# unanswered blocking questions hold it, and the close.drop point its sign carries out.
+gates:
+  prd:
+    promoted: prd
+    questions: question-log
+    drops_at: prd-gate

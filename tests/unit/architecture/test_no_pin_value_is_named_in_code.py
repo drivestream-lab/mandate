@@ -49,6 +49,8 @@ ALLOWED: dict[tuple[str, str], str] = {
         "the result field of Mandate's verify report"
     ),
     ("models/contract_models.py", "stop"): "the pin's schema value for a node type",
+    ("engine/workflows/contract_rules.py", "stop"): "the pin's schema value for a graph block type",
+    ("business_services/lane/lane_service.py", "failed"): "a word in an on-exhausted message",
 }
 """(file relative to src/, literal) -> why this literal is not the pin's value."""
 
@@ -83,9 +85,20 @@ def found() -> set[str]:
     hits: set[str] = set()
     for path in sorted((_ROOT / "src").rglob("*.py")):
         relative = str(path.relative_to(_ROOT / "src"))
-        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+        tree = ast.parse(path.read_text("utf-8"))
+        docstrings = {
+            id(owner.body[0].value)
+            for owner in ast.walk(tree)
+            if isinstance(owner, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and owner.body
+            and isinstance(owner.body[0], ast.Expr)
+            and isinstance(owner.body[0].value, ast.Constant)
+        }
+        for node in ast.walk(tree):
             if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
                 continue
+            if id(node) in docstrings:
+                continue  # documentation may quote the skills it follows
             text = node.value.strip()
             literal = text if text in words else None
             if literal is None and len(text) < 200 and (match := _PATH.search(text)):

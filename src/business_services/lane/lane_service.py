@@ -392,9 +392,12 @@ class LaneService(BaseBusinessService):
                 }
             )
             decider_role = _decider_gate(pin, state.node).decider or ""
+            gate = self._forge_policy(pin).gates.get(state.node)
+            if gate is None:
+                return await self._wait(state, f"the forge policy has no checks for {state.node}")
             result = await self._prd.run(
                 pin, state, state.meta_repo, self._settings.base_branch, ctx, plan.notice,
-                self._stamp, self._allowed_stamp(pin, state, decider_role), visit,
+                self._stamp, self._allowed_stamp(pin, state, decider_role), visit, gate,
                 await self._brief_text(state), self._cap(pin, state),
             )  # fmt: skip
             if result.hard:
@@ -469,7 +472,9 @@ class LaneService(BaseBusinessService):
             title=title,
             body_from=body_from,
         )
-        handoff = _synthetic_handoff(pin, state, slots)
+        handoff = _synthetic_handoff(
+            pin, state, slots, self._forge_policy(pin).outcomes.action_done
+        )
         try:
             pull = await self._forge.open_pull_request(
                 pin, state.meta_repo, state.branch, self._settings.base_branch,
@@ -728,13 +733,13 @@ class LaneService(BaseBusinessService):
     ) -> tuple[str, Handoff | None, str | None]:
         text = getattr(output, "handoff_text", None)
         if text is None:
-            return "failed", None, "the agent left no handoff"
+            return "", None, "the agent left no handoff"
         parsed = parse_handoff(text)
         if isinstance(parsed, str):
-            return "failed", None, parsed
+            return "", None, parsed
         problems = handoff_problems(parsed, state.node, pin.workflow, pin.contract.reference)
         if problems:
-            return "failed", None, "; ".join(problems)
+            return "", None, "; ".join(problems)
         return parsed.outcome, parsed, None
 
     async def _failed(
@@ -862,13 +867,15 @@ def _decider_gate(pin: PinnedContract, node_id: str) -> WorkflowNode:
     raise LaneRefusedError(f"no gate follows {node_id}, so no decider is named")
 
 
-def _synthetic_handoff(pin: PinnedContract, state: LaneState, slots: HandoffForge) -> Handoff:
+def _synthetic_handoff(
+    pin: PinnedContract, state: LaneState, slots: HandoffForge, outcome: str
+) -> Handoff:
     """The envelope the forge reads for an external action: the slots the content hop carried
     forward, under the action node. It authorises nothing; the pin's policy is checked on it."""
     return Handoff(
         contract=pin.contract.reference,
         stage=state.node,
-        outcome="pass",
+        outcome=outcome,
         artifact=HandoffArtifact(path=None),
         blockers=(),
         signals={},

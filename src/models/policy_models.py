@@ -30,7 +30,17 @@ class PolicyOutcomes(_Policy):
     """The gate outcome on which a blocking merge gate merges."""
 
 
+class GatePolicy(_Policy):
+    promoted: str = Field(min_length=1)
+    """The artifact the gate's pull request must carry; the attestation covers it."""
+    questions: str = Field(min_length=1)
+    """The question record whose unanswered blocking questions hold the gate."""
+    drops_at: str | None = None
+    """The close.drop point the gate's sign carries out."""
+
+
 class ForgePolicy(_Policy):
     version: str = Field(min_length=1)
     writes: dict[str, NodeWrites] = Field(default_factory=dict)
     outcomes: PolicyOutcomes
+    gates: dict[str, GatePolicy] = Field(default_factory=dict)

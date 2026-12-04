@@ -1,15 +1,4 @@
-# Pin values still named in src/ on 4 Dec 2026 (file:literal). Only shrinks; W2-T0 removes them.
-business_services/lane/lane_service.py:failed
-business_services/lane/lane_service.py:pass
-business_services/lane/prd_gate_service.py:prd
-engine/gates/readiness_rules.py:docs/prd
-engine/workflows/contract_rules.py:docs/prd
-engine/workflows/contract_rules.py:docs/readiness
-engine/workflows/contract_rules.py:prd
-engine/workflows/contract_rules.py:prd-candidate
-engine/workflows/contract_rules.py:question-log
-engine/workflows/contract_rules.py:readiness-report
-engine/workflows/contract_rules.py:stop
+# Pin values still named in src/ (file:literal). Only shrinks. The lane engine is at zero (W2-T0, 4 Dec 2026); the W1 gate ids in signoff_models move to the pin in W2-T7.
 models/signoff_models.py:closure
 models/signoff_models.py:outline
 models/signoff_models.py:prd

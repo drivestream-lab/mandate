@@ -38,6 +38,15 @@ def forge_policy_refusals(
                 found.append(f"{node_id} drops when writing {rule.when_writes}, not an artifact")
             if rule.at not in drops:
                 found.append(f"{node_id} drops at {rule.at}, which is not a close.drop point")
+    for gate_id, gate in sorted(policy.gates.items()):
+        node = workflow.nodes.get(gate_id)
+        if node is None or node.type is not WorkflowNodeType.GATE:
+            found.append(f"the policy checks gate {gate_id}, which is not a gate of the pin")
+        for name in (gate.promoted, gate.questions):
+            if name not in contract.artifacts:
+                found.append(f"gate {gate_id} names {name}, which is not an artifact")
+        if gate.drops_at is not None and gate.drops_at not in drops:
+            found.append(f"gate {gate_id} drops at {gate.drops_at}, not a close.drop point")
     actions = [n for n in workflow.nodes.values() if n.type is WorkflowNodeType.EXTERNAL_ACTION]
     if any(policy.outcomes.action_done not in n.outcomes for n in actions):
         found.append(f"action_done {policy.outcomes.action_done} is not an outcome of every action")
