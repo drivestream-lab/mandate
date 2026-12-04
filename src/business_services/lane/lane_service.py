@@ -58,6 +58,10 @@ from src.engine.lane.lane_rules import (
     visit_cap,
 )
 from src.engine.lane.turn_rules import (
+    TeammateAnswer,
+    answer_summary,
+    asker_recommendation,
+    option_ids,
     PENDING,
     TurnKindType,
     TurnReading,
@@ -821,18 +825,31 @@ class LaneService(BaseBusinessService):
         if teammate is None:
             return "no teammate of the owner's persona other than the asker is hired"
         role, stance, agent = teammate
+        # Keyed by what was asked (the card, or the comment), so a restarted walk never hands a
+        # new question an earlier answer.
+        asked_ref = (
+            reading.card.id
+            if reading.card
+            else reading.comment.id if reading.comment else str(number)
+        )[:12]
         question = question_text(reading, comments, asker)
+        recommended = asker_recommendation(reading, comments, asker)
+        others = option_ids(reading.card)
         brief = await self._brief_text(state)
         raw = await self._steps.ask_teammate(
-            state.work_item_id, state.programme, role, agent, f"{step}-answer{number}",
+            state.work_item_id, state.programme, role, agent, f"{step}-answer-{asked_ref}",
             f"Answer question {number} of {state.node}",
-            teammate_instructions(role, stance, state.initiative_id, question, brief),
+            teammate_instructions(
+                role, stance, state.initiative_id, question, brief, recommended, others
+            ),
             project_id,
         )  # fmt: skip
-        answer = parse_answer(raw)
+        answer = parse_answer(raw, others)
         if isinstance(answer, str):
             return f"the teammate's answer cannot be used: {answer}"
         by = f"The {role} ({stance}) teammate, relayed by the Delivery Coordinator"
+        summary = answer_summary(by, answer, recommended)
+        await self._record_answer(state, step, asked_ref, agent, role, others, answer, recommended)
         # Policy v0: a notice on the item, the window, then Mandate answers unless a person
         # stepped in or answered the card first.
         run = await self._paperclip.open_run(state.work_item_id, f"{step}:notice{number}")
@@ -858,7 +875,7 @@ class LaneService(BaseBusinessService):
             )
             if current is None or current.status != PENDING:
                 return None  # a person (or the asker) answered it first
-            response = card_response(card, answer, by)
+            response = card_response(card, answer, summary)
             if isinstance(response, str):
                 return f"the teammate's answer does not fit the card: {response}"
             run = await self._paperclip.open_run(state.work_item_id, f"{step}:card{number}")
@@ -867,7 +884,7 @@ class LaneService(BaseBusinessService):
             )
             return None
         run = await self._paperclip.open_run(state.work_item_id, f"{step}:reply{number}")
-        text = f"{by}: {answer.option}{(' — ' + answer.text) if answer.text else ''}. Why: {answer.why}"
+        text = summary + (f"\nIn the teammate's words: {answer.text}" if answer.text else "")
         await self._paperclip.post_comment(
             run, state.work_item_id, f"{step}:reply{number}", issue_id, text[:4000]
         )
@@ -877,6 +894,51 @@ class LaneService(BaseBusinessService):
                 run, state.work_item_id, f"{step}:reply{number}", issue_id
             )
         return None
+
+    async def _record_answer(
+        self,
+        state: LaneState,
+        step: str,
+        asked_ref: str,
+        agent: str,
+        role: str,
+        options: tuple[str, ...],
+        answer: TeammateAnswer,
+        recommended: str | None,
+    ) -> None:
+        """A teammate's answer in the ledger: the options, the recommendation, the choice, and
+        why this one and why not each of the others."""
+        offered = tuple(
+            DecisionOption(option_id=o, description=f"option {o}"[:200])
+            for o in dict.fromkeys([*options, answer.option])
+        )
+        relation = (
+            "no recommendation"
+            if recommended is None
+            else ("agrees with" if answer.option == recommended else "differs from")
+            + f" the recommended {recommended}"
+        )
+        reasons = (
+            f"{relation}; why: {answer.why}"[:2000],
+            *(f"why not {o}: {r}"[:2000] for o, r in sorted(answer.why_not.items())),
+        )
+        await self._ledger.record_decision_once(
+            DecisionRecord(
+                actor=agent,
+                role=f"{role}-teammate-answer",
+                rung=RungType.L0,
+                options_offered=offered,
+                choice=answer.option,
+                reasons=reasons,
+                evidence=(),
+                target_version=f"{state.work_item_id}:{step}:{asked_ref}",
+                workflow_version="lane/1",
+                model_version=f"agent:{agent}",
+                decided_at=datetime.now(UTC),
+            ),
+            self._stamp,
+            "the teammate's answer changed",
+        )
 
     async def _teammate(
         self, pin: PinnedContract, state: LaneState, node: WorkflowNode, asker: str
