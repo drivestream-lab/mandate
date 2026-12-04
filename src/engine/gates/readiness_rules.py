@@ -1,6 +1,6 @@
 """Reads the readiness question record and says what holds the PRD gate. Pure: no IO.
 
-The rules are the pinned skills' own (prayog-skills v3.0.0-rc.5). Nothing here judges what a
+The rules are the pinned skills' own (prayog-skills v3.0.0-rc.6). Nothing here judges what a
 question or an answer says; only typed fields and emptiness are read.
 """
 
@@ -25,9 +25,15 @@ _FENCE = re.compile(r"^```[ \t]*ya?ml[ \t]*\n(.*?)^```[ \t]*$", re.DOTALL | re.M
 MAX_BYTES = 32_768
 """The question record is kept whole in the append-only ledger, so a longer file is refused."""
 _RECORD_KEY_LINE = re.compile(
-    r"^\s*(?:-\s*)?(?:question|scenario|example|recommendation|options|raiser|blocks|answer|round)"
-    r"\s*:"
+    r"^\s*(?:-\s*)?(?:question|scenario|example|recommendation|options|raiser|blocks|answer|round"
+    r"|applies-to)\s*:"
 )
+_QUESTION_BLOCK = re.compile(r"^##[ \t]+(Q\d+)\b.*?$(.*?)(?=^##[ \t]+Q\d+\b|\Z)", re.M | re.S)
+"""rc.6 run-readiness's literal shape: one `## Q{n} of {total} — title` block per question, the
+same pattern as the pin's own `prayog_manifest.question_blocks`."""
+_BLOCK_FIELD = re.compile(r"^-[ \t]*([a-z_-]+):[ \t]*(.*)$", re.M)
+_BLOCK_OPTION = re.compile(r"^[ \t]+-[ \t]*([A-E]):[ \t]*(.*)$", re.M)
+_PROS_CONS = re.compile(r"^(.*?)\s*\bPros?:\s*(.*?)\s*\bCons?:\s*(.*)$", re.S)
 MAX_QUESTIONS = 10
 """run-readiness: "Persist in `questions.md`. Cap **10**." A longer record is refused."""
 
@@ -93,6 +99,8 @@ def read_questions(text: str) -> tuple[ProductQuestion, ...] | str:
     """
     if len(text.encode("utf-8")) > MAX_BYTES:
         return f"{_SUBJECT} is longer than {MAX_BYTES} bytes"
+    if _QUESTION_BLOCK.search(text):
+        return _read_question_blocks(text)
     blocks = _FENCE.findall(text)
     if blocks:
         outside = _FENCE.sub("", text)
@@ -124,6 +132,64 @@ def read_questions(text: str) -> tuple[ProductQuestion, ...] | str:
         except ValidationError as error:
             return f"{_SUBJECT}: row {index} is malformed in {_problem_names(error)}"
     return tuple(questions)
+
+
+def _read_question_blocks(text: str) -> tuple[ProductQuestion, ...] | str:
+    """rc.6's `## Q{n}` blocks: `- field: value` lines and `  - A: text. Pros: ... Cons: ...`
+    options. Only the skill's field names ever appear in a reason."""
+    questions: list[ProductQuestion] = []
+    found = _QUESTION_BLOCK.findall(text)
+    if len(found) > MAX_QUESTIONS:
+        return f"{_SUBJECT} holds {len(found)} questions; the cap is {MAX_QUESTIONS}"
+    for qid, body in found:
+        fields: dict[str, object] = {}
+        for match in _BLOCK_FIELD.finditer(body):
+            key = match.group(1).lower()
+            if key in fields:
+                return f"{_SUBJECT}: {qid} repeats a field"
+            fields[key] = match.group(2).strip()
+        options: list[dict[str, str]] = []
+        for match in _BLOCK_OPTION.finditer(body):
+            split = _PROS_CONS.match(match.group(2).strip())
+            if split is None:
+                return f"{_SUBJECT}: {qid} option {match.group(1)} lacks Pros and Cons"
+            options.append(
+                {
+                    "id": match.group(1),
+                    "text": split.group(1).rstrip(" ."),
+                    "pros": split.group(2).rstrip(" ."),
+                    "cons": split.group(3).strip().rstrip("."),
+                }
+            )
+        if fields.get("options") not in ("", None):
+            return f"{_SUBJECT}: {qid} options must be listed under `- options:`"
+        fields["options"] = options
+        fields["qid"] = qid
+        fields.setdefault("answer", "")
+        unknown = [k for k in fields if k not in (*QUESTION_FIELDS, "qid")]
+        if unknown:
+            return f"{_SUBJECT}: {qid} has {len(unknown)} unknown field(s)"
+        try:
+            questions.append(ProductQuestion.model_validate(fields))
+        except ValidationError as error:
+            return f"{_SUBJECT}: {qid} is malformed in {_problem_names(error)}"
+    return tuple(questions)
+
+
+def answer_question(text: str, qid: str, answer: str) -> str | None:
+    """questions.md with `qid`'s empty `- answer:` line filled, or None when that question is not
+    there or is already answered. Only the one line changes."""
+    for match in _QUESTION_BLOCK.finditer(text):
+        if match.group(1) != qid:
+            continue
+        body_start = match.start(2)
+        body = match.group(2)
+        line = re.search(r"^-[ \t]*answer:[ \t]*(.*)$", body, re.M)
+        if line is None or line.group(1).strip():
+            return None
+        start, end = body_start + line.start(), body_start + line.end()
+        return text[:start] + f"- answer: {answer}" + text[end:]
+    return None
 
 
 def facts_to_record(

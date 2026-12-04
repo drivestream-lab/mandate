@@ -1,8 +1,8 @@
 """Readiness facts: the product question record of the pinned contract and what Mandate keeps of it.
 
-The question record is run-readiness's `records.question` (prayog-skills v3.0.0-rc.5): question,
+The question record is run-readiness's `records.question` (prayog-skills v3.0.0-rc.6): question,
 scenario, example, recommendation, options (each with an id, text, pros and cons), raiser,
-blocks, answer and round. Its text is written outside Mandate, so it stays marked untrusted
+blocks, answer, round and applies-to. Its text is written outside Mandate, so it stays marked untrusted
 wherever Mandate keeps it, and only the typed fields (`blocks`, whether `answer` is empty) are
 ever acted on.
 """
@@ -29,6 +29,7 @@ QUESTION_FIELDS = (
     "blocks",
     "answer",
     "round",
+    "applies-to",
 )
 OPTION_FIELDS = ("id", "text", "pros", "cons")
 """The closed sets of names a refusal may use for a field: nothing else from the file is echoed."""
@@ -82,7 +83,7 @@ class ProductQuestion(BaseModel):
     digits. `answer` may be empty: an empty answer on a `blocks: true` row is what holds the gate.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
     question: str = Field(min_length=1, pattern=_NON_BLANK)
     scenario: str = Field(min_length=1, pattern=_NON_BLANK)
@@ -93,6 +94,9 @@ class ProductQuestion(BaseModel):
     blocks: bool
     answer: str
     round: int = Field(ge=1)
+    applies_to: str | None = Field(default=None, alias="applies-to")
+    qid: str | None = None
+    """The `Q{n}` heading id of an rc.6 question block; None for a record without headings."""
 
     @field_validator("blocks", mode="before")
     @classmethod

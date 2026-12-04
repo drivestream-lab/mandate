@@ -143,13 +143,13 @@ def _edge_options(
         if not rounds_left:
             return (escalate,)
         return (_option(ANSWER, "Run readiness again so the challenger answers", "A new round starts"), escalate)  # fmt: skip
-    if outcome == "findings" and recommend == "rival":
+    if outcome in ("findings", "pass") and recommend == "rival":
         # A rival is a new candidate and starts its own rounds, so the rounds used on the lone
         # candidate do not count against it.
         if not latest or latest >= n_max or len(facts.prd_candidates) != 1:
             return (escalate,)
         return (_option(RIVAL_SHAPE, f"Draft the rival n={latest + 1}", "A rival is drafted"), escalate)  # fmt: skip
-    if outcome == "findings" and recommend == "promote":
+    if outcome in ("findings", "pass") and recommend == "promote":
         if recommend_n is None or recommend_n not in facts.prd_candidates:
             return (escalate,)
         if facts.unanswered_blocking > 0 or len(facts.prd_candidates) < 2:

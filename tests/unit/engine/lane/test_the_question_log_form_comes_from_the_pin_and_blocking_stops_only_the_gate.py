@@ -4,7 +4,6 @@ answer round goes ahead with blocking questions open, and only a sign or promote
 from pathlib import Path
 
 import pytest
-import yaml
 
 from src.engine.gates.readiness_rules import read_questions
 from src.engine.lane.decision_rules import RefusalType, call_refusal, offered_options
@@ -25,37 +24,6 @@ _CONTRACT = parse_contract(
     (Path(__file__).parents[3] / "fixtures" / "lane" / "delivery-contract.yaml").read_text()
 )
 _PATH = "docs/readiness/ab-12/questions.md"
-
-
-def _fenced(guide: str) -> str:
-    return guide.split("```yaml\n", 1)[1].split("```", 1)[0]
-
-
-def test_the_guide_lists_the_pins_nine_fields_in_one_fenced_yaml_block() -> None:
-    guide = question_record_guide(_CONTRACT, _PATH)
-    assert _CONTRACT.records.question is not None
-    fields = _CONTRACT.records.question.fields
-    assert len(fields) == 9 and _PATH in guide
-    assert ", ".join(fields) in guide
-    assert "Mandate reads ONLY fenced yaml blocks" in guide
-    assert "Prose and display tables may sit outside the fences" in guide
-    template = yaml.safe_load(_fenced(guide).replace("<", "'<").replace(">", ">'"))
-    assert tuple(template) == tuple(fields)
-    assert tuple(template["options"][0]) == ("id", "text", "pros", "cons")
-
-
-def test_the_guide_has_the_agent_answer_every_question_itself_or_finish_needs_input() -> None:
-    guide = question_record_guide(_CONTRACT, _PATH)
-    assert (
-        "Answer every question yourself, as the skill's same-persona answers: choose an option, "
-        "give the reason, the source (agent) and your confidence" in guide
-    )
-    assert (
-        "leave its `answer` empty with `blocks: true` and finish with outcome `needs-input`"
-        in guide
-    )
-    assert "Mandate's policy then decides" in guide and "you never ask a person yourself" in guide
-    assert "question card" not in guide
 
 
 def test_a_filled_template_is_a_record_the_reader_accepts() -> None:

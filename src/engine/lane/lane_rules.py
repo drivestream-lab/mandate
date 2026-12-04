@@ -23,7 +23,6 @@ from src.models.contract_models import (
 )
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
-from src.models.readiness_models import OPTION_FIELDS
 from src.models.lane_models import Handoff, HandoffForge, PresentFiles, ReadinessCall
 
 _FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
@@ -438,41 +437,46 @@ def present_files(
 
 
 def question_record_guide(contract: DeliveryContract, questions_path: str) -> str:
-    """How a node that persists the question log must write it, built from the pin's
-    `records.question` field list and the option fields (never retyped): one fenced yaml block per
-    question; prose and display tables may surround them. Raises when the pin has no such record."""
+    """How a node that persists the question log must write it: run-readiness's literal shape (one
+    `## Q{n} of {total} — title` block per question, `- field: value` lines, options as
+    `  - A: ... Pros: ... Cons: ...`), with the field list taken from the pin's `records.question`
+    (never retyped). Raises when the pin has no such record."""
     record = contract.records.question
     if record is None:
         raise LaneRefusedError("the pinned contract defines no records.question")
-    template: list[str] = []
+    template: list[str] = ["## Q1 of <total> — <short title>", ""]
     for field in record.fields:
         if field == "options":
-            template.append("options:")
-            template.append("  - " + "\n    ".join(f"{f}: <{f}>" for f in OPTION_FIELDS))
+            template.append("- options:")
+            template.extend(
+                f"  - {letter}: <what happens>. Pros: <one line>. Cons: <one line>."
+                for letter in ("A", "B")
+            )
         elif field == "blocks":
-            template.append("blocks: true  # or false; exactly true or false")
+            template.append("- blocks: true")
         elif field == "answer":
-            template.append('answer: ""  # empty until a person answers')
+            template.append("- answer:")
         elif field == "round":
-            template.append("round: 1  # a whole number")
+            template.append("- round: <the candidate n>")
+        elif field == "applies-to":
+            template.append("- applies-to: <candidate n, or n, m>")
+        elif field == "recommendation":
+            template.append("- recommendation: <letter> — <why this option and not the others>")
+        elif field == "raiser":
+            template.append("- raiser: product-manager")
         else:
-            template.append(f"{field}: <{field}>")
+            template.append(f"- {field}: <{field}>")
     return "\n".join(
         [
-            f"QUESTION LOG: `{questions_path}` holds the `records.question` records of the pin "
-            f"({', '.join(record.fields)}). Mandate reads ONLY fenced yaml blocks in it: one "
-            "fenced ```yaml block per question, with exactly these fields and no others. Prose "
-            "and display tables may sit outside the fences; they are not read and nothing outside "
-            "a fence counts as a record or as an answer.",
-            "```yaml",
+            f"QUESTION LOG: `{questions_path}` uses run-readiness's literal shape with the pin's "
+            f"`records.question` fields ({', '.join(record.fields)}): one `## Q{{n}} of "
+            "{total}` block per question, ids running on across rounds. Keep every answered "
+            "question exactly as it is. Mandate reads the blocks; prose outside them is not read.",
+            "```markdown",
             *template,
             "```",
-            "Answer every question yourself, as the skill's same-persona answers: choose an option, "
-            "give the reason, the source (agent) and your confidence, all written in the `answer` "
-            "text (the record has no other field, so add none). If a question truly needs a "
-            "person (business priority, legal, money), leave its `answer` empty with `blocks: "
-            "true` and finish with outcome `needs-input`. Mandate's policy then decides; you "
-            "never ask a person yourself.",
+            "Leave `answer` empty on every new question: the PM answers through Mandate's policy "
+            "(a notice, a window for a person, then the intent-decider), never you.",
         ]
     )
 
@@ -508,80 +512,142 @@ CARD_ANSWER_PROBLEM = (
 )
 
 
-READINESS_SIGNALS_GUIDE = (
-    "SIGNALS (run-readiness): set `signals` in your handoff to exactly "
-    "`{handover: yes|no, red_team: rival|done|none, recommend: revise|rival|promote, n: <k>}`. "
-    "handover no means `recommend: revise` and n is the latest candidate. Handover yes with the "
-    "red team naming a RIVAL shape means `recommend: rival` (a new candidate n+1 is drafted, n is "
-    "the candidate it rivals; n-max is the pin's cap). Handover yes with two or more candidates "
-    "means `recommend: promote` and n is the candidate to promote. A lone candidate is never "
-    "promoted before its rival exists, and `red_team: skip` is not accepted. Mandate checks these "
-    "against the files and routes by them; your prose decides nothing."
+READINESS_MANIFEST_GUIDE = (
+    "MANIFEST (run-readiness): the report's `## manifest` json block is what Mandate reads; your "
+    "handoff `outcome` must be the contract's `handoff.readiness_outcome` of `recommend.action`. "
+    "The PM is not in this chat: Mandate's policy answers for the PM. So every question, the "
+    "promote question and the red-team skip question included, is written to the question log "
+    "with `blocks: true` and an EMPTY `answer`, and you stop with `answer-questions` (the skill's "
+    "path when grilling is not installed: the PM answers in questions.md). Never fill an answer "
+    "yourself and never ask in chat. When the question log already holds the PM's answers, this "
+    "is the turn that receives them: keep them as written, and record `promote_decision` "
+    "(`chosen_n` and the PM's `why` from the answered promote question) or `red_team_skip` from "
+    "them. Mandate's policy never skips the red team: a lone candidate gets its rival."
 )
-_HANDOVER = {"yes", "no"}
-_RED_TEAM = {"rival", "done", "none"}
-_RECOMMEND = {"revise", "rival", "promote"}
+_ACTION_TO_CALL = {
+    "answer-questions": "answer",
+    "revise": "revise",
+    "draft-rival": "rival",
+    "promote": "promote",
+}
+_MANIFEST_HEADING = re.compile(r"^##[ \t]+manifest[ \t]*$", re.IGNORECASE | re.MULTILINE)
+_JSON_FENCE = re.compile(r"```json[ \t]*\n(.*?)```", re.DOTALL)
+
+
+def readiness_manifest(report: str) -> dict[str, object] | str:
+    """The json manifest that ends run-readiness's report (rc.6 § Manifest), or why not."""
+    heading = None
+    for heading in _MANIFEST_HEADING.finditer(report):
+        pass
+    if heading is None:
+        return "the readiness report has no `## manifest` section"
+    fence = _JSON_FENCE.search(report, heading.end())
+    if fence is None:
+        return "the readiness report's manifest has no ```json block"
+    try:
+        loaded = json.loads(fence.group(1))
+    except ValueError:
+        return "the readiness report's manifest is not valid json"
+    if not isinstance(loaded, dict):
+        return "the readiness report's manifest is not a json object"
+    return cast(dict[str, object], loaded)
+
+
+def _object(value: object) -> dict[str, object] | None:
+    return cast(dict[str, object], value) if isinstance(value, dict) else None
 
 
 def readiness_call(
-    signals: Mapping[str, object], candidates: tuple[int, ...], n_max: int
+    manifest: Mapping[str, object],
+    contract: DeliveryContract,
+    outcome: str,
+    candidates: tuple[int, ...],
+    n_max: int,
 ) -> ReadinessCall | str:
-    """The readiness recommendation in the handoff's signals, or why it cannot be used. The words
-    are Mandate's own; nothing of the agent's text is repeated."""
-    handover, red_team = signals.get("handover"), signals.get("red_team")
-    recommend, n = signals.get("recommend"), signals.get("n")
-    if handover not in _HANDOVER:
-        return "signals.handover must be yes or no"
-    if red_team == "skip":
-        return "signals.red_team skip is not accepted by policy; recommend the rival instead"
-    if red_team not in _RED_TEAM:
-        return "signals.red_team must be rival, done or none"
-    if recommend not in _RECOMMEND:
-        return "signals.recommend must be revise, rival or promote"
+    """The readiness recommendation in its manifest, checked against the contract's handoff
+    mapping and the files, or why it cannot be used. The words are Mandate's own."""
+    raw_recommend = manifest.get("recommend")
+    if not isinstance(raw_recommend, dict):
+        return "manifest.recommend must be an object with action, n and reasons"
+    recommend = cast(dict[str, object], raw_recommend)
+    action, n = recommend.get("action"), recommend.get("n")
+    vocab = contract.manifest.vocab.get("recommend_action", ()) if contract.manifest else ()
+    if action not in vocab or action not in _ACTION_TO_CALL:
+        return f"manifest.recommend.action must be one of {', '.join(vocab)}"
+    mapping = contract.handoff.readiness_outcome if contract.handoff else {}
+    expected = mapping.get(str(action))
+    if expected is None:
+        return f"the contract maps no outcome for recommend.action {action}"
+    if outcome != expected:
+        return f"recommend.action {action} means outcome {expected}, not {outcome}"
+    declared = _object(manifest.get("handoff"))
+    if declared is None or declared.get("outcome") != expected:
+        return f"manifest.handoff.outcome must be {expected} for recommend.action {action}"
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        return "signals.n must be a whole number, the candidate the recommendation is about"
+        return "manifest.recommend.n must be a whole number"
     latest = max(candidates, default=0)
-    if handover == "no" and recommend != "revise":
-        return "signals: handover no means recommend revise"
-    if recommend == "revise" and n != latest:
-        return f"signals: revise is of the latest candidate n={latest}"
-    if recommend == "rival":
-        if handover != "yes" or red_team != "rival":
-            return "signals: a rival needs handover yes and red_team rival"
-        if len(candidates) != 1 or n not in (latest, latest + 1):
-            return f"signals: a rival is drafted only against the one candidate n={latest}"
-        if latest + 1 > n_max:
-            return f"signals: a rival would pass the cap of {n_max} candidates"
-    if recommend == "promote":
-        if handover != "yes":
-            return "signals: promote needs handover yes"
+    red_team = _object(manifest.get("red_team"))
+    verdict = red_team.get("verdict") if red_team is not None else None
+    listed = manifest.get("candidates")
+    entries = [_object(c) for c in cast(list[object], listed)] if isinstance(listed, list) else []
+    entry = next((c for c in entries if c is not None and c.get("n") == latest), None)
+    handover = str(entry.get("handover")) if entry is not None else "no"
+    if action == "draft-rival":
+        if len(candidates) != 1 or n != latest + 1:
+            return f"a rival is drafted only against the one candidate, as n={latest + 1}"
+        if n > n_max:
+            return f"a rival would pass the cap of {n_max} candidates"
+    if action == "revise" and n != latest:
+        return f"revise is of the latest candidate n={latest}"
+    if action == "promote":
+        decision = _object(manifest.get("promote_decision"))
+        if decision is None:
+            return (
+                "promote needs the PM's recorded promote_decision: write the promote question to "
+                "the question log with an empty answer and stop with answer-questions"
+            )
+        chosen = decision.get("chosen_n")
+        if not isinstance(chosen, int) or isinstance(chosen, bool) or chosen not in candidates:
+            return f"promote_decision.chosen_n must be one of the candidates {list(candidates)}"
         if len(candidates) < 2:
-            return "signals: a lone candidate is never promoted before its rival exists"
-        if n not in candidates:
-            return f"signals: n={n} is not one of the candidates {list(candidates)}"
+            return "a lone candidate is never promoted before its rival exists (policy v0)"
+        n = chosen
     return ReadinessCall(
-        handover=str(handover), red_team=str(red_team), recommend=str(recommend), n=n
+        handover=handover,
+        red_team=str(verdict or "none").lower(),
+        recommend=_ACTION_TO_CALL[str(action)],
+        n=n,
     )
+
+
+def _outline_drop_at(contract: DeliveryContract) -> str | None:
+    """The sign whose change drops the outline (`write-prd` in rc.5, `promote` in rc.6)."""
+    if contract.close is None:
+        return None
+    return next((at for at, names in contract.close.drop.items() if "outline" in names), None)
 
 
 def outline_dropped_note(contract: DeliveryContract) -> str | None:
-    """What a step is told when the contract drops the outline at write-prd, so its absence after
-    that is read as expected and not as a gap."""
-    dropped = contract.close.drop.get("write-prd", ()) if contract.close else ()
-    if "outline" not in dropped:
+    """What a step is told about when the contract drops the outline, so its absence after that
+    point is read as expected and not as a gap."""
+    at = _outline_drop_at(contract)
+    if at is None:
         return None
     return (
-        "The outline is dropped by the contract at write-prd (close.drop write-prd: [outline]): "
-        "once write-prd has run, its absence from the branch is expected and is not a gap. The PRD "
-        "candidate carries what the outline decided."
+        f"The outline is dropped by the contract at {at} (close.drop {at}: [outline]): keep it "
+        f"until then; after {at} its absence from the branch is expected and is not a gap."
     )
 
 
-def outline_dropped(contract: DeliveryContract, visits: dict[str, int]) -> bool:
-    """True when the contract drops the outline at write-prd and write-prd has run: the outline
-    is gone on purpose after that point."""
-    dropped = contract.close.drop.get("write-prd", ()) if contract.close else ()
-    return "outline" in dropped and visits.get("write-prd", 0) > 0
+def outline_dropped(
+    contract: DeliveryContract, visits: dict[str, int], promoted: bool = False
+) -> bool:
+    """True when the contract's drop point for the outline has passed: write-prd has run (rc.5)
+    or the PRD is promoted (rc.6)."""
+    at = _outline_drop_at(contract)
+    if at == "write-prd":
+        return visits.get("write-prd", 0) > 0
+    return at == "promote" and promoted
 
 
 BRIEF_INPUT = "brief"

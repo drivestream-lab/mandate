@@ -79,8 +79,9 @@ class CallOptionType(StrEnum):
 
 
 class ReadinessCall(_Frozen):
-    """What run-readiness recommends, read from its handoff signals (never from its prose):
-    handover yes or no, the red-team result, and what write-prd does next, for which n."""
+    """What run-readiness recommends, read from its report manifest (never from its prose): the
+    latest candidate's handover, the red-team verdict, and what comes next (answer, revise, rival
+    or promote), for which n."""
 
     handover: str
     red_team: str
@@ -225,7 +226,10 @@ class LaneState(_Frozen):
     item_issue_id: str
     node: str
     phase: str = "start"
-    """`start` runs the node; `route` is the decision after run-readiness about where to go."""
+    """`start` runs the node; `route` is the decision after run-readiness about where to go;
+    `answer` is the PM's turn: Mandate's policy answers the open blocking questions, one a block."""
+    answered: int = 0
+    """How many questions the PM's turn has answered on this item (each is its own decision)."""
     meta_repo: str = ""
     skills_repo: str = ""
     skills_ref: str = ""
