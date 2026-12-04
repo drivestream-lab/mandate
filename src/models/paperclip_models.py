@@ -379,6 +379,12 @@ class DocumentRequest(PaperclipRequest):
     change_summary: str | None = None
 
 
+class StatusRequest(PaperclipRequest):
+    """Set an issue's status (Mandate hands a stopped step back to its agent as a todo)."""
+
+    status: IssueStatusType
+
+
 class AssignRequest(PaperclipRequest):
     """Assign an issue to an agent. An issue filed with no assignee is in the backlog, and
     Paperclip wakes an assignee only for an issue that is not in the backlog, so a backlog issue

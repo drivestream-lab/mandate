@@ -106,6 +106,7 @@ HOLD_LABEL_COLOR = "#D73A4A"
 MAX_ANSWERS_PER_STEP = 12
 """Questions one step may ask before it stops for a person (the skills cap theirs at 10)."""
 MAX_REASKS = 2
+MAX_BLOCKERS = 2
 _TURN_STOPPED = frozenset({IssueStatusType.BLOCKED, IssueStatusType.IN_REVIEW})
 REASK_TEXT = (
     "Mandate: your question card can be answered only by a person (the request_human_input tool "
@@ -365,7 +366,7 @@ class LaneService(BaseBusinessService):
                 sorted(input_files), allowed, brief,
                 handoff_guide(
                     await self._pins.envelope_doc(pin), state.node, pin.workflow,
-                    pin.contract.reference, state.skills_ref, (allowed or [None])[0],
+                    pin.contract.reference, state.skills_ref, None,
                 ),
                 state.problems.get(state.node),
                 author=_is_author(pin, node, skill),
@@ -747,7 +748,7 @@ class LaneService(BaseBusinessService):
         the card with the teammate's answer inside a Delivery Coordinator run, which wakes the
         asker. A human-only card is sent back to be asked again. A turn that neither finishes
         nor asks stops the step for a person."""
-        asked = {"answers": 0, "reasks": 0}
+        asked = {"answers": 0, "reasks": 0, "blockers": 0}
 
         async def on_turn(issue_id: str) -> str | None:
             cards = await self._paperclip.list_cards(issue_id)
@@ -767,12 +768,19 @@ class LaneService(BaseBusinessService):
                 return None
             if reading.kind is TurnKindType.OTHER:
                 issue = await self._paperclip.get_issue(issue_id)
-                if issue.status in _TURN_STOPPED:
+                if issue.status not in _TURN_STOPPED:
+                    return None
+                # A turn that stops on a blocker is put to a teammate like a question: a teammate
+                # who reads the files may know how to go on. Past the limit it goes to a person.
+                asked["blockers"] += 1
+                own = [c for c in comments if c.author_agent_id == asker]
+                if asked["blockers"] > MAX_BLOCKERS or not own:
                     return (
                         f"the agent ended its turn with the issue {issue.status.value}, without "
                         "finishing the step or asking a question"
                     )
-                return None
+                last = max(own, key=lambda c: (c.created_at is None, c.created_at))
+                reading = TurnReading(kind=TurnKindType.QUESTION_COMMENT, comment=last)
             asked["answers"] += 1
             if asked["answers"] > MAX_ANSWERS_PER_STEP:
                 return f"more than {MAX_ANSWERS_PER_STEP} questions in one step"
@@ -850,6 +858,11 @@ class LaneService(BaseBusinessService):
         await self._paperclip.post_comment(
             run, state.work_item_id, f"{step}:reply{number}", issue_id, text[:4000]
         )
+        if (await self._paperclip.get_issue(issue_id)).status in _TURN_STOPPED:
+            # A blocked or in-review step is handed back as a todo so the reply wakes its agent.
+            await self._paperclip.reopen_issue(
+                run, state.work_item_id, f"{step}:reply{number}", issue_id
+            )
         return None
 
     async def _teammate(

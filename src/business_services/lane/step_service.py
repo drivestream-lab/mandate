@@ -291,6 +291,8 @@ def teammate_instructions(
         "and say why in one or two sentences.",
         "Your working folder holds the item's files, read only: read what you need, but do not "
         "edit anything and do not run git.",
+        "If the asker reports a blocker instead of asking, tell it how to go on, in your own "
+        "words (option `other`), from what the files and the skill say.",
         "Leave your answer as the issue document with key `answer`: one JSON object "
         '{"option": "<the option id, or other>", "text": "<your own words, only with other>", '
         '"why": "<your reason>"}. Then set this issue to done. Ask nobody anything.',

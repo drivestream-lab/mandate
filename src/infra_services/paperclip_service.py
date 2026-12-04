@@ -28,6 +28,7 @@ from src.models.paperclip_models import (
     CardResponseRequest,
     PaperclipCard,
     AssignRequest,
+    StatusRequest,
     DocumentRequest,
     PaperclipRequest,
     CommentRequest,
@@ -410,6 +411,16 @@ class PaperclipService(BaseInfraService):
         key = derive_idempotency_key(work_item_id, f"{step}:card")
         path = f"/api/issues/{issue_id}/interactions/{card_id}/respond"
         await self._write(run, path, key, answer)
+
+    async def reopen_issue(
+        self, run: PaperclipRun, work_item_id: str, step: str, issue_id: str
+    ) -> None:
+        """Hand a blocked or in-review issue back to its assignee as a todo, which wakes it."""
+        key = derive_idempotency_key(work_item_id, f"{step}:reopen")
+        path = f"/api/issues/{issue_id}"
+        await self._write(
+            run, path, key, StatusRequest(status=IssueStatusType.TODO), method="PATCH"
+        )
 
     async def list_comments(self, issue_id: str) -> list[PaperclipComment]:
         path = f"/api/issues/{issue_id}/comments"
