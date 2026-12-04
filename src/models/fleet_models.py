@@ -109,6 +109,9 @@ class Catalogue(_Catalogue):
     """fleet/catalogue.yaml."""
 
     version: str = Field(min_length=1, pattern=_NON_BLANK)
+    shared_persona: str | None = Field(
+        default=None, description="A file appended to every agent's persona (how the team works)"
+    )
     roles: dict[str, CatalogueRole] = Field(min_length=1)
     delivery_coordinator: CatalogueCoordinator
 

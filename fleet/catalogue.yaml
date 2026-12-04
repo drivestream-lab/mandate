@@ -5,7 +5,10 @@
 # lane needs without an entry here is refused (no-baseline-for-role), a skill that is not the
 # role's on the lane is refused (skill-not-of-role), and a lane skill no stance holds is refused
 # (role-skill-unassigned).
-version: 0.1.0
+version: 0.2.0
+# Appended to every agent's persona: how the team works, whatever the role (asking and answering
+# an owner's question, working on the desk, when a person is needed). Versioned in its own file.
+shared_persona: personas/shared/team-practice.md
 roles:
   product-manager:
     paperclip_role: pm

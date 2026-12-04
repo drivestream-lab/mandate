@@ -6,11 +6,12 @@ own are in FleetRefusalType. No IO.
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Collection, Mapping
 
 from src.engine.fleet.lane_rules import HarnessProfile
-from src.engine.personas.persona_rules import PersonaRefusedError, parse_persona
+from src.engine.personas.persona_rules import content_hash, PersonaRefusedError, parse_persona
 from src.models.fleet_models import (
     Catalogue,
     CatalogueRole,
@@ -85,6 +86,7 @@ def plan_fleet(
                 f"the lane needs {role} and the catalogue has no entry for it",
             )
     allowed = pinned_skills & frozenset(profile.requirements_skills)
+    shared = _shared_persona(catalogue, persona_texts)
     agents: list[PlannedAgent] = []
     cards: dict[str, RoleCard] = {}
     for role, entry in catalogue.roles.items():
@@ -104,8 +106,18 @@ def plan_fleet(
                     )
             assigned.update(setup.skills_from_role)
             agents.append(
-                _planned(
-                    programme, company_id, role, entry, stance, cards[role], persona_texts, roles
+                _with_shared(
+                    _planned(
+                        programme,
+                        company_id,
+                        role,
+                        entry,
+                        stance,
+                        cards[role],
+                        persona_texts,
+                        roles,
+                    ),
+                    shared,
                 )
             )
         for skill in sorted(lane.skills_of(role) - assigned):
@@ -120,6 +132,43 @@ def plan_fleet(
         cards=cards,
         coordinator_name=f"{programme} {COORDINATOR_ROLE}",
         coordinator_setup_id=setup_id(company_id, programme, COORDINATOR_ROLE),
+    )
+
+
+def _shared_persona(
+    catalogue: Catalogue, persona_texts: Mapping[str, str]
+) -> tuple[str, str] | None:
+    """(version, text) of the catalogue's shared persona, or None when it names none."""
+    if catalogue.shared_persona is None:
+        return None
+    text = persona_texts.get(catalogue.shared_persona)
+    if text is None:
+        raise FleetRefusedError(
+            FleetRefusalType.NO_BASELINE_FOR_ROLE,
+            f"the shared persona {catalogue.shared_persona} is not there",
+        )
+    match = re.search(r"^version:\s*(\S+)\s*$", text, re.MULTILINE)
+    if match is None or not text.startswith("---"):
+        raise FleetRefusedError(
+            FleetRefusalType.NO_BASELINE_FOR_ROLE,
+            f"the shared persona {catalogue.shared_persona} has no version in its frontmatter",
+        )
+    return match.group(1), text
+
+
+def _with_shared(agent: PlannedAgent, shared: tuple[str, str] | None) -> PlannedAgent:
+    """The agent's persona with the shared persona appended: one text, one hash, and a version
+    naming both, so a run is traceable to the exact words it was given."""
+    if shared is None:
+        return agent
+    version, text = shared
+    combined = f"{agent.persona_text.rstrip()}\n\n{text}"
+    return agent.model_copy(
+        update={
+            "persona_text": combined,
+            "persona_hash": content_hash(combined),
+            "persona_version": f"{agent.persona_version}+shared.{version}",
+        }
     )
 
 

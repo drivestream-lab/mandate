@@ -28,9 +28,6 @@ HUMAN_ONLY = "human_only"
 CUSTOM_ANSWER = "other"
 """The option a teammate names to answer in its own words."""
 _QUESTION_HEADING = re.compile(r"^\s{0,3}#{1,4}\s*Q\d+\b", re.MULTILINE)
-_RECOMMENDATION = re.compile(r"\*\*Recommendation:?\*\*:?\s*\**\s*([A-Z])\b")
-"""The pin's question message (references/question-message.md) writes the asker's pick as a bold
-`Recommendation:` line followed by the option letter."""
 MAX_QUESTION_CHARS = 6_000
 
 
@@ -94,22 +91,6 @@ def question_text(reading: TurnReading, comments: Sequence[PaperclipComment], as
     return "\n".join(parts)[:MAX_QUESTION_CHARS]
 
 
-def asker_recommendation(
-    reading: TurnReading, comments: Sequence[PaperclipComment], asker: str
-) -> str | None:
-    """The option the asker recommended, read from its question message (the pin's format)."""
-    own = (
-        [reading.comment]
-        if reading.comment is not None
-        else [c for c in comments if c.author_agent_id == asker]
-    )
-    for comment in sorted(own, key=lambda c: (c.created_at is None, c.created_at), reverse=True):
-        match = _RECOMMENDATION.search(comment.body)
-        if match:
-            return match.group(1)
-    return None
-
-
 class TeammateAnswer(BaseModel):
     """A teammate's answer: its choice, whether it agrees with the asker's recommendation, why
     this option, and why not each of the others."""
@@ -123,36 +104,32 @@ class TeammateAnswer(BaseModel):
     why_not: dict[str, str] = {}
 
 
-def parse_answer(raw: str | None, other_options: Sequence[str] = ()) -> TeammateAnswer | str:
-    """The teammate's answer document, or why it cannot be used. Every option it did not choose
-    among `other_options` needs a reason in `why_not`."""
+def parse_answer(raw: str | None) -> TeammateAnswer | str:
+    """The teammate's answer document, or why it is not one. Only its form is checked: Mandate
+    judges none of its reasons."""
     if not raw:
         return "the teammate left no answer document"
     match = re.search(r"\{.*\}", raw, re.DOTALL)
     try:
         loaded = json.loads(match.group(0) if match else raw)
-        answer = TeammateAnswer.model_validate(loaded)
+        return TeammateAnswer.model_validate(loaded)
     except (ValueError, TypeError):
-        return "the answer is not a JSON object with option and why"
-    if not answer.why.strip():
-        return "the answer gives no why"
-    missing = [
-        o for o in other_options if o != answer.option and not answer.why_not.get(o, "").strip()
-    ]
-    if missing:
-        return f"the answer gives no why_not for {', '.join(missing)}"
-    return answer
+        return "the answer is not the JSON object the persona describes"
 
 
-def answer_summary(by: str, answer: TeammateAnswer, recommended: str | None) -> str:
-    """The card's response text: the choice, its relation to the recommendation, why, why not."""
-    if recommended is None:
-        stance = "no recommendation was given"
-    elif answer.option == recommended:
-        stance = f"agrees with the recommended {recommended}"
-    else:
-        stance = f"differs from the recommended {recommended}"
-    lines = [f"{by}: {answer.option} ({stance}). Why: {answer.why}"]
+def answer_summary(by: str, answer: TeammateAnswer) -> str:
+    """The card's response text: the teammate's own words, verbatim, with who gave them."""
+    stated = answer.agrees_with_recommendation
+    stance = (
+        ""
+        if stated is None
+        else (
+            " (agrees with the recommendation)"
+            if stated
+            else " (disagrees with the recommendation)"
+        )
+    )
+    lines = [f"{by}: {answer.option}{stance}. Why: {answer.why}"]
     lines += [f"Why not {o}: {reason}" for o, reason in sorted(answer.why_not.items())]
     return "\n".join(lines)[:4000]
 

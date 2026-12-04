@@ -8,14 +8,13 @@ from src.business_services.lane.step_service import DESK_HANDOFF_PATH, instructi
 pytestmark = pytest.mark.req("REQ-23")
 
 
-def test_a_desk_step_works_in_the_folder_and_never_runs_git() -> None:
+def test_a_desk_step_names_the_folder_and_the_files_it_may_write() -> None:
     text = instructions_for(
         "write-outline", "ab-12", "lane/ab-12", "meta", ["brief"], ["docs/outline/ab-12.md"],
         None, desk="/desk/prog/meta",
     )  # fmt: skip
-    assert "shared checkout of `meta` (/desk/prog/meta)" in text
-    assert "on the item branch `lane/ab-12`" in text
-    assert "Do not run git (no checkout, commit or push)" in text
+    assert "shared checkout of `meta` at /desk/prog/meta" in text
+    assert "prepared on the item branch `lane/ab-12`" in text
     assert f"your handoff envelope at `{DESK_HANDOFF_PATH}`" in text
     assert "- `docs/outline/ab-12.md`" in text and "document key" not in text
 

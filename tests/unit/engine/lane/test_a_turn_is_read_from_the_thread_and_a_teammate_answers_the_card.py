@@ -8,7 +8,6 @@ import pytest
 from src.engine.lane.turn_rules import (
     TurnKindType,
     answer_summary,
-    asker_recommendation,
     card_response,
     option_ids,
     parse_answer,
@@ -71,7 +70,7 @@ def test_the_teammate_sees_the_cards_options_and_the_askers_message() -> None:
 def test_only_one_of_the_cards_options_or_own_words_answers_the_card() -> None:
     answer = parse_answer('{"option": "A", "why": "the brief keeps /items"}')
     assert not isinstance(answer, str)
-    response = card_response(_card(), answer, answer_summary("T", answer, "A"))
+    response = card_response(_card(), answer, answer_summary("T", answer))
     assert not isinstance(response, str)
     assert response.answers[0].question_id == "shape" and response.answers[0].option_ids == ("A",)
     assert (
@@ -80,32 +79,30 @@ def test_only_one_of_the_cards_options_or_own_words_answers_the_card() -> None:
     )
     own = parse_answer('{"option": "other", "text": "prefix match", "why": "short names"}')
     assert not isinstance(own, str)
-    custom = card_response(_card(), own, answer_summary("x", own, None))
+    custom = card_response(_card(), own, answer_summary("x", own))
     assert not isinstance(custom, str) and custom.answers[0].other_text == "prefix match"
     wrong = parse_answer('{"option": "Z", "why": "w"}')
     assert not isinstance(wrong, str)
     assert "not one of the card's options" in str(card_response(_card(), wrong, "x"))
 
 
-def test_the_recommendation_is_read_and_every_other_option_needs_a_why_not() -> None:
-    comments = [_comment("## Q1 of 2 — shape\n**Recommendation:** B\n**Why:** names", seconds=4)]
-    reading = read_turn([_card()], comments, "asker")
-    assert asker_recommendation(reading, comments, "asker") == "B"
+def test_mandate_carries_the_teammates_reasons_verbatim_and_judges_none() -> None:
     assert option_ids(_card()) == ("A", "B")
-    partial = parse_answer('{"option": "A", "why": "fits", "why_not": {}}', ("A", "B"))
-    assert partial == "the answer gives no why_not for B"
-    full = parse_answer(
+    answer = parse_answer(
         '{"option": "A", "agrees_with_recommendation": false, "why": "fits",'
-        ' "why_not": {"B": "a new endpoint adds surface"}}',
-        ("A", "B"),
+        ' "why_not": {"B": "a new endpoint adds surface"}}'
     )
-    assert not isinstance(full, str)
-    text = answer_summary("T", full, "B")
-    assert text.startswith("T: A (differs from the recommended B). Why: fits")
-    assert "Why not B: a new endpoint adds surface" in text
+    assert not isinstance(answer, str)
+    text = answer_summary("T", answer)
+    assert (
+        text
+        == "T: A (disagrees with the recommendation). Why: fits\nWhy not B: a new endpoint adds surface"
+    )
+    # An answer without why-nots is carried as given; the persona asks for them, not Mandate.
+    bare = parse_answer('{"option": "B", "why": "short"}')
+    assert not isinstance(bare, str) and answer_summary("T", bare) == "T: B. Why: short"
 
 
 def test_an_unusable_answer_is_refused_by_name() -> None:
     assert parse_answer(None) == "the teammate left no answer document"
-    assert "not a JSON object" in str(parse_answer("B, obviously"))
-    assert parse_answer('{"option": "B", "why": " "}') == "the answer gives no why"
+    assert "not the JSON object" in str(parse_answer("B, obviously"))

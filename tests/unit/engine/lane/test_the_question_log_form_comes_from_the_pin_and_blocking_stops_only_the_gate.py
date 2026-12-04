@@ -10,7 +10,6 @@ from src.engine.gates.readiness_rules import read_questions
 from src.business_services.lane.step_service import instructions_for
 from src.engine.lane.lane_rules import (
     CARD_ANSWER_PROBLEM,
-    ASK_RULE,
     card_sourced_answers,
 )
 from src.engine.workflows.contract_rules import parse_contract
@@ -40,13 +39,10 @@ def test_a_display_table_alone_is_refused_with_a_reason_the_agent_can_act_on() -
     assert isinstance(read_questions(""), str)
 
 
-def test_every_step_says_to_ask_an_owner_with_a_card_a_teammate_can_answer() -> None:
+def test_the_step_text_carries_facts_and_no_standing_rules() -> None:
     for skill in ("write-outline", "write-prd", "run-readiness"):
         text = instructions_for(skill, "ab-12", "lane/ab-12", "meta", [], ["x.md"], None)
-        assert ASK_RULE in text
-    assert '"resolverPolicy": "not_creator"' in ASK_RULE
-    assert "Never answer your own question" in ASK_RULE
-    assert "Only when you judge that a person must decide" in ASK_RULE and "rare" in ASK_RULE
+        assert "QUESTIONS FOR AN OWNER" not in text and "YOU ARE THE OWNER" not in text
 
 
 def test_an_answer_that_cites_a_card_or_interaction_is_caught_and_the_message_is_fixable() -> None:

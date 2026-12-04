@@ -87,16 +87,16 @@ def test_a_body_that_looks_like_frontmatter_or_a_command_changes_nothing() -> No
 
 def test_the_reviewed_persona_files_are_unchanged() -> None:
     reviewed = {
-        "product-manager.builder.md": "abe058b096e8bc6ff62ba5673b770d2b8fd1944bf1bfecf23f598c781b024ba8",
-        "product-manager.challenger.md": "dadc6cfb3514deb5af0cc5fdb184ae3476614aed9deb1cefebd03175291af9f3",
+        "product-manager.builder.md": "89df9de4344ea2ef06164e29673e407c1e719edc3e973c5388a596066dceaa2c",
+        "product-manager.challenger.md": "115da8c06822a6faa588371c146b78f4690fe02520a0e45ea1c22c2221291ce4",
         "intent-decider.md": "285cafb81f3d1d36e81c06cc3c52a0da8898ce4d2c7d500f9906efe402a3d857",
     }
     files = {path.name: path.read_text(encoding="utf-8") for path in _PERSONAS.glob("*.md")}
     personas = load_personas(files, _ROLES)
     assert {p.file_name: p.content_hash for p in personas} == reviewed
     assert {p.file_name: p.version for p in personas} == {
-        "product-manager.builder.md": "0.1.0",
-        "product-manager.challenger.md": "0.1.1",  # converge across rounds, approved by KD
+        "product-manager.builder.md": "0.2.0",  # owns the PM decisions, approved by KD 4 Dec
+        "product-manager.challenger.md": "0.2.0",  # the owner answers its questions, KD 4 Dec
         "intent-decider.md": "0.1.0",
     }
     challenger = next(p for p in personas if p.file_name == "product-manager.challenger.md")
@@ -105,3 +105,8 @@ def test_the_reviewed_persona_files_are_unchanged() -> None:
     )
     assert "- 0.1.1 (3 Dec 2026): converge across rounds, approved by KD." in challenger.content
     assert "\u2014" not in challenger.content
+    shared = (_PERSONAS / "shared" / "team-practice.md").read_text(encoding="utf-8")
+    assert hashlib.sha256(shared.encode()).hexdigest() == (
+        "1a6ace6ead40355f3985969f631d807174de75f7e387a19801fb3adb5d131c5e"
+    )  # team-practice 0.1.0, approved by KD 4 Dec 2026
+    assert "\u2014" not in shared

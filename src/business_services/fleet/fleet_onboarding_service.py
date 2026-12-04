@@ -584,8 +584,8 @@ class FleetOnboardingService(BaseBusinessService):
         catalogue = Path(self._settings.catalogue_file).read_bytes().decode("utf-8")
         root = Path(self._settings.personas_dir)
         personas = {
-            f"personas/{path.name}": path.read_bytes().decode("utf-8")
-            for path in sorted(root.glob("*.md"))
+            f"personas/{path.relative_to(root)}": path.read_bytes().decode("utf-8")
+            for path in sorted([*root.glob("*.md"), *root.glob("shared/*.md")])
         }
         return catalogue, personas
 

@@ -61,7 +61,6 @@ from src.engine.lane.turn_rules import (
     takes_own_words,
     TeammateAnswer,
     answer_summary,
-    asker_recommendation,
     option_ids,
     PENDING,
     TurnKindType,
@@ -833,7 +832,6 @@ class LaneService(BaseBusinessService):
             else reading.comment.id if reading.comment else str(number)
         )[:12]
         question = question_text(reading, comments, asker)
-        recommended = asker_recommendation(reading, comments, asker)
         others = option_ids(reading.card)
         own_words = reading.card is None or takes_own_words(reading.card)
         brief = await self._brief_text(state)
@@ -846,12 +844,11 @@ class LaneService(BaseBusinessService):
                 f"{step}-answer-{asked_ref}" + (f"-try{attempt}" if attempt > 1 else ""),
                 f"Answer question {number} of {state.node}",
                 teammate_instructions(
-                    role, stance, state.initiative_id, question, brief, recommended, others,
-                    own_words, problem,
+                    role, stance, state.initiative_id, question, brief, others, own_words, problem
                 ),
                 project_id,
             )  # fmt: skip
-            answer = parse_answer(raw, others)
+            answer = parse_answer(raw)
             if not isinstance(answer, str) and reading.card is not None:
                 fit = card_response(reading.card, answer, "")
                 if isinstance(fit, str):
@@ -862,8 +859,8 @@ class LaneService(BaseBusinessService):
         if isinstance(answer, str):
             return f"the teammate's answer cannot be used: {answer}"
         by = f"The {role} ({stance}) teammate, relayed by the Delivery Coordinator"
-        summary = answer_summary(by, answer, recommended)
-        await self._record_answer(state, step, asked_ref, agent, role, others, answer, recommended)
+        summary = answer_summary(by, answer)
+        await self._record_answer(state, step, asked_ref, agent, role, others, answer)
         # Policy v0: a notice on the item, the window, then Mandate answers unless a person
         # stepped in or answered the card first.
         run = await self._paperclip.open_run(state.work_item_id, f"{step}:notice{number}")
@@ -918,7 +915,6 @@ class LaneService(BaseBusinessService):
         role: str,
         options: tuple[str, ...],
         answer: TeammateAnswer,
-        recommended: str | None,
     ) -> None:
         """A teammate's answer in the ledger: the options, the recommendation, the choice, and
         why this one and why not each of the others."""
@@ -926,15 +922,19 @@ class LaneService(BaseBusinessService):
             DecisionOption(option_id=o, description=f"option {o}"[:200])
             for o in dict.fromkeys([*options, answer.option])
         )
+        # Recorded as the teammate gave it: Mandate judges none of it, and only notes an option
+        # left without a why-not.
+        stated = answer.agrees_with_recommendation
         relation = (
-            "no recommendation"
-            if recommended is None
-            else ("agrees with" if answer.option == recommended else "differs from")
-            + f" the recommended {recommended}"
+            "says nothing about the recommendation"
+            if stated is None
+            else ("agrees" if stated else "disagrees") + " with the recommendation, in its words"
         )
+        unexplained = [o for o in options if o != answer.option and o not in answer.why_not]
         reasons = (
             f"{relation}; why: {answer.why}"[:2000],
             *(f"why not {o}: {r}"[:2000] for o, r in sorted(answer.why_not.items())),
+            *([f"no why-not given for {', '.join(unexplained)}"] if unexplained else []),
         )
         await self._ledger.record_decision_once(
             DecisionRecord(
