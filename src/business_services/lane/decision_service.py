@@ -232,7 +232,7 @@ class DecisionService(BaseBusinessService):
             untrusted=excerpts,
         )
         source = _IssueDecisionSource(
-            self, ctx, facts, (allowed or self._allowed_stamp()) if stamp_check else None, inputs
+            self, ctx, facts, (allowed or self._allowed_stamp(ctx)) if stamp_check else None, inputs
         )
         call = await self._sealed_calls.obtain_call(source, brief)
         issue_id = source.last_issue_id
@@ -247,7 +247,7 @@ class DecisionService(BaseBusinessService):
         if refusal is not None:
             return await self._refuse(ctx, refusal, f"call {call.option}", issue_id)
         if stamp_check:
-            problem = stamp_problem(call.stamp, allowed or self._allowed_stamp())
+            problem = stamp_problem(call.stamp, allowed or self._allowed_stamp(ctx))
             if problem is not None:
                 return await self._refuse(ctx, RefusalType.CALL_INVALID, problem, issue_id)
         await self._record(ctx, facts, options, call, issue_id)
@@ -259,13 +259,14 @@ class DecisionService(BaseBusinessService):
             stamp=call.stamp,
         )
 
-    def _allowed_stamp(self) -> AllowedStamp:
+    def _allowed_stamp(self, ctx: DecisionContext) -> AllowedStamp:
+        """What the call's stamp may carry, from the pin as the context gives it."""
         return AllowedStamp(
-            role=self._settings.decider_role,
-            skill=self._settings.stamp_skill,
-            skill_version=self._settings.stamp_skill_version,
+            role=ctx.decider_role,
+            skill=ctx.stamp_skill,
+            skill_version=ctx.skill_version,
             profile=self._settings.stamp_profile,
-            kind=self._settings.stamp_kind,
+            kind=ctx.kind,
             models=self._settings.stamp_models,
         )
 
@@ -430,7 +431,7 @@ class DecisionService(BaseBusinessService):
         options = json.dumps([o.option_id for o in brief.options])
         return (
             f"Work item: {ctx.work_item_id}\n"
-            f"Step: {node} visit {ctx.visit} (role {self._settings.decider_role}) \n\n"
+            f"Step: {node} visit {ctx.visit} (role {ctx.decider_role}) \n\n"
             f"{render_role_brief(brief)}\n"
             f"### Facts Mandate computed\n```json\n{facts.model_dump_json(indent=1)}\n```\n\n"
             f"### How to answer\nComment on this issue with one JSON object in a fenced block, "

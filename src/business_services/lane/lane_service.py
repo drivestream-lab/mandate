@@ -99,10 +99,6 @@ from src.models.paperclip_models import NewIssue, NewLabel
 from src.models.signoff_models import MANDATE_ACTOR
 from src.models.work_item_models import WorkItemStart, WorkItemStop
 
-LANE_KIND = "initiative"
-"""The one kind whose graph this lane walks; the others are refused at intake."""
-LANE_END_NODE = "ground-prd"
-"""The first node past the prd gate: the spec lane, which is not this one. Reaching it ends the walk."""
 HOLD_LABEL_COLOR = "#D73A4A"
 _SLUG = re.compile(r"[^a-z0-9]+")
 
@@ -112,7 +108,7 @@ def mint_initiative_id(brief: str, work_item_id: str, attempt: int) -> str:
     the brief, then four hex characters of the work item id and the attempt, so the same item
     always mints the same id and another attempt gives another."""
     words = [w for w in _SLUG.sub(" ", brief.lower()).split() if w][:3]
-    stem = "-".join(words) or "initiative"
+    stem = "-".join(words) or "item"
     if not stem[0].isalpha():
         stem = f"i-{stem}"
     tail = hashlib.sha256(f"{work_item_id}:{attempt}".encode()).hexdigest()[:4]
@@ -174,9 +170,12 @@ class LaneService(BaseBusinessService):
             return stored.state
         base = self._settings.base_branch
         harness, pin = await self._pins.at_intake(meta_repo, base)
-        if request.kind != LANE_KIND or request.kind not in pin.contract.kinds:
-            raise LaneRefusedError(f"the kind {request.kind} is not one this lane walks")
         profile = harness.agent_skills.profile
+        walked = derive_lane(pin.contract, pin.workflow, profile).kind
+        if request.kind != walked:
+            raise LaneRefusedError(
+                f"the kind {request.kind} is not the one this lane walks ({walked})"
+            )
         entry = pin.workflow.entrypoints.get(profile)
         if entry is None:
             raise LaneRefusedError(f"the pinned workflow has no entrypoint for {profile}")
@@ -271,8 +270,6 @@ class LaneService(BaseBusinessService):
         node = _node(pin, state.node)
         if node.type is WorkflowNodeType.STOP:
             return await self._finish(state, LaneStatusType.FAILED, f"stop node {state.node}")
-        if state.node == LANE_END_NODE:
-            return await self._finish(state, LaneStatusType.COMPLETE, "PM lane complete")
         cap = visit_cap(pin.contract, pin.workflow)
         if state.phase == "start" and state.total_visits >= cap:
             return await self._wait(state, f"visit-cap-reached ({cap})")
@@ -557,7 +554,7 @@ class LaneService(BaseBusinessService):
                     "total_visits": state.total_visits + 1,
                 }
             )
-            decider_role = node.decider or self._settings.decider_role
+            decider_role = _decider_gate(pin, state.node).decider or ""
             result = await self._prd.run(
                 pin, state, state.meta_repo, self._settings.base_branch, ctx, plan.notice,
                 self._stamp, self._allowed_stamp(pin, state, decider_role), visit,
@@ -732,7 +729,7 @@ class LaneService(BaseBusinessService):
         return None
 
     def _point(self, node: WorkflowNode, state: LaneState) -> DecisionPointType | None:
-        if node.type is WorkflowNodeType.STOP or state.node == LANE_END_NODE:
+        if node.type is WorkflowNodeType.STOP:
             return None
         if node.type is WorkflowNodeType.SKILL:
             if state.phase in ("route", "answer"):
@@ -745,7 +742,8 @@ class LaneService(BaseBusinessService):
     async def _context(
         self, pin: PinnedContract, state: LaneState, point: DecisionPointType
     ) -> DecisionContext:
-        decider_role = _decider_role(pin, state.node)
+        gate = _decider_gate(pin, state.node)
+        decider_role = gate.decider or ""
         agent = await self._roster.agent_id(state.programme, decider_role, "decider")
         tip = await self._tip(state)
         visit = state.visits.get(state.node, 0) + (1 if state.phase == "start" else 0)
@@ -762,6 +760,10 @@ class LaneService(BaseBusinessService):
             decider_agent_id=agent,
             head_sha=tip,
             hold_label=pin.contract.derived_labels.hold,
+            decider_role=decider_role,
+            stamp_skill=gate.skill or "",
+            skill_version=state.skills_ref.removeprefix("v"),
+            kind=state.kind,
         )
 
     async def _tip(self, state: LaneState) -> str:
@@ -903,7 +905,7 @@ class LaneService(BaseBusinessService):
             raise LaneRefusedError(f"the contract lists no enforcement profile {profile}")
         return AllowedStamp(
             role=role,
-            skill=self._settings.stamp_skill,
+            skill=_decider_gate(pin, state.node).skill or "",
             skill_version=state.skills_ref.removeprefix("v"),
             profile=profile,
             kind=state.kind,
@@ -1022,8 +1024,17 @@ class LaneService(BaseBusinessService):
             state.model_copy(update={"node": target, "phase": "start"}),
             f"{state.node} -> {target} ({via})",
         )
-        if target == LANE_END_NODE:
-            return await self._finish(moved, LaneStatusType.COMPLETE, "PM lane complete")
+        pin = await self._pin(state)
+        lane = derive_lane(pin.contract, pin.workflow, state.profile)
+        ending = pin.workflow.nodes.get(target)
+        if lane.entries[-1].gate == state.node and (
+            ending is not None and ending.type is not WorkflowNodeType.STOP
+        ):
+            # The lane ends at its first blocking merge gate (the pin's lane, derived): what
+            # follows is another lane's.
+            return await self._finish(
+                moved, LaneStatusType.COMPLETE, f"lane of {lane.kind} complete"
+            )
         return await self._save(moved)
 
     async def _wait(self, state: LaneState, reason: str) -> LaneState:
@@ -1137,9 +1148,10 @@ def _human_reason(seen: HumanState) -> str:
     )
 
 
-def _decider_role(pin: PinnedContract, node_id: str) -> str:
-    """The role that makes the call at this node: the gate's decider, or for a step or an action
-    the decider of the first gate the walk reaches from it."""
+def _decider_gate(pin: PinnedContract, node_id: str) -> WorkflowNode:
+    """The gate whose decider makes the call at this node: the node itself when it is a gate, or
+    for a step or an action the first gate the walk reaches from it. Its `decider` is the role and
+    its `skill` the stamp the call carries."""
     seen: set[str] = set()
     frontier = [node_id]
     while frontier:
@@ -1148,8 +1160,8 @@ def _decider_role(pin: PinnedContract, node_id: str) -> str:
             continue
         seen.add(current)
         node = pin.workflow.nodes[current]
-        if node.type is WorkflowNodeType.GATE and node.decider:
-            return node.decider
+        if node.type is WorkflowNodeType.GATE and node.decider and node.skill:
+            return node
         frontier.extend(node.outcomes.values())
     raise LaneRefusedError(f"no gate follows {node_id}, so no decider is named")
 

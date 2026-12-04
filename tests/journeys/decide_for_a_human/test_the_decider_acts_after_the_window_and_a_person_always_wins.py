@@ -71,6 +71,10 @@ async def _context(
         decider_agent_id=agent_id,
         head_sha=_HEAD,
         hold_label="hold",
+        decider_role="intent-decider",
+        stamp_skill="sign-gate",
+        skill_version="3.0.0-rc.6",
+        kind="initiative",
     )
 
 

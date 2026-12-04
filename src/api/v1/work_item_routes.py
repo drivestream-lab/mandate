@@ -25,7 +25,6 @@ from src.models.lane_models import (
 )
 
 router = APIRouter(tags=["Work items"])
-LANE_KIND = "initiative"
 
 
 class WorkItemRefusedError(BaseAppException):
@@ -35,10 +34,6 @@ class WorkItemRefusedError(BaseAppException):
 
 @router.post("/work-items", status_code=202, response_model=WorkItemView)
 async def create_work_item(body: NewWorkItemRequest) -> WorkItemView:
-    if body.kind != LANE_KIND:
-        raise WorkItemRefusedError(
-            "kind-not-walked", f"this lane walks {LANE_KIND}, not {body.kind}"
-        )
     meta_repo = await provide_service(WorkItemQueryService).meta_repo_if_ready(body.programme)
     if meta_repo is None:
         raise WorkItemRefusedError(

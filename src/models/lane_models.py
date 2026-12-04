@@ -170,6 +170,14 @@ class DecisionContext(_Frozen):
     decider_agent_id: str
     head_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
     hold_label: str
+    decider_role: str = Field(min_length=1)
+    """The role that decides here: the decider the pin names on the gate this point leads to."""
+    stamp_skill: str = Field(min_length=1)
+    """The skill whose stamp the call carries: the same gate's `skill` in the pin."""
+    skill_version: str = Field(min_length=1)
+    """The pinned skills release, as the stamp writes it."""
+    kind: str = Field(min_length=1)
+    """The item's kind."""
 
 
 class NoticePosted(_Frozen):

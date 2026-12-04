@@ -96,6 +96,10 @@ async def test_the_outline_is_attached_and_listed_before_the_decider_is_assigned
         work_item_id="8f79dca0-1111-4222-8333-444455556666", programme="p", node="outline", visit=1,
         point=DecisionPointType.OUTLINE_GATE, item_issue_id="x", decider_agent_id="decider",
         head_sha="a" * 40, hold_label="hold",
+        decider_role="intent-decider",
+        stamp_skill="sign-gate",
+        skill_version="3.0.0-rc.6",
+        kind="initiative",
     )  # fmt: skip
     brief = RoleBrief(
         gate_class=GateClassType.INTENT, title="t", what_is_decided="w", options=options,
