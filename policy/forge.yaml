@@ -29,3 +29,11 @@ gates:
     promoted: prd
     questions: question-log
     drops_at: prd-gate
+
+# Interim initiative ids (KD, 4 Dec 2026). rc.6's validators read an initiative id only in the
+# INIT-<CODE>-<nnn> form (prayog_manifest.initiative_of), while its contract's naming pattern asks
+# for a lowercase slug, so no id satisfies both. Until prayog-skills fixes initiative_of (change
+# request 1 for the next rc), Mandate mints the next free id in this form instead of the contract's.
+initiative_ids:
+  format: "INIT-MANDATE-{n:03d}"
+  pattern: "^INIT-MANDATE-[0-9]{3}$"

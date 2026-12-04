@@ -39,8 +39,17 @@ class GatePolicy(_Policy):
     """The close.drop point the gate's sign carries out."""
 
 
+class InitiativeIdPolicy(_Policy):
+    """An interim id form that replaces the contract's naming pattern for minting."""
+
+    format: str = Field(min_length=1)
+    """A format with one `{n}` field, the sequence number."""
+    pattern: str = Field(min_length=1)
+
+
 class ForgePolicy(_Policy):
     version: str = Field(min_length=1)
     writes: dict[str, NodeWrites] = Field(default_factory=dict)
     outcomes: PolicyOutcomes
     gates: dict[str, GatePolicy] = Field(default_factory=dict)
+    initiative_ids: InitiativeIdPolicy | None = None

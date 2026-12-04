@@ -196,3 +196,13 @@ def test_hold_is_a_label_or_a_blocked_status_keys_are_stable_and_only_the_allowe
     assert stamp_problem(good, allowed) is None
     assert "role" in str(stamp_problem(good.model_copy(update={"role": "x"}), allowed))
     assert stamp_problem(None, allowed) == "the call carries no stamp"
+
+
+def test_the_interim_initiative_id_form_is_checked_when_the_policy_loads() -> None:
+    assert _POLICY.initiative_ids is not None
+    assert _POLICY.initiative_ids.format.format(n=7) == "INIT-MANDATE-007"
+    broken = parse_forge_policy(
+        "version: x\noutcomes:\n  action_done: pass\n  merge_on: pass\n"
+        "initiative_ids:\n  format: 'item-{n}'\n  pattern: '^INIT-[0-9]+$'\n"
+    )
+    assert "initiative_ids" in " ".join(forge_policy_refusals(broken, _CONTRACT, _WORKFLOW))

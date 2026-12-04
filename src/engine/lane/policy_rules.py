@@ -4,6 +4,7 @@ Every node, artifact, drop point and outcome the policy names must be the pin's:
 something the pin does not have is refused by name, so a typo can never quietly disable a rule.
 """
 
+import re
 from collections.abc import Iterable
 
 import yaml
@@ -47,6 +48,13 @@ def forge_policy_refusals(
                 found.append(f"gate {gate_id} names {name}, which is not an artifact")
         if gate.drops_at is not None and gate.drops_at not in drops:
             found.append(f"gate {gate_id} drops at {gate.drops_at}, not a close.drop point")
+    ids = policy.initiative_ids
+    if ids is not None:
+        try:
+            if re.fullmatch(ids.pattern, ids.format.format(n=1)) is None:
+                found.append("initiative_ids: the format does not make an id the pattern accepts")
+        except (re.error, KeyError, IndexError, ValueError):
+            found.append("initiative_ids: the format or the pattern does not load")
     actions = [n for n in workflow.nodes.values() if n.type is WorkflowNodeType.EXTERNAL_ACTION]
     if any(policy.outcomes.action_done not in n.outcomes for n in actions):
         found.append(f"action_done {policy.outcomes.action_done} is not an outcome of every action")

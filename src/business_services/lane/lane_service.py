@@ -242,6 +242,19 @@ class LaneService(BaseBusinessService):
         self, pin: PinnedContract, meta_repo: str, work_item_id: str, brief: str
     ) -> str:
         files = await self._forge_github.read_tree_files(meta_repo, self._settings.base_branch)
+        interim = self._forge_policy(pin).initiative_ids
+        if interim is not None:
+            # The policy's interim form replaces the contract's naming pattern (see policy/forge.yaml).
+            for n in range(1, 1000):
+                candidate = interim.format.format(n=n)
+                if re.fullmatch(interim.pattern, candidate) is None:
+                    break
+                taken = any(f"/{candidate}/" in p or f"/{candidate}." in p for p in files)
+                async with self._postgres.get_session() as session:
+                    taken = taken or await self._items.initiative_taken(session, candidate)
+                if not taken:
+                    return candidate
+            raise LaneRefusedError("no free initiative id could be minted in the policy's form")
         for attempt in range(8):
             candidate = mint_initiative_id(brief, work_item_id, attempt)
             if initiative_id_problem(pin.contract, candidate) is not None:
