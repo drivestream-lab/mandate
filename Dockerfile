@@ -14,7 +14,10 @@ FROM python:3.12-slim AS runtime
 
 # git: the forge prepares and reads the shared desks (W2-T2).
 RUN apt-get update && apt-get install -y curl git && rm -rf /var/lib/apt/lists/*
-RUN groupadd -r app && useradd -r -g app app
+# The service user's uid. A deployment whose agents share a desk with Mandate (W2-T2) builds with
+# the agents' uid, so both work in the folder as the same owner; the default is unchanged.
+ARG APP_UID=999
+RUN groupadd -r -g "${APP_UID}" app && useradd -r -u "${APP_UID}" -g app app
 
 WORKDIR /app
 
