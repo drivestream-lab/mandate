@@ -123,6 +123,17 @@ class DeskService(BaseInfraService):
             files[path] = target.read_text("utf-8", errors="replace")
         return DeskChanges(files=files, deleted=tuple(sorted(deleted)), too_large=tuple(large))
 
+    def read_file(self, programme: str, repo: str, path: str) -> str | None:
+        """A file of the desk as it is now, or None when it is not there or is too large. The
+        path must stay inside the desk."""
+        desk = self.path(programme, repo).resolve()
+        target = (desk / path).resolve()
+        if desk not in target.parents or not target.is_file():
+            return None
+        if target.stat().st_size > MAX_READ_BYTES:
+            return None
+        return target.read_text("utf-8", errors="replace")
+
     async def _has_remote_branch(self, desk: Path, token: str | None, branch: str) -> bool:
         out = await self._git(desk, token, "branch", "--remotes", "--list", f"origin/{branch}")
         return bool(out.strip())

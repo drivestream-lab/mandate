@@ -295,6 +295,8 @@ class NewIssue(BaseModel):
 
     title: str = Field(min_length=1, max_length=240)
     description: str = ""
+    project_id: str | None = None
+    """The project to file it in (a desk, so its agent works in that repo's folder)."""
 
 
 class NewQuestion(BaseModel):

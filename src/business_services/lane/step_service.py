@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.lane.output_service import WORKSPACE_HANDOFF_PATH
 from src.business_services.lane.output_service import AgentOutputService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.roles.role_service import RoleService
@@ -88,6 +89,7 @@ class StepService(BaseBusinessService):
         instructions: str,
         output_paths: list[str],
         input_files: Mapping[str, str] | None = None,
+        project_id: str | None = None,
     ) -> StepResult:
         """File (or find) the step's issue, assign the hired agent, wait, and read its output."""
         await self._roles.require_in_role(
@@ -112,6 +114,7 @@ class StepService(BaseBusinessService):
                         f"Work item: {work_item_id}\n"
                         f"Step: {node} visit {visit} (role {role})\n"
                     ),
+                    project_id=project_id,
                 ),
             )
         # The agent cannot see the item's branch, so its inputs are attached to the issue before it
@@ -203,6 +206,11 @@ class StepService(BaseBusinessService):
             await asyncio.sleep(self._settings.poll_seconds)
 
 
+DESK_HANDOFF_PATH = WORKSPACE_HANDOFF_PATH
+"""Where the agent leaves its handoff in the desk: untracked, never committed, cleared by the next
+prepare."""
+
+
 def skill_file_lines(skill: str) -> list[str]:
     """How the agent does the skill. The first line is the invocation a person would type, but
     Paperclip's runner passes the task to the model as data rather than starting a skill, and
@@ -230,6 +238,7 @@ def instructions_for(
     handoff_guide: str | None = None,
     problem: str | None = None,
     author: bool = False,
+    desk: str | None = None,
 ) -> str:
     """The text the agent is given. Its first line is the slash invocation, `/<skill> <initiative>`,
     exactly what a person would type: Mandate, the orchestrator, starts the skill. Then the
@@ -237,11 +246,19 @@ def instructions_for(
 
     The brief is the person's text and goes in marked as data. Mandate never puts an agent's
     earlier output in here; paths only, and the agent reads them from the item's branch."""
-    lines = [
-        f"/{skill} {initiative}",
-        *skill_file_lines(skill),
-        f"Item branch: `{branch}` of `{meta_repo}` (read only; you commit nothing and open no pull request).",
-    ]
+    lines = [f"/{skill} {initiative}", *skill_file_lines(skill)]
+    if desk:
+        lines.append(
+            f"Your working folder is the team's shared checkout of `{meta_repo}` ({desk}), "
+            f"already prepared by Mandate's forge on the item branch `{branch}`. Work there: read "
+            "the item's files and write yours in place. Do not run git (no checkout, commit or "
+            "push) and open no pull request; the forge commits what you wrote."
+        )
+    else:
+        lines.append(
+            f"Item branch: `{branch}` of `{meta_repo}` (read only; you commit nothing and open no "
+            "pull request)."
+        )
     if inputs:
         lines += [
             "Inputs: files of this item, attached to THIS issue as issue documents by Mandate. They "
@@ -255,15 +272,21 @@ def instructions_for(
             "YOUR LAST ATTEMPT AT THIS STEP WAS REFUSED. Mandate could not accept your handoff: "
             f"{problem}. Fix exactly that and nothing else.",
         ]
-    lines += [
-        NO_ASKING_RULE,
-        *([NO_DEFERRING_RULE] if author else []),
-        "",
-        "Leave the result as issue documents on THIS issue, written by you:",
-        *[f"- file `{p}` as document key `{document_key(p)}`" for p in outputs],
-        f"- your handoff envelope as document key `{HANDOFF_DOCUMENT_KEY}`",
-        "Then set this issue to done.",
-    ]
+    lines += [NO_ASKING_RULE, *([NO_DEFERRING_RULE] if author else []), ""]
+    if desk:
+        lines += [
+            "Write the result in your working folder: these are the files this step may write",
+            *[f"- `{p}`" for p in outputs],
+            f"and your handoff envelope at `{DESK_HANDOFF_PATH}` in the same folder.",
+            "Then set this issue to done.",
+        ]
+    else:
+        lines += [
+            "Leave the result as issue documents on THIS issue, written by you:",
+            *[f"- file `{p}` as document key `{document_key(p)}`" for p in outputs],
+            f"- your handoff envelope as document key `{HANDOFF_DOCUMENT_KEY}`",
+            "Then set this issue to done.",
+        ]
     if handoff_guide:
         lines += ["", handoff_guide]
     if brief:

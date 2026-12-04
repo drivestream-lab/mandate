@@ -12,7 +12,8 @@ RUN poetry config virtualenvs.create false && \
 
 FROM python:3.12-slim AS runtime
 
-RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+# git: the forge prepares and reads the shared desks (W2-T2).
+RUN apt-get update && apt-get install -y curl git && rm -rf /var/lib/apt/lists/*
 RUN groupadd -r app && useradd -r -g app app
 
 WORKDIR /app
@@ -22,12 +23,13 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY src/ ./src/
 COPY personas/ ./personas/
 COPY fleet/ ./fleet/
+COPY policy/ ./policy/
 COPY postgres_migrations/ ./postgres_migrations/
 COPY scripts/ ./scripts/
 COPY docker/mandate/entrypoint.sh ./entrypoint.sh
 # Code is root-owned and not writable by the app user: the entrypoint runs scripts and
 # migrations as root, so the service must not be able to rewrite them.
-RUN chmod +x entrypoint.sh && chmod +x scripts/*.sh && chmod -R go-w src personas fleet postgres_migrations scripts entrypoint.sh
+RUN chmod +x entrypoint.sh && chmod +x scripts/*.sh && chmod -R go-w src personas fleet policy postgres_migrations scripts entrypoint.sh
 RUN mkdir -p logs && chown app:app logs
 
 USER app

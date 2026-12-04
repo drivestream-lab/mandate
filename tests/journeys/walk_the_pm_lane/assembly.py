@@ -12,6 +12,8 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxR
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
+from src.configs.desk_settings import DeskSettings
+from src.infra_services.desk_service import DeskService
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.lane.output_service import AgentOutputService
 from src.business_services.lane.pin_service import LanePinService
@@ -118,6 +120,7 @@ def assemble(
         postgres,
         WorkItemRepository(),
         wiring,
+        DeskService(DeskSettings()),
         settings,
     )
     return service, steps, services

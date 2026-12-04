@@ -142,6 +142,11 @@ class GitHubForgeService(GitHubAppService):
                 return None
         return None
 
+    @property
+    def owner(self) -> str:
+        """The GitHub organisation the programme repos live in."""
+        return self._settings.owner
+
     async def commit_files(
         self, repo: str, branch: str, base: str, request: ForgeCommitRequest
     ) -> ForgeCommitResult:

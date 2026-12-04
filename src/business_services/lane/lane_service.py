@@ -21,7 +21,7 @@ from src.business_services.lane.pin_service import LanePinService
 from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.roster import AgentRoster
 from src.business_services.lane.item_files import read_item_files
-from src.business_services.lane.step_service import StepService, instructions_for
+from src.business_services.lane.step_service import DESK_HANDOFF_PATH, StepService, instructions_for
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.configs.lane_settings import LaneSettings
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
@@ -49,6 +49,7 @@ from src.engine.lane.lane_rules import (
     visit_cap,
 )
 from src.engine.lane.policy_rules import forge_policy_refusals, hop_drops, parse_forge_policy
+from src.infra_services.desk_service import DeskService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.paperclip_service import PaperclipService
@@ -71,6 +72,7 @@ from src.models.lane_models import (
     HumanState,
     LaneState,
     LaneStatusType,
+    AgentOutput,
     LaneFacts,
     NewWorkItemRequest,
     StepEndType,
@@ -117,6 +119,7 @@ class LaneService(BaseBusinessService):
         postgres: PostgresService,
         items: WorkItemRepository,
         wiring: AssignmentWatchWiring,
+        desks: DeskService,
         settings: NoInject[LaneSettings | None] = None,
     ) -> None:
         super().__init__()
@@ -133,6 +136,7 @@ class LaneService(BaseBusinessService):
         self._postgres = postgres
         self._items = items
         self._wiring = wiring
+        self._desks = desks
         self._settings = settings if settings is not None else LaneSettings.get_instance()
         self._catalogue: Catalogue | None = None
         self._policy: ForgePolicy | None = None
@@ -301,7 +305,24 @@ class LaneService(BaseBusinessService):
             async with self._postgres.get_session() as session:
                 stored = await self._items.lane(session, UUID(state.work_item_id))
             brief = stored.brief if stored else None
-        input_files = await self._input_files(state)
+        desk: str | None = None
+        project_id: str | None = None
+        if self._desks.enabled:
+            # Preparing the desk is a forge activity: a clean base, the item's branch at its
+            # latest commit, the submodules, handed to the agents' user.
+            project_id = await self._desk_project(state.meta_repo)
+            if project_id is None:
+                return await self._wait(state, f"no desk project for {state.meta_repo}")
+            await self._desks.prepare(
+                state.programme, self._forge_github.owner, state.meta_repo,
+                self._settings.base_branch, state.branch,
+            )  # fmt: skip
+            desk = str(self._desks.path(state.programme, state.meta_repo))
+            input_files = {
+                k: v for k, v in (await self._input_files(state)).items() if k == BRIEF_INPUT
+            }
+        else:
+            input_files = await self._input_files(state)
         result = await self._steps.run(
             state.work_item_id,
             state.programme,
@@ -319,10 +340,14 @@ class LaneService(BaseBusinessService):
                 ),
                 state.problems.get(state.node),
                 author=_is_author(pin, node, skill),
+                desk=desk,
             ),
-            allowed,
+            [] if desk else allowed,
             input_files,
+            project_id,
         )  # fmt: skip
+        if desk is not None and result.end is StepEndType.DONE:
+            result = result.model_copy(update={"output": await self._desk_output(state)})
         state = state.model_copy(
             update={
                 "visits": {**state.visits, state.node: visit},
@@ -675,6 +700,21 @@ class LaneService(BaseBusinessService):
             artifacts=artifacts_present(pin.contract, state.initiative_id, files),
             visits=state.total_visits,
             visit_cap=self._cap(pin, state),
+        )
+
+    async def _desk_project(self, repo: str) -> str | None:
+        """The id of the repo's desk project (onboarding names it after the repo)."""
+        return next((p.id for p in await self._paperclip.list_projects() if p.name == repo), None)
+
+    async def _desk_output(self, state: LaneState) -> AgentOutput:
+        """What the agent left on the desk: the files it wrote, and its handoff."""
+        changes = await self._desks.changes(state.programme, state.meta_repo)
+        handoff = self._desks.read_file(state.programme, state.meta_repo, DESK_HANDOFF_PATH)
+        files = {p: t for p, t in changes.files.items() if p != DESK_HANDOFF_PATH}
+        return AgentOutput(
+            files=files,
+            handoff_text=handoff,
+            sources={**{p: "desk" for p in files}, **({"handoff": "desk"} if handoff else {})},
         )
 
     def _cap(self, pin: PinnedContract, state: LaneState) -> int:
