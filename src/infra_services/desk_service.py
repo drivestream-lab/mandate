@@ -142,10 +142,16 @@ class DeskService(BaseInfraService):
         uid, gid = self._settings.owner_uid, self._settings.owner_gid
         if uid is None:
             return
+        wanted_gid = gid if gid is not None else -1
         for path in [desk, *desk.rglob("*")]:
             try:
-                os.chown(path, uid, gid if gid is not None else -1, follow_symlinks=False)
-            except FileNotFoundError:
+                held = path.lstat()
+                if held.st_uid == uid and (gid is None or held.st_gid == gid):
+                    continue
+                os.chown(path, uid, wanted_gid, follow_symlinks=False)
+            except (FileNotFoundError, PermissionError):
+                # A file another process made (Paperclip's server runs as root) stays as it is:
+                # git replaces such files through their folder, which the agents' user owns.
                 continue
 
     async def _git(self, cwd: Path, token: str | None, *args: str) -> str:
