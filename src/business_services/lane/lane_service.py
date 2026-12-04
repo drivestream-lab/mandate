@@ -6,6 +6,7 @@ the pinned workflow's `nodes`; the handlers are by node type, never by node name
 contract itself names an artifact or a skill's mode (the PRD candidates and the promote).
 """
 
+import asyncio
 import hashlib
 import re
 from datetime import UTC, datetime, timedelta
@@ -21,12 +22,20 @@ from src.business_services.lane.pin_service import LanePinService
 from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.roster import AgentRoster
 from src.business_services.lane.item_files import read_item_files
-from src.business_services.lane.step_service import DESK_HANDOFF_PATH, StepService, instructions_for
+from src.business_services.lane.step_service import (
+    DESK_HANDOFF_PATH,
+    OnTurn,
+    StepService,
+    instructions_for,
+    teammate_instructions,
+)
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.configs.lane_settings import LaneSettings
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.engine.fleet.lane_rules import derive_lane
 from src.engine.lane.decision_rules import (
+    CommentFact,
+    human_intervened,
     AllowedStamp,
     PROCEED,
     offered_options,
@@ -47,6 +56,15 @@ from src.engine.lane.lane_rules import (
     handoff_guide,
     parse_handoff,
     visit_cap,
+)
+from src.engine.lane.turn_rules import (
+    PENDING,
+    TurnKindType,
+    TurnReading,
+    card_response,
+    parse_answer,
+    question_text,
+    read_turn,
 )
 from src.engine.lane.policy_rules import forge_policy_refusals, hop_drops, parse_forge_policy
 from src.infra_services.desk_service import DeskService
@@ -79,12 +97,22 @@ from src.models.lane_models import (
     WorkItemView,
 )
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
-from src.models.paperclip_models import NewIssue, NewLabel
+from src.models.paperclip_models import IssueStatusType, NewIssue, NewLabel, PaperclipComment
 from src.models.policy_models import ForgePolicy
 from src.models.signoff_models import MANDATE_ACTOR
 from src.models.work_item_models import WorkItemStart, WorkItemStop
 
 HOLD_LABEL_COLOR = "#D73A4A"
+MAX_ANSWERS_PER_STEP = 12
+"""Questions one step may ask before it stops for a person (the skills cap theirs at 10)."""
+MAX_REASKS = 2
+_TURN_STOPPED = frozenset({IssueStatusType.BLOCKED, IssueStatusType.IN_REVIEW})
+REASK_TEXT = (
+    "Mandate: your question card can be answered only by a person (the request_human_input tool "
+    "makes such cards). Ask it again as the step says: open a card with your Paperclip API tool, "
+    "kind ask_user_questions with resolverPolicy not_creator, so the decision's owner on the "
+    "team can answer it. Then end your turn."
+)
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
@@ -323,6 +351,7 @@ class LaneService(BaseBusinessService):
             }
         else:
             input_files = await self._input_files(state)
+        on_turn = self._turn_reader(pin, state, node, visit, agent, project_id)
         result = await self._steps.run(
             state.work_item_id,
             state.programme,
@@ -345,6 +374,7 @@ class LaneService(BaseBusinessService):
             [] if desk else allowed,
             input_files,
             project_id,
+            on_turn,
         )  # fmt: skip
         if desk is not None and result.end is StepEndType.DONE:
             result = result.model_copy(update={"output": await self._desk_output(state)})
@@ -701,6 +731,144 @@ class LaneService(BaseBusinessService):
             visits=state.total_visits,
             visit_cap=self._cap(pin, state),
         )
+
+    def _turn_reader(
+        self,
+        pin: PinnedContract,
+        state: LaneState,
+        node: WorkflowNode,
+        visit: int,
+        asker: str,
+        project_id: str | None,
+    ) -> OnTurn:
+        """How each ended turn of the step is read and answered (W2-T3 to T5). A question for the
+        decision's owner goes to a teammate of the owner's persona who did not ask it; after the
+        notice and the window, unless a person stepped in or answered the card, Mandate answers
+        the card with the teammate's answer inside a Delivery Coordinator run, which wakes the
+        asker. A human-only card is sent back to be asked again. A turn that neither finishes
+        nor asks stops the step for a person."""
+        asked = {"answers": 0, "reasks": 0}
+
+        async def on_turn(issue_id: str) -> str | None:
+            cards = await self._paperclip.list_cards(issue_id)
+            comments = await self._paperclip.list_comments(issue_id)
+            reading = read_turn(cards, comments, asker)
+            step = f"{state.node}:{visit}"
+            if reading.kind is TurnKindType.HUMAN_ONLY_CARD:
+                asked["reasks"] += 1
+                if asked["reasks"] > MAX_REASKS:
+                    return "the agent keeps asking with a card only a person can answer"
+                run = await self._paperclip.open_run(
+                    state.work_item_id, f"{step}:reask{asked['reasks']}"
+                )
+                await self._paperclip.post_comment(
+                    run, state.work_item_id, f"{step}:reask{asked['reasks']}", issue_id, REASK_TEXT
+                )
+                return None
+            if reading.kind is TurnKindType.OTHER:
+                issue = await self._paperclip.get_issue(issue_id)
+                if issue.status in _TURN_STOPPED:
+                    return (
+                        f"the agent ended its turn with the issue {issue.status.value}, without "
+                        "finishing the step or asking a question"
+                    )
+                return None
+            asked["answers"] += 1
+            if asked["answers"] > MAX_ANSWERS_PER_STEP:
+                return f"more than {MAX_ANSWERS_PER_STEP} questions in one step"
+            return await self._answer_turn(
+                pin, state, node, step, asked["answers"], asker, project_id, issue_id,
+                reading, comments,
+            )  # fmt: skip
+
+        return on_turn
+
+    async def _answer_turn(
+        self,
+        pin: PinnedContract,
+        state: LaneState,
+        node: WorkflowNode,
+        step: str,
+        number: int,
+        asker: str,
+        project_id: str | None,
+        issue_id: str,
+        reading: TurnReading,
+        comments: list[PaperclipComment],
+    ) -> str | None:
+        teammate = await self._teammate(pin, state, node, asker)
+        if teammate is None:
+            return "no teammate of the owner's persona other than the asker is hired"
+        role, stance, agent = teammate
+        question = question_text(reading, comments, asker)
+        brief = await self._brief_text(state)
+        raw = await self._steps.ask_teammate(
+            state.work_item_id, state.programme, role, agent, f"{step}-answer{number}",
+            f"Answer question {number} of {state.node}",
+            teammate_instructions(role, stance, state.initiative_id, question, brief),
+            project_id,
+        )  # fmt: skip
+        answer = parse_answer(raw)
+        if isinstance(answer, str):
+            return f"the teammate's answer cannot be used: {answer}"
+        by = f"The {role} ({stance}) teammate, relayed by the Delivery Coordinator"
+        # Policy v0: a notice on the item, the window, then Mandate answers unless a person
+        # stepped in or answered the card first.
+        run = await self._paperclip.open_run(state.work_item_id, f"{step}:notice{number}")
+        notice = await self._paperclip.post_comment(
+            run, state.work_item_id, f"{step}:notice{number}", state.item_issue_id,
+            f"Answering question {number} of {state.node} with `{answer.option}` (from the {role} "
+            f"{stance}) in {self._settings.human_window_seconds}s unless you intervene: answer the "
+            "card on the step's issue yourself, or comment here.",
+        )  # fmt: skip
+        await asyncio.sleep(self._settings.human_window_seconds)
+        item_comments = await self._paperclip.list_comments(state.item_issue_id)
+        facts = [
+            CommentFact(comment_id=c.id, author_type=c.author_type,
+                        author_agent_id=c.author_agent_id, created_at=c.created_at)
+            for c in item_comments
+        ]  # fmt: skip
+        if human_intervened(facts, notice.id):
+            return "a person commented on the item after the answer's notice"
+        card = reading.card
+        if card is not None:
+            current = next(
+                (c for c in await self._paperclip.list_cards(issue_id) if c.id == card.id), None
+            )
+            if current is None or current.status != PENDING:
+                return None  # a person (or the asker) answered it first
+            response = card_response(card, answer, by)
+            if isinstance(response, str):
+                return f"the teammate's answer does not fit the card: {response}"
+            run = await self._paperclip.open_run(state.work_item_id, f"{step}:card{number}")
+            await self._paperclip.answer_card(
+                run, state.work_item_id, f"{step}:card{number}", issue_id, card.id, response
+            )
+            return None
+        run = await self._paperclip.open_run(state.work_item_id, f"{step}:reply{number}")
+        text = f"{by}: {answer.option}{(' — ' + answer.text) if answer.text else ''}. Why: {answer.why}"
+        await self._paperclip.post_comment(
+            run, state.work_item_id, f"{step}:reply{number}", issue_id, text[:4000]
+        )
+        return None
+
+    async def _teammate(
+        self, pin: PinnedContract, state: LaneState, node: WorkflowNode, asker: str
+    ) -> tuple[str, str, str] | None:
+        """A hired agent of the node's lane personas (the decisions' owners) who is not the asker:
+        (role, stance, agent id)."""
+        lane = pin.contract.lanes.get(node.lane or "")
+        catalogue = self._load_catalogue()
+        for role in lane.personas if lane else ():
+            spec = catalogue.roles.get(role)
+            for stance in spec.stances if spec else {}:
+                try:
+                    agent = await self._roster.agent_id(state.programme, role, stance.value)
+                except LaneRefusedError:
+                    continue
+                if agent != asker:
+                    return role, stance.value, agent
+        return None
 
     async def _desk_project(self, repo: str) -> str | None:
         """The id of the repo's desk project (onboarding names it after the repo)."""

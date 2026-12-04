@@ -437,16 +437,24 @@ def artifacts_present(
     return {name: tuple(paths) for name, paths in sorted(grouped.items())}
 
 
-NO_ASKING_RULE = (
-    "Do not ask a person anything directly. Never use question cards or request_human_input."
+ASK_RULE = (
+    "QUESTIONS FOR AN OWNER: when the skill has you ask the PM (or any decision's owner) a "
+    "question, ask it on THIS issue as the skill says, one question per turn: post the question's "
+    "full body as a comment, then open one question card with your Paperclip API tool: POST "
+    '/api/issues/<this issue\'s id>/interactions with a JSON body {"kind": '
+    '"ask_user_questions", "resolverPolicy": "not_creator", "continuationPolicy": '
+    '"wake_assignee", "idempotencyKey": "<issue id>-q<n>", "title": "Q<n> of <total>: '
+    '<short title>", "payload": {"version": 1, "title": "<same>", "questions": [{"id": '
+    '"q<n>", "prompt": "<the question>", "selectionMode": "single", "required": true, '
+    '"options": [{"id": "A", "label": "A: <what happens>. Pros: <...>. Cons: <...>"}]}]}}. '
+    "Never use the request_human_input tool for this (its cards reach only people) and never "
+    "answer your own question or write a default in its place. End your turn after asking; the "
+    "owner's answer arrives on the card and wakes you, and you go on from there."
 )
-"""The line every step issue carries: people take part only through Mandate's notice-and-window,
-the decider's escalate and the hold label."""
-NO_DEFERRING_RULE = (
-    "Never write 'ask a person' or defer a decision to a person in the artifact. Record each "
-    "unresolved point as an assumption with your recommended choice and confidence, or as an "
-    "open question for the lane's judge. Mandate's policy decides when a person is needed."
-)
+"""How an agent asks a decision's owner (W2-T5): on its step's thread, with a card a teammate of
+the owner's persona may answer, never one only a person can."""
+
+
 _CARD_SOURCE = re.compile(
     r"request_human_input|ask_user_questions|question[- ]card|interaction[- ]card|"
     r"\binteraction\s*(?:id\b|#|\d)|paperclip (?:question|card)",

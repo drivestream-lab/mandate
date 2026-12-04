@@ -25,6 +25,8 @@ from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 from src.models.kernel_models import IdempotencyKey
 from src.models.paperclip_models import (
+    CardResponseRequest,
+    PaperclipCard,
     AssignRequest,
     DocumentRequest,
     PaperclipRequest,
@@ -114,6 +116,7 @@ def _comment_request_id(key: IdempotencyKey) -> str:
 
 _JSON = {"Content-Type": "application/json"}
 _COMMENTS = TypeAdapter(list[PaperclipComment])
+_QUESTION_CARDS = TypeAdapter(list[PaperclipCard])
 _CARDS = TypeAdapter(list[dict[str, object]])
 _PROJECTS = TypeAdapter(list[PaperclipProject])
 _AGENTS = TypeAdapter(list[PaperclipAgent])
@@ -383,6 +386,30 @@ class PaperclipService(BaseInfraService):
         `view=recent` is asked (then the last 50), which is never sent."""
         path = f"/api/issues/{issue_id}/activity"
         return self._parse_list(_ACTIVITY, await self._read(path), path)
+
+    async def list_cards(self, issue_id: str) -> list[PaperclipCard]:
+        """The question cards (issue-thread interactions) of one issue."""
+        path = f"/api/issues/{issue_id}/interactions"
+        response = await self._read(path)
+        try:
+            return _QUESTION_CARDS.validate_json(response.content)
+        except ValueError as error:
+            raise PaperclipError(f"unexpected answer from Paperclip for {path}") from error
+
+    async def answer_card(
+        self,
+        run: PaperclipRun,
+        work_item_id: str,
+        step: str,
+        issue_id: str,
+        card_id: str,
+        answer: CardResponseRequest,
+    ) -> None:
+        """Answer a question card inside one of Mandate's runs (Paperclip lets an agent answer a
+        `not_creator` card only with its own run id)."""
+        key = derive_idempotency_key(work_item_id, f"{step}:card")
+        path = f"/api/issues/{issue_id}/interactions/{card_id}/respond"
+        await self._write(run, path, key, answer)
 
     async def list_comments(self, issue_id: str) -> list[PaperclipComment]:
         path = f"/api/issues/{issue_id}/comments"

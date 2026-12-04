@@ -1,5 +1,6 @@
 """The question record the gate reads accepts the pin's record and refuses a display table alone;
-every step says never to ask a person directly, and an answer citing a card is caught."""
+every step says to ask an owner with a card a teammate can answer, and an answer citing a card is
+caught."""
 
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from src.engine.gates.readiness_rules import read_questions
 from src.business_services.lane.step_service import instructions_for
 from src.engine.lane.lane_rules import (
     CARD_ANSWER_PROBLEM,
-    NO_ASKING_RULE,
+    ASK_RULE,
     card_sourced_answers,
 )
 from src.engine.workflows.contract_rules import parse_contract
@@ -39,14 +40,13 @@ def test_a_display_table_alone_is_refused_with_a_reason_the_agent_can_act_on() -
     assert isinstance(read_questions(""), str)
 
 
-def test_every_step_says_never_to_ask_a_person_directly() -> None:
+def test_every_step_says_to_ask_an_owner_with_a_card_a_teammate_can_answer() -> None:
     for skill in ("write-outline", "write-prd", "run-readiness"):
         text = instructions_for(skill, "ab-12", "lane/ab-12", "meta", [], ["x.md"], None)
-        assert (
-            "Do not ask a person anything directly. Never use question cards or request_human_input."
-            in text
-        )
-    assert NO_ASKING_RULE.startswith("Do not ask a person anything directly.")
+        assert ASK_RULE in text
+    assert '"resolverPolicy": "not_creator"' in ASK_RULE
+    assert "Never use the request_human_input tool" in ASK_RULE
+    assert "never answer your own question" in ASK_RULE
 
 
 def test_an_answer_that_cites_a_card_or_interaction_is_caught_and_the_message_is_fixable() -> None:

@@ -65,11 +65,8 @@ def test_the_start_rule_says_open_points_in_artifacts_are_never_a_reason_to_esca
     assert "(for example a missing brief)" in text
 
 
-def test_builder_steps_never_defer_to_a_person_in_the_artifact_and_others_do_not_carry_it() -> None:
-    rule = (
-        "Never write 'ask a person' or defer a decision to a person in the artifact. Record each "
-        "unresolved point as an assumption with your recommended choice and confidence, or as an "
-        "open question for the lane's judge. Mandate's policy decides when a person is needed."
-    )
-    assert rule in _step("write-outline") and rule in _step("write-prd")
-    assert rule not in _step("run-readiness", author=False)
+def test_authors_and_judges_ask_an_owner_the_same_way_and_never_record_a_default() -> None:
+    for text in (_step("write-outline"), _step("write-prd"), _step("run-readiness", author=False)):
+        assert "QUESTIONS FOR AN OWNER" in text
+        assert "never answer your own question or write a default in its place" in text
+        assert "Record each unresolved point as an assumption" not in text

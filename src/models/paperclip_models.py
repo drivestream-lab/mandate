@@ -178,6 +178,35 @@ class PaperclipComment(_PaperclipRecord):
     created_at: datetime | None = None
 
 
+class CardOption(_PaperclipRecord):
+    id: str
+    label: str = ""
+
+
+class CardQuestion(_PaperclipRecord):
+    id: str
+    prompt: str = ""
+    options: tuple[CardOption, ...] = ()
+
+
+class CardPayload(_PaperclipRecord):
+    title: str | None = None
+    questions: tuple[CardQuestion, ...] = ()
+
+
+class PaperclipCard(_PaperclipRecord):
+    """An issue-thread interaction (a question card) as Paperclip holds it."""
+
+    id: str
+    kind: str
+    status: str
+    requested_resolver_policy: str | None = None
+    title: str | None = None
+    summary: str | None = None
+    created_by_agent_id: str | None = None
+    payload: CardPayload | None = None
+
+
 class QuestionAnswer(_PaperclipRecord):
     """The options chosen for one question."""
 
@@ -417,6 +446,19 @@ class ProjectRequest(PaperclipRequest):
 
     name: str
     description: str
+
+
+class CardAnswer(PaperclipRequest):
+    question_id: str
+    option_ids: tuple[str, ...] = ()
+    other_text: str | None = None
+
+
+class CardResponseRequest(PaperclipRequest):
+    """Answer a question card (the board's or an eligible agent's response)."""
+
+    answers: tuple[CardAnswer, ...]
+    summary_markdown: str | None = None
 
 
 class SkillEvaluationRequest(PaperclipRequest):
