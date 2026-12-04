@@ -343,6 +343,10 @@ class LaneService(BaseBusinessService):
         )
         if result.end is StepEndType.STALLED:
             return await self._wait(state, f"stalled: {result.detail}")
+        if result.end is StepEndType.RUN_FAILED:
+            # The agent's runs failed in Paperclip: retry the hop (it counts against max-attempts),
+            # then a person. The run detail is Mandate's, and is not a handoff problem to echo.
+            return await self._failed(pin, state, result.detail or "the agent's run failed")
         outcome_name, handoff, problem = self._read_handoff(pin, state, result.output)
         if handoff is not None and (bad := self._question_log_problem(pin, state, node, result)):
             return await self._failed(pin, state, bad, echo=bad)

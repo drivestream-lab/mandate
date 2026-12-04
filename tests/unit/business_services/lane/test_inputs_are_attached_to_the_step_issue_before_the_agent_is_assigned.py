@@ -1,3 +1,4 @@
+# pyright: reportPrivateUsage=false
 """The agent cannot see the item's branch, so each input file is attached to the step issue as a
 document under its input key before the assignment, once, and the assignment follows."""
 
@@ -99,3 +100,48 @@ async def test_every_input_is_attached_under_its_input_key_before_the_assignment
         f"{input_key('docs/readiness/ab-12/questions.md')}|"
         "Input: docs/readiness/ab-12/questions.md|- q1",
     ]
+
+
+class _FailingRuns(_Paperclip):
+    """Paperclip restarts a dying run: every run failed, one more is queued, the issue is open."""
+
+    def __init__(self, statuses: list[str]) -> None:
+        super().__init__()
+        self.statuses = statuses
+
+    async def get_issue(self, issue_id: str) -> PaperclipIssue:
+        return _issue("a1", IssueStatusType.IN_PROGRESS)
+
+    async def list_issue_runs(self, issue_id: str) -> list[Any]:
+        from src.models.paperclip_models import PaperclipRunRecord
+
+        return [
+            PaperclipRunRecord.model_validate({"runId": f"r{i}", "agentId": "a1", "status": status})
+            for i, status in enumerate(self.statuses)
+        ]
+
+
+def _waiting(paperclip: _Paperclip) -> StepService:
+    return StepService(
+        cast(Any, paperclip), cast(Any, _Ledger()), cast(Any, _Roles()), cast(Any, _Outputs()),
+        cast(Any, _Wiring()), LaneSettings(step_timeout_seconds=1, poll_seconds=0.05),
+    )  # fmt: skip
+
+
+async def test_failed_runs_that_keep_being_restarted_end_the_step_when_its_window_passes() -> None:
+    service = _waiting(_FailingRuns(["failed", "interrupted", "running"]))
+    end, detail = await service._wait("i1", "a1")
+    assert end is StepEndType.RUN_FAILED
+    assert "2 run(s) failed and none succeeded in the step window" in detail
+
+
+async def test_a_step_with_no_failed_run_is_stalled_not_failed() -> None:
+    end, _ = await _waiting(_FailingRuns(["running"]))._wait("i1", "a1")
+    assert end is StepEndType.STALLED
+    end, _ = await _waiting(_FailingRuns(["failed", "succeeded"]))._wait("i1", "a1")
+    assert end is StepEndType.STALLED  # a run succeeded: the agent just did not finish
+
+
+async def test_runs_that_all_failed_end_the_step_at_once() -> None:
+    end, detail = await _waiting(_FailingRuns(["failed", "timed_out"]))._wait("i1", "a1")
+    assert end is StepEndType.RUN_FAILED and detail == "the run ended timed_out"

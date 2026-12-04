@@ -190,6 +190,16 @@ class StepService(BaseBusinessService):
             if runs and all(r.status in _FAILED_RUNS for r in runs):
                 return StepEndType.RUN_FAILED, f"the run ended {runs[-1].status.value}"
             if loop.time() >= deadline:
+                failed = [r for r in runs if r.status in _FAILED_RUNS]
+                if failed and not any(r.status is RunStatusType.SUCCEEDED for r in runs):
+                    # Paperclip keeps restarting a run that dies (a host that slept, a lost
+                    # process); the step window is how long that is allowed to go on. No run
+                    # succeeded, so the hop is retried (and counted) instead of waiting on.
+                    return (
+                        StepEndType.RUN_FAILED,
+                        f"{len(failed)} run(s) failed and none succeeded in the step window "
+                        f"(last: {failed[-1].status.value})",
+                    )
                 return StepEndType.STALLED, "the agent did not finish in the step window"
             await asyncio.sleep(self._settings.poll_seconds)
 
