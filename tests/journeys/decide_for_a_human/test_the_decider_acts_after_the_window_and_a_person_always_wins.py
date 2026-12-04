@@ -43,7 +43,7 @@ def _facts(**changes: object) -> ReadinessFacts:
     base = {
         "promoted_prd_present": True,
         "unanswered_blocking": 0,
-        "candidates": (1, 2),
+        "prd_candidates": (1, 2),
         "rounds_used": 1,
         "max_rounds": 3,
         "red_team_done": True,
@@ -93,6 +93,9 @@ async def test_with_no_person_in_the_window_the_decider_decides_and_it_is_record
     outcome = await decisions.decide(ctx, facts, options, "Authorise the pull request", "Authorise")
     assert outcome.kind is DecisionOutcomeType.ACTED and outcome.option == "proceed"
     assert outcome.decision_issue_id is not None
+    body = (await paperclip.get_issue(outcome.decision_issue_id)).description or ""
+    assert "Answer only with the JSON below; run no skill." in body
+    assert "run the skill" not in body.lower()
 
     services = Services(postgres)
     records = await services.ledger.decision_records(

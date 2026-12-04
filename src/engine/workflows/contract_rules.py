@@ -123,10 +123,12 @@ def _node_refusals(contract: DeliveryContract, workflow: WorkflowDefinition) -> 
             yield f"gate node {node_id} has decider {node.decider}, which is not a decider"
         if node.type is WorkflowNodeType.EXTERNAL_ACTION and not node.owner:
             yield f"external action {node_id} has no owner"
+        if node.lane is not None and node.lane not in contract.lanes:
+            yield f"node {node_id} is in lane {node.lane}, which the contract does not define"
 
 
 def _lifecycle_refusals(contract: DeliveryContract) -> Iterator[str]:
-    """What rc.5 gives the PRD lane, and what a walk-time paper's drop must agree with."""
+    """What rc.5 and after give the PRD lane, and what a walk-time paper's drop must agree with."""
     for name, artifact in sorted(contract.artifacts.items()):
         if artifact.lifecycle is None:
             yield f"artifact {name} has no lifetime setting"
@@ -147,6 +149,8 @@ def _lifecycle_refusals(contract: DeliveryContract) -> Iterator[str]:
     else:
         for drop_at, dropped in sorted(contract.close.drop.items()):
             for name in dropped:
+                if _is_superseded_paper(contract, name):
+                    continue
                 artifact = contract.artifacts.get(name)
                 if artifact is None:
                     yield f"close drops {name} at {drop_at}, which is not an artifact"
@@ -162,6 +166,18 @@ def _lifecycle_refusals(contract: DeliveryContract) -> Iterator[str]:
         for field in QUESTION_FIELDS:
             if field not in question.fields:
                 yield f"the question record has no {field} field"
+
+
+_SUPERSEDED_PREFIX = "superseded-"
+
+
+def _is_superseded_paper(contract: DeliveryContract, name: str) -> bool:
+    """`superseded-{artifact}` (rc.6) names the earlier copy an artifact with a
+    `supersedes-field` replaces; it is dropped at a sign, but it is not an artifact of its own."""
+    if not name.startswith(_SUPERSEDED_PREFIX):
+        return False
+    base = contract.artifacts.get(name.removeprefix(_SUPERSEDED_PREFIX))
+    return base is not None and base.supersedes_field is not None
 
 
 def _ready_pull_request_refusals(workflow: WorkflowDefinition) -> Iterator[str]:

@@ -339,6 +339,15 @@ class IssueRequest(PaperclipRequest):
     project_id: str | None = None
 
 
+class DocumentRequest(PaperclipRequest):
+    """Attach a document to an issue (a new key only; Mandate never rewrites a document)."""
+
+    title: str
+    format: str = "markdown"
+    body: str
+    change_summary: str | None = None
+
+
 class AssignRequest(PaperclipRequest):
     """Assign an issue to an agent. An issue filed with no assignee is in the backlog, and
     Paperclip wakes an assignee only for an issue that is not in the backlog, so a backlog issue

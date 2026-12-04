@@ -19,7 +19,7 @@ _FACTS = st.builds(
     ReadinessFacts,
     promoted_prd_present=st.booleans(),
     unanswered_blocking=st.integers(0, 3),
-    candidates=st.sampled_from([(), (1,), (1, 2), (1, 2, 3), (1, 2, 3, 4)]),
+    prd_candidates=st.sampled_from([(), (1,), (1, 2), (1, 2, 3), (1, 2, 3, 4)]),
     rounds_used=st.integers(0, 4),
     max_rounds=st.just(3),
     red_team_done=st.booleans(),

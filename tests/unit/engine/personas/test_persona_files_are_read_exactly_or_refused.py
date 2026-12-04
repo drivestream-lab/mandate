@@ -85,13 +85,23 @@ def test_a_body_that_looks_like_frontmatter_or_a_command_changes_nothing() -> No
     assert persona.content == text
 
 
-def test_the_reviewed_v0_1_0_persona_files_are_unchanged() -> None:
+def test_the_reviewed_persona_files_are_unchanged() -> None:
     reviewed = {
         "product-manager.builder.md": "abe058b096e8bc6ff62ba5673b770d2b8fd1944bf1bfecf23f598c781b024ba8",
-        "product-manager.challenger.md": "1a05ba25d976be5f69fc49e1f2c50a4f983f99967ca6a0fcd8c5922fe9144ca0",
+        "product-manager.challenger.md": "dadc6cfb3514deb5af0cc5fdb184ae3476614aed9deb1cefebd03175291af9f3",
         "intent-decider.md": "285cafb81f3d1d36e81c06cc3c52a0da8898ce4d2c7d500f9906efe402a3d857",
     }
     files = {path.name: path.read_text(encoding="utf-8") for path in _PERSONAS.glob("*.md")}
     personas = load_personas(files, _ROLES)
     assert {p.file_name: p.content_hash for p in personas} == reviewed
-    assert {p.version for p in personas} == {"0.1.0"}
+    assert {p.file_name: p.version for p in personas} == {
+        "product-manager.builder.md": "0.1.0",
+        "product-manager.challenger.md": "0.1.1",  # converge across rounds, approved by KD
+        "intent-decider.md": "0.1.0",
+    }
+    challenger = next(p for p in personas if p.file_name == "product-manager.challenger.md")
+    assert (
+        "## Converging across rounds\nIn round 2 and later, first check that" in challenger.content
+    )
+    assert "- 0.1.1 (3 Dec 2026): converge across rounds, approved by KD." in challenger.content
+    assert "\u2014" not in challenger.content

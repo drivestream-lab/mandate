@@ -75,6 +75,22 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
     assert "readiness_facts" in kinds and kinds.count("decision") > decided
     await assert_nothing_twice(lane, item, done, token)
 
+    # Every issue Mandate filed for the walk tells the agent to follow the SKILL.md, never to run
+    # the skill (the pinned skills are user-invocable only).
+    filed = [
+        i
+        for i in await lane.paperclip.list_issues()
+        if f"Work item: {item}\n" in (i.description or "") and "\nStep: " in (i.description or "")
+    ]
+    assert filed
+    for issue in filed:
+        text = issue.description or ""
+        assert "run the skill" not in text.lower(), issue.title
+        if issue.title.startswith("Decide "):
+            assert "run no skill" in text or "do not run it" in text, issue.title
+        else:  # a step starts with the slash invocation and keeps the SKILL.md fallback
+            assert text.startswith("/") and "SKILL.md" in text, issue.title
+
     # The producers REVIEWERS compares the signer with are the agents of the hops, never the
     # decider: a decision issue is not a hop.
     producers = await ReviewersScopeService(

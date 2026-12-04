@@ -75,12 +75,19 @@ def offered_options(
     n_max: int,
     readiness_passed: bool = False,
     red_team_skip_allowed: bool = False,
+    readiness_outcome: str | None = None,
+    recommend: str | None = None,
+    recommend_n: int | None = None,
 ) -> tuple[BriefOption, ...]:
     """The options Mandate puts to the decider at this point, computed from typed facts only.
 
     Never offered: sign or authorise without a promoted PRD, any write or sign with an unanswered
     blocking question, promote of a lone un-red-teamed candidate, a revise past the round limit,
     a rival past n-max. `red-team: skip` appears only when policy allows it (v0 does not).
+
+    At the route after readiness the flow is the handoff's: the pin edge of `readiness_outcome` is
+    the only way on, so the decider may confirm it or escalate. It chooses among alternatives only
+    where the skill itself defines a choice, after a pass (red-team a rival, or promote).
     """
     escalate = _option(ESCALATE, "Stop and hand this to a person", "The item waits for a human")
     blocked = facts.unanswered_blocking > 0
@@ -91,8 +98,9 @@ def offered_options(
             return (_option(PROCEED, "Start this step", "The step's agent is assigned"), escalate)
         case DecisionPointType.OUTLINE_GATE:
             return (
-                _option(PASS, "Record the outline as decided", "The walk goes to write-prd"),
-                _option(SKIPPED, "Record the outline as skipped", "The walk goes to write-prd"),
+                _option(
+                    PASS, "Proceed: the outline gate records pass", "The walk goes to write-prd"
+                ),
                 escalate,
             )
         case DecisionPointType.AUTHORISE_ACTION:
@@ -111,7 +119,52 @@ def offered_options(
                 escalate,
             )
         case DecisionPointType.ROUTE_OUTCOME:
+            if readiness_outcome is not None:
+                return _edge_options(
+                    facts, readiness_outcome, n_max, red_team_skip_allowed, escalate,
+                    recommend, recommend_n,
+                )  # fmt: skip
             return _route_options(facts, n_max, readiness_passed, red_team_skip_allowed, escalate)
+
+
+def _edge_options(
+    facts: ReadinessFacts,
+    outcome: str,
+    n_max: int,
+    skip_allowed: bool,
+    escalate: BriefOption,
+    recommend: str | None = None,
+    recommend_n: int | None = None,
+) -> tuple[BriefOption, ...]:
+    """Where the handoff's outcome sends the walk, as the one option offered (plus escalate)."""
+    latest = max(facts.prd_candidates, default=0)
+    rounds_left = facts.rounds_used < facts.max_rounds
+    if outcome == "needs-input":
+        if not rounds_left:
+            return (escalate,)
+        return (_option(ANSWER, "Run readiness again so the challenger answers", "A new round starts"), escalate)  # fmt: skip
+    if outcome in ("findings", "pass") and recommend == "rival":
+        # A rival is a new candidate and starts its own rounds, so the rounds used on the lone
+        # candidate do not count against it.
+        if not latest or latest >= n_max or len(facts.prd_candidates) != 1:
+            return (escalate,)
+        return (_option(RIVAL_SHAPE, f"Draft the rival n={latest + 1}", "A rival is drafted"), escalate)  # fmt: skip
+    if outcome in ("findings", "pass") and recommend == "promote":
+        if recommend_n is None or recommend_n not in facts.prd_candidates:
+            return (escalate,)
+        if facts.unanswered_blocking > 0 or len(facts.prd_candidates) < 2:
+            return (escalate,)
+        return (_option(promote_option(recommend_n), f"Promote n={recommend_n}", "write-prd promotes n"), escalate)  # fmt: skip
+    if outcome == "findings":
+        if not rounds_left or not latest:
+            return (escalate,)
+        return (_option(REVISE, f"Revise n={latest}", "write-prd folds the answers"), escalate)
+    if outcome == "pass":
+        if facts.unanswered_blocking > 0:
+            return (escalate,)
+        chosen = _route_options(facts, n_max, True, skip_allowed, escalate)
+        return tuple(o for o in chosen if o.option_id not in (REVISE, ANSWER))
+    return (escalate,)
 
 
 def _route_options(
@@ -129,8 +182,8 @@ def _route_options(
             escalate,
         )
     options: list[BriefOption] = []
-    latest = max(facts.candidates, default=0)
-    lone = len(facts.candidates) == 1
+    latest = max(facts.prd_candidates, default=0)
+    lone = len(facts.prd_candidates) == 1
     if facts.rounds_used < facts.max_rounds and latest:
         options.append(_option(REVISE, f"Revise n={latest}", "write-prd folds the answers"))
     if latest and latest < n_max and lone and not facts.red_team_done:
@@ -140,7 +193,7 @@ def _route_options(
     if lone and not facts.red_team_done and skip_allowed:
         options.append(_option(RED_TEAM_SKIP, "Skip the red team", "The PM records a skip"))
     if not lone or facts.red_team_done:
-        for n in facts.candidates:
+        for n in facts.prd_candidates:
             options.append(_option(promote_option(n), f"Promote n={n}", "write-prd promotes n"))
     if readiness_passed and facts.promoted_prd_present:
         options.append(_option(PROCEED, "Follow the pass edge", "The PR action is next"))
@@ -165,13 +218,15 @@ def call_refusal(
     if option in (SIGN, PROCEED) and point is DecisionPointType.SIGN_GATE:
         if not facts.promoted_prd_present:
             return RefusalType.UNPROMOTED_PRD
-    if option == SIGN or promoted_n(option) is not None or option == REVISE:
+    # Only a sign and a promote wait for the blocking questions: a revise is how their answers are
+    # folded in, and a hop's own outcome is routed whatever is still open.
+    if option == SIGN or promoted_n(option) is not None:
         if facts.unanswered_blocking > 0:
             return RefusalType.UNANSWERED_BLOCKING
     if (n := promoted_n(option)) is not None:
-        if n not in facts.candidates:
+        if n not in facts.prd_candidates:
             return RefusalType.NOT_OFFERED
-        if len(facts.candidates) == 1 and not facts.red_team_done:
+        if len(facts.prd_candidates) == 1 and not facts.red_team_done:
             return RefusalType.RED_TEAM_REQUIRED
     return None
 

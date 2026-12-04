@@ -172,7 +172,7 @@ async def test_agents_enrolled_by_onboarding_pass_the_role_check_and_get_the_fir
             # service. The agent has no model login here, so the step window passes unanswered.
             result = await provide_service(StepService).run(
                 str(uuid.uuid4()), programme, "product-manager", builder, "write-outline", 1,
-                "write-outline", "Run the skill `write-outline`", [],
+                "write-outline", "Carry out the pinned skill `write-outline`", [],
             )  # fmt: skip
             # No login: the run either fails at once or never ends; either way the step was
             # assigned to the enrolled builder, which is what is proved here.

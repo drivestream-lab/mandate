@@ -20,12 +20,13 @@ from src.business_services.gates.artifact_digest_reading import recompute_digest
 from src.business_services.gates.gate_decision_check_service import ReadinessRequirement
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
+from src.business_services.lane.item_files import read_item_files
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
 from src.business_services.release.merge_service import MergeService, MergeStateType
 from src.engine.gates.merge_rules import APPROVE_CHOICE, merge_decision_record
 from src.engine.lane.decision_rules import AllowedStamp, offered_options
-from src.engine.lane.lane_rules import visit_cap
+from src.engine.lane.lane_rules import BRIEF_INPUT, brief_document, visit_cap
 from src.engine.workflows.contract_rules import readiness_paths
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -104,6 +105,7 @@ class PrdGateService(BaseBusinessService):
         stamp: VersionStamp,
         allowed: AllowedStamp,
         visit: int,
+        brief: str | None = None,
     ) -> GateResult:
         if state.pr_number is None:
             return GateResult(False, "the gate has no pull request")
@@ -122,9 +124,12 @@ class PrdGateService(BaseBusinessService):
         head2 = drop.sha if drop is not None else head1
         files = await self._forge_github.read_tree_files(meta_repo, head2)
         facts = ReadinessFacts(
+            promoted_prd_path=paths.prd_path if paths.prd_path in files else None,
+            question_log_present=paths.questions_path in files,
+            committed_at=head2,
             promoted_prd_present=paths.prd_path in files,
             unanswered_blocking=recorded.unanswered_blocking,
-            candidates=(),
+            prd_candidates=(),
             rounds_used=max(state.rounds.values(), default=0),
             max_rounds=pin.workflow.defaults.max_rounds or pin.contract.defaults.max_rounds or 1,
             red_team_done=True,
@@ -140,6 +145,10 @@ class PrdGateService(BaseBusinessService):
             f"Whether to sign the prd gate for {state.initiative_id} on {head2}",
             "Sign the PRD gate",
             stamp_check=True, allowed=allowed,
+            inputs={
+                **({BRIEF_INPUT: brief_document(brief)} if brief else {}),
+                **await read_item_files(self._forge_github, meta_repo, head2, state.initiative_id),
+            },
         )  # fmt: skip
         if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != "sign":
             return GateResult(

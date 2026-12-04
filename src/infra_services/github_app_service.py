@@ -60,6 +60,8 @@ from src.models.signoff_models import (
 logger = get_logger()
 
 _TOKEN_REUSE_SECONDS = 50 * 60
+_TOKEN_REFRESH_MARGIN_SECONDS = 5 * 60
+"""A token with less than this left is replaced before use."""
 _STATUS_DESCRIPTION_LIMIT = 140
 _MAX_PULL_PAGES = 20
 _READ_ATTEMPTS = 3
@@ -87,6 +89,7 @@ class _Record(BaseModel):
 
 class _Token(_Record):
     token: str
+    expires_at: datetime | None = None
 
     def __repr__(self) -> str:
         return "_Token(<redacted>)"
@@ -402,7 +405,9 @@ class GitHubAppService(BaseInfraService):
         self._settings = settings if settings is not None else GitHubAppSettings.get_instance()
         self._client: httpx.AsyncClient | None = None
         self._token: str | None = None
-        self._token_at = 0.0
+        self._token_expires_at = 0.0
+        """Wall-clock time (epoch seconds) the token stops working; wall-clock on purpose, because a
+        monotonic clock stops while the host sleeps and a long-lived worker would trust a dead token."""
 
     @property
     def is_initialised(self) -> bool:
@@ -426,6 +431,7 @@ class GitHubAppService(BaseInfraService):
             await self._client.aclose()
             self._client = None
         self._token = None
+        self._token_expires_at = 0.0
 
     async def installation_token(self) -> str:
         """A current installation token, for the services that read GitHub on Mandate's behalf."""
@@ -1034,7 +1040,10 @@ class GitHubAppService(BaseInfraService):
         )
 
     async def _token_for_calls(self) -> str:
-        if self._token is not None and time.monotonic() - self._token_at < _TOKEN_REUSE_SECONDS:
+        if (
+            self._token is not None
+            and time.time() < self._token_expires_at - _TOKEN_REFRESH_MARGIN_SECONDS
+        ):
             return self._token
         client = self._ready()
         app_jwt = self._app_jwt()
@@ -1043,9 +1052,19 @@ class GitHubAppService(BaseInfraService):
             f"/app/installations/{installation}/access_tokens", headers=_headers(app_jwt)
         )
         self._raise_for_status(response, "installation token")
-        self._token = self._parse(_Token, response).token
-        self._token_at = time.monotonic()
+        parsed = self._parse(_Token, response)
+        self._token = parsed.token
+        self._token_expires_at = (
+            parsed.expires_at.timestamp()
+            if parsed.expires_at is not None
+            else time.time() + _TOKEN_REUSE_SECONDS
+        )
         return self._token
+
+    def _forget_token(self) -> None:
+        """Drop the cached token so the next call asks GitHub for a new one."""
+        self._token = None
+        self._token_expires_at = 0.0
 
     async def _get(self, path: str, params: dict[str, int | str] | None = None) -> httpx.Response:
         response = await self._send("GET", path, params, None, True)
@@ -1067,6 +1086,7 @@ class GitHubAppService(BaseInfraService):
         attempts = _READ_ATTEMPTS if repeatable else 1
         error: httpx.HTTPError | None = None
         response: httpx.Response | None = None
+        refreshed = False
         for _ in range(attempts):
             try:
                 response = await self._ready().request(
@@ -1079,6 +1099,22 @@ class GitHubAppService(BaseInfraService):
             except httpx.TransportError as caught:
                 error, response = caught, None
                 continue
+            if response.status_code == 401 and not refreshed:
+                # The token was refused (revoked, or expired while the worker slept): get a new
+                # one and send the same call once more. A 401 means nothing was processed.
+                refreshed = True
+                self._forget_token()
+                try:
+                    response = await self._ready().request(
+                        method,
+                        path,
+                        params=params,
+                        json=body,
+                        headers=_headers(await self._token_for_calls()),
+                    )
+                except httpx.TransportError as caught:
+                    error, response = caught, None
+                    continue
             if response.status_code < 500:
                 return response
         if response is not None:

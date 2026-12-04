@@ -78,13 +78,46 @@ class CallOptionType(StrEnum):
     RED_TEAM_SKIP = "red-team: skip"
 
 
+class ReadinessCall(_Frozen):
+    """What run-readiness recommends, read from its report manifest (never from its prose): the
+    latest candidate's handover, the red-team verdict, and what comes next (answer, revise, rival
+    or promote), for which n."""
+
+    handover: str
+    red_team: str
+    recommend: str
+    n: int = Field(ge=1)
+
+
+class PresentFiles(_Frozen):
+    """Which of the item's papers exist on its branch, by name."""
+
+    outline_present: bool
+    outline_path: str | None
+    prd_candidate_paths: tuple[str, ...]
+    promoted_prd_path: str | None
+    question_log_present: bool
+
+
 class ReadinessFacts(_Frozen):
     """What Mandate computed about the PRD before a decision. The decider is shown these facts and
     never the raw files; an option that would break a hard rule is never offered."""
 
     promoted_prd_present: bool
     unanswered_blocking: int = Field(ge=0)
-    candidates: tuple[int, ...] = ()
+    prd_candidates: tuple[int, ...] = ()
+    """The numbers of the PRD candidates that exist (docs/prd/{id}/{n}.md). It says nothing about
+    the outline, which is `outline_present`."""
+    outline_present: bool = False
+    outline_path: str | None = None
+    prd_candidate_paths: tuple[str, ...] = ()
+    promoted_prd_path: str | None = None
+    question_log_present: bool = False
+    outline_dropped_by_contract: bool = False
+    """True when the outline is absent because the contract drops it once write-prd has run
+    (close.drop write-prd: [outline]); its absence is then expected, not a gap in the source chain."""
+    committed_at: str = ""
+    """The commit these facts were computed at: the branch tip when the decision was asked."""
     rounds_used: int = Field(ge=0)
     max_rounds: int = Field(ge=1)
     red_team_done: bool = False
@@ -193,7 +226,10 @@ class LaneState(_Frozen):
     item_issue_id: str
     node: str
     phase: str = "start"
-    """`start` runs the node; `route` is the decision after run-readiness about where to go."""
+    """`start` runs the node; `route` is the decision after run-readiness about where to go;
+    `answer` is the PM's turn: Mandate's policy answers the open blocking questions, one a block."""
+    answered: int = 0
+    """How many questions the PM's turn has answered on this item (each is its own decision)."""
     meta_repo: str = ""
     skills_repo: str = ""
     skills_ref: str = ""
@@ -210,6 +246,10 @@ class LaneState(_Frozen):
     """Readiness question rounds used per candidate n."""
     attempts: dict[str, int] = Field(default_factory=dict)
     """Retries per node after a failed outcome."""
+    problems: dict[str, str] = Field(default_factory=dict)
+    """Per node, why Mandate refused the last handoff; quoted to the agent on the retry."""
+    recommend: ReadinessCall | None = None
+    """The validated readiness recommendation the route decision confirms; cleared once routed."""
     pending_mode: str | None = None
     """The write-prd mode the last call chose: `draft n=2`, `revise n=1` or `promote n=2`."""
     last_outcome: str | None = None
