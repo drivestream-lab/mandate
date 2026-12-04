@@ -23,6 +23,7 @@ from src.configs.lane_settings import LaneSettings
 from src.engine.lane.lane_rules import (
     HANDOFF_DOCUMENT_KEY,
     ASK_RULE,
+    owner_rule,
     document_key,
     input_key,
 )
@@ -292,9 +293,10 @@ def teammate_instructions(
     """What a teammate is told when it answers a question as the decision's owner (W2-T5)."""
     lines = [
         f"You are the {role} ({stance}) on this team, answering a question a teammate asked while "
-        f"working on {initiative}, as the owner of the decision. Answer it the way the owner "
-        "would: pick the option that best serves the brief and the item, or give your own words, "
-        "and say why in one or two sentences.",
+        f"working on {initiative}. You are a {role} of this programme and own this decision: "
+        "decide it. Pick the option that best serves the brief and the item, or give your own "
+        f"words. Never defer to a separate '{role} person' or say one must confirm; a person "
+        "takes part only through Mandate's window.",
         "Your working folder holds the item's files, read only: read what you need, but do not "
         "edit anything and do not run git.",
         "If the asker reports a blocker instead of asking, tell it how to go on, in your own "
@@ -352,6 +354,7 @@ def instructions_for(
     problem: str | None = None,
     author: bool = False,
     desk: str | None = None,
+    owners: tuple[str, ...] = (),
 ) -> str:
     """The text the agent is given. Its first line is the slash invocation, `/<skill> <initiative>`,
     exactly what a person would type: Mandate, the orchestrator, starts the skill. Then the
@@ -386,7 +389,7 @@ def instructions_for(
             f"{problem}. Fix exactly that and nothing else.",
         ]
     del author  # an author and a judge ask an owner the same way
-    lines += [ASK_RULE, ""]
+    lines += [*([owner_rule(owners)] if owners else []), ASK_RULE, ""]
     if desk:
         lines += [
             "Write the result in your working folder: these are the files this step may write",

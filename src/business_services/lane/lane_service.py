@@ -109,15 +109,8 @@ from src.models.work_item_models import WorkItemStart, WorkItemStop
 HOLD_LABEL_COLOR = "#D73A4A"
 MAX_ANSWERS_PER_STEP = 12
 """Questions one step may ask before it stops for a person (the skills cap theirs at 10)."""
-MAX_REASKS = 2
 MAX_BLOCKERS = 2
 _TURN_STOPPED = frozenset({IssueStatusType.BLOCKED, IssueStatusType.IN_REVIEW})
-REASK_TEXT = (
-    "Mandate: your question card can be answered only by a person (the request_human_input tool "
-    "makes such cards). Ask it again as the step says: open a card with your Paperclip API tool, "
-    "kind ask_user_questions with resolverPolicy not_creator, so the decision's owner on the "
-    "team can answer it. Then end your turn."
-)
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
@@ -388,6 +381,7 @@ class LaneService(BaseBusinessService):
                 state.problems.get(state.node),
                 author=_is_author(pin, node, skill),
                 desk=desk,
+                owners=_lane_personas(pin, node),
             ),
             [] if desk else allowed,
             input_files,
@@ -765,23 +759,27 @@ class LaneService(BaseBusinessService):
         the card with the teammate's answer inside a Delivery Coordinator run, which wakes the
         asker. A human-only card is sent back to be asked again. A turn that neither finishes
         nor asks stops the step for a person."""
-        asked = {"answers": 0, "reasks": 0, "blockers": 0}
+        asked = {"answers": 0, "blockers": 0}
+        noticed: set[str] = set()
 
         async def on_turn(issue_id: str) -> str | None:
             cards = await self._paperclip.list_cards(issue_id)
             comments = await self._paperclip.list_comments(issue_id)
             reading = read_turn(cards, comments, asker)
             step = f"{state.node}:{visit}"
-            if reading.kind is TurnKindType.HUMAN_ONLY_CARD:
-                asked["reasks"] += 1
-                if asked["reasks"] > MAX_REASKS:
-                    return "the agent keeps asking with a card only a person can answer"
-                run = await self._paperclip.open_run(
-                    state.work_item_id, f"{step}:reask{asked['reasks']}"
-                )
-                await self._paperclip.post_comment(
-                    run, state.work_item_id, f"{step}:reask{asked['reasks']}", issue_id, REASK_TEXT
-                )
+            if reading.kind is TurnKindType.HUMAN_ONLY_CARD and reading.card is not None:
+                # The agent judged that a person must decide: an escalation. A notice goes on the
+                # item once per card, and the step waits; the person's answer wakes the agent.
+                if reading.card.id not in noticed:
+                    noticed.add(reading.card.id)
+                    key = f"{step}:person-{reading.card.id[:12]}"
+                    run = await self._paperclip.open_run(state.work_item_id, key)
+                    await self._paperclip.post_comment(
+                        run, state.work_item_id, key, state.item_issue_id,
+                        f"A person is asked: the {state.node} step's agent opened a card for a "
+                        f"person (\"{(reading.card.title or '')[:120]}\"). Answer it on the step's "
+                        "issue; the step waits for you.",
+                    )  # fmt: skip
                 return None
             if reading.kind is TurnKindType.OTHER:
                 issue = await self._paperclip.get_issue(issue_id)
@@ -1125,6 +1123,12 @@ def _node(pin: PinnedContract, node_id: str) -> WorkflowNode:
 
 def _skill_of(node: WorkflowNode, node_id: str) -> str:
     return node.skill or node_id
+
+
+def _lane_personas(pin: PinnedContract, node: WorkflowNode) -> tuple[str, ...]:
+    """The personas of the node's lane in the contract: the owners of its decisions."""
+    lane = pin.contract.lanes.get(node.lane or "")
+    return lane.personas if lane else ()
 
 
 def _is_author(pin: PinnedContract, node: WorkflowNode, skill: str) -> bool:

@@ -68,5 +68,15 @@ def test_the_start_rule_says_open_points_in_artifacts_are_never_a_reason_to_esca
 def test_authors_and_judges_ask_an_owner_the_same_way_and_never_record_a_default() -> None:
     for text in (_step("write-outline"), _step("write-prd"), _step("run-readiness", author=False)):
         assert "QUESTIONS FOR AN OWNER" in text
-        assert "never answer your own question or write a default in its place" in text
+        assert "Never answer your own question or write a default in its place" in text
         assert "Record each unresolved point as an assumption" not in text
+
+
+def test_the_agents_are_told_they_own_the_lanes_decisions_and_never_defer_to_a_person() -> None:
+    from src.business_services.lane.step_service import instructions_for as step
+
+    text = step(
+        "write-prd", "ab-12", "lane/ab-12", "meta", [], ["x.md"], None, owners=("product-manager",)
+    )
+    assert "you and your teammates are the product-managers of this programme" in text
+    assert "Never defer to a separate 'product-manager person'" in text

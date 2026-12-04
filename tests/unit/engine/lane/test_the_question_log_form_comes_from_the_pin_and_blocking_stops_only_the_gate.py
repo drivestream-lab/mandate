@@ -45,8 +45,8 @@ def test_every_step_says_to_ask_an_owner_with_a_card_a_teammate_can_answer() -> 
         text = instructions_for(skill, "ab-12", "lane/ab-12", "meta", [], ["x.md"], None)
         assert ASK_RULE in text
     assert '"resolverPolicy": "not_creator"' in ASK_RULE
-    assert "Never use the request_human_input tool" in ASK_RULE
-    assert "never answer your own question" in ASK_RULE
+    assert "Never answer your own question" in ASK_RULE
+    assert "Only when you judge that a person must decide" in ASK_RULE and "rare" in ASK_RULE
 
 
 def test_an_answer_that_cites_a_card_or_interaction_is_caught_and_the_message_is_fixable() -> None:

@@ -8,7 +8,7 @@ nothing here names a node, a skill or a label of its own except as a test of wha
 import hashlib
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import cast
 
 import yaml
@@ -438,21 +438,35 @@ def artifacts_present(
 
 
 ASK_RULE = (
-    "QUESTIONS FOR AN OWNER: when the skill has you ask the PM (or any decision's owner) a "
-    "question, ask it on THIS issue as the skill says, one question per turn: post the question's "
-    "full body as a comment, then open one question card with your Paperclip API tool: POST "
+    "QUESTIONS FOR AN OWNER: when the skill has you ask the owner of a decision a question, ask "
+    "it on THIS issue as the skill says, one question per turn: post the question's full body as "
+    "a comment, then open one question card with your Paperclip API tool: POST "
     '/api/issues/<this issue\'s id>/interactions with a JSON body {"kind": '
     '"ask_user_questions", "resolverPolicy": "not_creator", "continuationPolicy": '
     '"wake_assignee", "idempotencyKey": "<issue id>-q<n>", "title": "Q<n> of <total>: '
     '<short title>", "payload": {"version": 1, "title": "<same>", "questions": [{"id": '
     '"q<n>", "prompt": "<the question>", "selectionMode": "single", "required": true, '
     '"options": [{"id": "A", "label": "A: <what happens>. Pros: <...>. Cons: <...>"}]}]}}. '
-    "Never use the request_human_input tool for this (its cards reach only people) and never "
-    "answer your own question or write a default in its place. End your turn after asking; the "
-    "owner's answer arrives on the card and wakes you, and you go on from there."
+    "Your teammate answers it as the owner. Never answer your own question or write a default "
+    "in its place. End your turn after asking; the answer arrives on the card and wakes you. "
+    "Only when you judge that a person must decide (for example, to override a material finding "
+    "of the lane's judge), open the card with your request_human_input tool instead and say why "
+    "in it; Mandate then waits for a person. That should be rare."
 )
 """How an agent asks a decision's owner (W2-T5): on its step's thread, with a card a teammate of
-the owner's persona may answer, never one only a person can."""
+the owner's persona may answer; a card for a person only when the agent judges a person must
+decide."""
+
+
+def owner_rule(owners: Sequence[str]) -> str:
+    """Who owns the lane's decisions, from the contract's lane personas: the agents themselves."""
+    names = " and ".join(dict.fromkeys(owners))
+    return (
+        f"YOU ARE THE OWNER: you and your teammates are the {names}s of this programme and own "
+        f"the decisions the contract gives the {names}. Decide as the owner. Never defer to a "
+        f"separate '{names} person' or write that one must confirm; a person takes part only "
+        "through Mandate's notice and window, or a card you open for a person on purpose."
+    )
 
 
 _CARD_SOURCE = re.compile(
