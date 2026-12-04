@@ -30,9 +30,17 @@ from src.business_services.programmes.programme_from_meta_service import (
     RepositoryAccessError,
 )
 from src.business_services.roles.role_service import RoleService
+from src.configs.desk_settings import DeskSettings
 from src.configs.fleet_settings import FleetSettings
 from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.engine.fleet.hire_rules import enrolment_decision, hire_digest, skills_digest
+from src.engine.fleet.desk_rules import (
+    programme_org,
+    desk_drift,
+    desk_specs,
+    harness_config_path,
+    harness_repos,
+)
 from src.engine.fleet.lane_rules import (
     HarnessPin,
     check_pin,
@@ -109,6 +117,8 @@ from src.models.fleet_models import (
 )
 from src.models.kernel_models import VersionStamp
 from src.models.provisioning_models import (
+    CreateDeskProjectRequest,
+    DeskWorkspaceRequest,
     UpdateAgentRequest,
     AgentDetail,
     AgentFlagsRequest,
@@ -174,6 +184,10 @@ class _ProgrammeFile(BaseModel):
     programme_slug: str
 
 
+DESK_BASE_BRANCH = "develop"
+"""The branch a desk is cloned at; the forge moves it to the item's branch before each step."""
+
+
 @dataclass(frozen=True)
 class _Inputs:
     """What the job reads from the meta repo and the pinned skills release, at one commit."""
@@ -199,6 +213,7 @@ class FleetOnboardingService(BaseBusinessService):
         postgres: PostgresService,
         stamp: VersionStamp,
         settings: FleetSettings | None = None,
+        desks: DeskSettings | None = None,
     ) -> None:
         super().__init__()
         self._paperclip = provisioning
@@ -209,6 +224,7 @@ class FleetOnboardingService(BaseBusinessService):
         self._postgres = postgres
         self._stamp = stamp
         self._settings = settings if settings is not None else FleetSettings.get_instance()
+        self._desks = desks if desks is not None else DeskSettings.get_instance()
 
     # Registering ---------------------------------------------------------------------------
 
@@ -476,6 +492,9 @@ class FleetOnboardingService(BaseBusinessService):
         # 8. Runtime ready: a report only. A failure waits for a person; nothing is resumed.
         await self._runtime_ready(company, inputs.catalogue)
         await self._beat(job)
+        # 8b. The desks: one project per programme repo whose workspace is its shared checkout.
+        await self._ensure_desks(record)
+        await self._beat(job)
         # 9. Hire records.
         hires: dict[str, str] = {}
         for planned in plan.agents:
@@ -569,6 +588,48 @@ class FleetOnboardingService(BaseBusinessService):
             for path in sorted(root.glob("*.md"))
         }
         return catalogue, personas
+
+    # Step 8b -------------------------------------------------------------------------------
+
+    async def _ensure_desks(self, record: OnboardingRecord) -> None:
+        """Create each desk project that is missing, and put back the workspace of one that
+        drifted, in place. Desks are off when no desk root is set."""
+        root = self._desks.root
+        if root is None:
+            return
+        meta, commit = record.meta_repo, record.meta_commit
+        org = programme_org(await self._repositories.read_file(meta, PROGRAMME_CONFIG_PATH, commit))
+        try:
+            harness = await self._repositories.read_file(meta, harness_config_path(org), commit)
+        except RepositoryAccessError:
+            harness = None
+        specs = desk_specs(
+            record.programme, meta, harness_repos(harness), str(root), org, DESK_BASE_BRANCH
+        )
+        projects = {p.name: p for p in await self._paperclip.desk_projects(record.company_id)}
+        for spec in specs:
+            project = projects.get(spec.repo)
+            drift = desk_drift(spec, project)
+            workspace = DeskWorkspaceRequest(
+                name=spec.repo, cwd=spec.cwd, repo_url=spec.repo_url, repo_ref=spec.ref
+            )
+            if project is None:
+                await self._paperclip.create_desk_project(
+                    record.company_id,
+                    CreateDeskProjectRequest(
+                        name=spec.repo,
+                        description=f"The shared desk of {spec.repo} for {record.programme}",
+                        workspace=workspace,
+                    ),
+                )
+            elif drift and project.primary is not None:
+                await self._paperclip.update_desk_workspace(
+                    project.id, project.primary.id, workspace
+                )
+            elif drift:
+                raise FleetRefusedError(
+                    FleetRefusalType.INPUTS_UNREADABLE, f"desk {spec.repo} has no primary workspace"
+                )
 
     # Step 2 --------------------------------------------------------------------------------
 

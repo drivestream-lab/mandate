@@ -238,3 +238,39 @@ class AiAccountWire(_Wire):
     method: str
     ownership: str
     status: str
+
+
+class DeskWorkspace(_Wire):
+    """A project workspace as Paperclip reports it: where its agents work."""
+
+    id: str
+    cwd: str | None = None
+    repo_url: str | None = None
+    repo_ref: str | None = None
+    is_primary: bool = False
+
+
+class DeskProject(_Wire):
+    """A project with its workspaces; Mandate keeps one per programme repo (a desk)."""
+
+    id: str
+    name: str
+    workspaces: tuple[DeskWorkspace, ...] = ()
+
+    @property
+    def primary(self) -> DeskWorkspace | None:
+        return next((w for w in self.workspaces if w.is_primary), None)
+
+
+class DeskWorkspaceRequest(_Request):
+    name: str
+    cwd: str
+    repo_url: str
+    repo_ref: str
+    is_primary: bool = True
+
+
+class CreateDeskProjectRequest(_Request):
+    name: str
+    description: str
+    workspace: DeskWorkspaceRequest

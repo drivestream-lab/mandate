@@ -22,6 +22,9 @@ from src.infra_services.paperclip_service import PaperclipError, check_release
 from src.logging import get_logger
 from src.models.paperclip_models import PaperclipHealth, SkillPolicy
 from src.models.provisioning_models import (
+    CreateDeskProjectRequest,
+    DeskProject,
+    DeskWorkspaceRequest,
     AdapterTestReport,
     AdapterTestRequest,
     AgentDetail,
@@ -56,6 +59,7 @@ M = TypeVar("M", bound=BaseModel)
 _OBJECT = TypeAdapter(dict[str, JsonValue])
 _SKILLS = TypeAdapter(list[CompanySkill])
 _RULES = TypeAdapter(list[dict[str, JsonValue]])
+_DESK_PROJECTS = TypeAdapter(tuple[DeskProject, ...])
 
 
 class ProvisioningError(PaperclipError):
@@ -255,6 +259,31 @@ class PaperclipProvisioningService(BaseInfraService):
             "POST", path, content=AdapterTestRequest(adapter_config=config).to_json()
         )
         return self._validate(AdapterTestReport, await self._json(response), path)
+
+    async def desk_projects(self, company_id: str) -> tuple[DeskProject, ...]:
+        """The company's projects with their workspaces (the board API)."""
+        path = f"/api/companies/{company_id}/projects"
+        response = await self._send("GET", path)
+        try:
+            return _DESK_PROJECTS.validate_json(response.content)
+        except ValidationError as error:
+            raise ProvisioningError(response.status_code, path, "not a project list") from error
+
+    async def create_desk_project(
+        self, company_id: str, request: CreateDeskProjectRequest
+    ) -> DeskProject:
+        path = f"/api/companies/{company_id}/projects"
+        return self._validate(
+            DeskProject,
+            await self._json(await self._send("POST", path, content=request.to_json())),
+            path,
+        )
+
+    async def update_desk_workspace(
+        self, project_id: str, workspace_id: str, request: DeskWorkspaceRequest
+    ) -> None:
+        path = f"/api/projects/{project_id}/workspaces/{workspace_id}"
+        await self._send("PATCH", path, content=request.to_json())
 
     async def read_workspace_file(self, issue_id: str, path: str) -> str | None:
         """A file of the issue's runtime workspace, by the board key and read only.
