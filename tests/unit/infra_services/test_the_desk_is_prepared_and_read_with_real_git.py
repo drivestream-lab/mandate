@@ -2,6 +2,7 @@
 real repositories in a temporary folder: a bare origin with a develop branch and a submodule, and a
 second clone that plays the forge App's commits."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -16,8 +17,10 @@ _ENV = ["-c", "protocol.file.allow=always", "-c", "user.name=t", "-c", "user.ema
 
 
 def _git(cwd: Path, *args: str) -> str:
+    # A git hook runs these tests with GIT_DIR and friends set; they must never reach this git.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     return subprocess.run(
-        ["git", *_ENV, *args], cwd=cwd, check=True, capture_output=True, text=True
+        ["git", *_ENV, *args], cwd=cwd, check=True, capture_output=True, text=True, env=env
     ).stdout
 
 
@@ -92,6 +95,20 @@ async def test_the_next_prepare_takes_the_forge_apps_commit_and_drops_leftovers(
     assert (desk / "docs.md").read_text() == "committed by the App\n"
     assert not (desk / "stray.md").exists()
     assert (await service.changes("prog", "meta")).files == {}
+
+
+async def test_an_inherited_git_dir_never_points_the_desk_at_another_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _origin(tmp_path)
+    decoy = tmp_path / "decoy.git"
+    _git(tmp_path, "init", "-q", "--bare", str(decoy))
+    monkeypatch.setenv("GIT_DIR", str(decoy))
+    service = _service(tmp_path)
+    await service.prepare("prog", "org", "meta", "develop", "lane/ab-12")
+    desk = service.path("prog", "meta")
+    assert (desk / "README.md").exists()
+    assert _git(decoy, "for-each-ref").strip() == ""
 
 
 async def test_a_name_that_is_not_plain_is_refused_and_a_failed_git_names_the_command(

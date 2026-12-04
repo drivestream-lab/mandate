@@ -149,8 +149,9 @@ class DeskService(BaseInfraService):
                 continue
 
     async def _git(self, cwd: Path, token: str | None, *args: str) -> str:
+        # Inherited GIT_* variables (a hook's GIT_DIR, say) would point git at another repository.
         env = {
-            **os.environ,
+            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_CONFIG_COUNT": "2",
             "GIT_CONFIG_KEY_0": "safe.directory",
