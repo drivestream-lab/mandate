@@ -157,6 +157,14 @@ def answer_summary(by: str, answer: TeammateAnswer, recommended: str | None) -> 
     return "\n".join(lines)[:4000]
 
 
+def takes_own_words(card: PaperclipCard | None) -> bool:
+    """Whether the card's first question offers an own-words option."""
+    questions = card.payload.questions if card and card.payload else ()
+    return bool(questions) and any(
+        "custom" in o.id or o.id == CUSTOM_ANSWER for o in questions[0].options
+    )
+
+
 def option_ids(card: PaperclipCard | None) -> tuple[str, ...]:
     """The ids of the card's first question's options, without the own-words option."""
     questions = card.payload.questions if card and card.payload else ()

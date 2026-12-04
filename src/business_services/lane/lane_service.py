@@ -58,6 +58,7 @@ from src.engine.lane.lane_rules import (
     visit_cap,
 )
 from src.engine.lane.turn_rules import (
+    takes_own_words,
     TeammateAnswer,
     answer_summary,
     asker_recommendation,
@@ -110,6 +111,7 @@ HOLD_LABEL_COLOR = "#D73A4A"
 MAX_ANSWERS_PER_STEP = 12
 """Questions one step may ask before it stops for a person (the skills cap theirs at 10)."""
 MAX_BLOCKERS = 2
+MAX_ANSWER_ATTEMPTS = 2
 _TURN_STOPPED = frozenset({IssueStatusType.BLOCKED, IssueStatusType.IN_REVIEW})
 _SLUG = re.compile(r"[^a-z0-9]+")
 
@@ -833,16 +835,30 @@ class LaneService(BaseBusinessService):
         question = question_text(reading, comments, asker)
         recommended = asker_recommendation(reading, comments, asker)
         others = option_ids(reading.card)
+        own_words = reading.card is None or takes_own_words(reading.card)
         brief = await self._brief_text(state)
-        raw = await self._steps.ask_teammate(
-            state.work_item_id, state.programme, role, agent, f"{step}-answer-{asked_ref}",
-            f"Answer question {number} of {state.node}",
-            teammate_instructions(
-                role, stance, state.initiative_id, question, brief, recommended, others
-            ),
-            project_id,
-        )  # fmt: skip
-        answer = parse_answer(raw, others)
+        answer: TeammateAnswer | str = "no answer yet"
+        problem: str | None = None
+        for attempt in range(1, MAX_ANSWER_ATTEMPTS + 1):
+            # An answer that does not fit is sent back once with the reason, then a person.
+            raw = await self._steps.ask_teammate(
+                state.work_item_id, state.programme, role, agent,
+                f"{step}-answer-{asked_ref}" + (f"-try{attempt}" if attempt > 1 else ""),
+                f"Answer question {number} of {state.node}",
+                teammate_instructions(
+                    role, stance, state.initiative_id, question, brief, recommended, others,
+                    own_words, problem,
+                ),
+                project_id,
+            )  # fmt: skip
+            answer = parse_answer(raw, others)
+            if not isinstance(answer, str) and reading.card is not None:
+                fit = card_response(reading.card, answer, "")
+                if isinstance(fit, str):
+                    answer = fit
+            if not isinstance(answer, str):
+                break
+            problem = answer
         if isinstance(answer, str):
             return f"the teammate's answer cannot be used: {answer}"
         by = f"The {role} ({stance}) teammate, relayed by the Delivery Coordinator"
