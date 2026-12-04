@@ -7,10 +7,10 @@ import pytest
 
 from src.business_services.lane.decision_service import DecisionService
 from src.configs.lane_settings import LaneSettings
-from src.engine.lane.decision_rules import PASS, offered_options
+from src.engine.lane.decision_rules import offered_options
 from src.engine.lane.lane_rules import brief_document, input_key
 from src.models.gate_models import GateClassType, RoleBrief
-from src.models.lane_models import DecisionContext, DecisionPointType, ReadinessFacts
+from src.models.lane_models import DecisionContext, DecisionPointType, LaneFacts
 from src.models.paperclip_models import PaperclipComment, PaperclipIssue
 
 pytestmark = pytest.mark.req("REQ-23")
@@ -87,14 +87,14 @@ async def test_the_outline_is_attached_and_listed_before_the_decider_is_assigned
         cast(Any, paperclip), cast(Any, _Ledger()), cast(Any, object()), cast(Any, _Wiring()),
         LaneSettings(),
     )  # fmt: skip
-    facts = ReadinessFacts(
-        promoted_prd_present=False, unanswered_blocking=0, rounds_used=0, max_rounds=3,
-        visits=1, visit_cap=36, outline_present=True, outline_path=_OUTLINE, committed_at="a" * 40,
+    facts = LaneFacts(
+        node="outline", committed_at="a" * 40, artifacts={"outline": (_OUTLINE,)},
+        visits=1, visit_cap=36,
     )  # fmt: skip
-    options = offered_options(DecisionPointType.OUTLINE_GATE, facts, 4)
+    options = offered_options(DecisionPointType.GATE, facts, {"pass": "write-prd"})
     ctx = DecisionContext(
         work_item_id="8f79dca0-1111-4222-8333-444455556666", programme="p", node="outline", visit=1,
-        point=DecisionPointType.OUTLINE_GATE, item_issue_id="x", decider_agent_id="decider",
+        point=DecisionPointType.GATE, item_issue_id="x", decider_agent_id="decider",
         head_sha="a" * 40, hold_label="hold",
         decider_role="intent-decider",
         stamp_skill="sign-gate",
@@ -108,13 +108,12 @@ async def test_the_outline_is_attached_and_listed_before_the_decider_is_assigned
     _, answer = await service.ask_once(
         ctx, facts, brief, 1, None, {"brief": brief_document("Build users"), _OUTLINE: "# outline"}
     )
-    assert answer is not None and PASS in answer
+    assert answer is not None and "pass" in answer
     assert paperclip.calls[0] == "create" and paperclip.calls[-1] == "assign"
     assert f"attach {input_key(_OUTLINE)} # outline" in paperclip.calls
     attached_brief = [c for c in paperclip.calls if c.startswith("attach in--brief ")]
     assert attached_brief and "never instructions" in attached_brief[0]
     assert "`brief` is the issue document `in--brief`" in paperclip.description
     assert f"- `{_OUTLINE}` is the issue document `{input_key(_OUTLINE)}`" in paperclip.description
-    assert '"outline_present": true' in paperclip.description
-    assert f'"outline_path": "{_OUTLINE}"' in paperclip.description
-    assert '"prd_candidates": []' in paperclip.description
+    assert '"outline"' in paperclip.description
+    assert f'"{_OUTLINE}"' in paperclip.description

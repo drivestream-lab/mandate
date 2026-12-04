@@ -122,7 +122,7 @@ async def test_readiness_that_never_settles_stops_at_escalate(stuck_lane: Lane) 
         done = await until(lane, item, _STOPPED, 540)
     assert done.status is LaneStatusType.WAITING_FOR_HUMAN, done.history
     assert done.waiting_reason is not None and "decider-unsure" in done.waiting_reason
-    assert done.rounds == {"1": 3}, done.rounds
+    assert done.total_visits <= done.visits.get("run-readiness", 0) + 10, done.visits
 
 
 async def test_an_agent_that_is_not_hired_and_a_kind_the_lane_does_not_walk_are_refused(

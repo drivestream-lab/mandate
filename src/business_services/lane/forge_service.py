@@ -52,18 +52,21 @@ class ForgeService(BaseBusinessService):
         visit: int,
         handoff: Handoff,
         attached: Mapping[str, str],
-        drop_at: str | None = None,
-        only: frozenset[str] | None = None,
+        drops: tuple[str, ...] = (),
+        also: tuple[str, ...] = (),
     ) -> ForgeCommitResult | None:
         """Commit the allowed files of this hop (and, when `only` is given, only those of the hop's
         mode), and delete what the contract drops at `drop_at`.
         None when the pin says disabled or optional with nothing to publish. A refusal raises."""
         files, refusals = workspace_commit_plan(
-            pin.contract, pin.workflow, node_id, initiative, handoff, dict(attached), only
+            pin.contract, pin.workflow, node_id, initiative, handoff, dict(attached), also
         )
         if refusals:
             raise AgentFixableRefusalError("; ".join(refusals))
-        deletes = await self._deletes(pin, repo, branch, base, initiative, drop_at, files)
+        deletes: tuple[str, ...] = ()
+        for drop_at in drops:
+            deletes += await self._deletes(pin, repo, branch, base, initiative, drop_at, files)
+        deletes = tuple(dict.fromkeys(deletes))
         if not files and not deletes:
             return None
         return await self._github.commit_files(

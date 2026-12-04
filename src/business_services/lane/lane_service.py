@@ -26,44 +26,29 @@ from src.business_services.ledger.ledger_append_service import LedgerAppendServi
 from src.configs.lane_settings import LaneSettings
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.engine.fleet.lane_rules import derive_lane
-from src.engine.gates.readiness_rules import answer_question, read_questions
 from src.engine.lane.decision_rules import (
-    ANSWER,
-    ESCALATE,
     AllowedStamp,
-    PASS,
     PROCEED,
-    REVISE,
-    RIVAL_SHAPE,
     offered_options,
-    promoted_n,
 )
 from src.engine.lane.lane_rules import (
     AgentFixableRefusalError,
     BRIEF_INPUT,
     MAX_EXCERPT_CHARS,
     brief_document,
-    agent_output_excerpt,
     LaneRefusedError,
     allowed_paths,
+    artifact_of_paths,
+    artifacts_present,
     handoff_discrepancies,
     handoff_problems,
     initiative_id_problem,
     next_node_id,
     handoff_guide,
-    outline_dropped,
-    CARD_ANSWER_PROBLEM,
-    card_sourced_answers,
-    READINESS_MANIFEST_GUIDE,
-    outline_dropped_note,
     parse_handoff,
-    present_files,
-    readiness_call,
-    readiness_manifest,
-    question_record_guide,
     visit_cap,
 )
-from src.engine.workflows.contract_rules import QUESTION_LOG_ARTIFACT, readiness_paths
+from src.engine.lane.policy_rules import forge_policy_refusals, hop_drops, parse_forge_policy
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.paperclip_service import PaperclipService
@@ -72,10 +57,9 @@ from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract, WorkflowNode, WorkflowNodeType
 from src.models.fleet_models import Catalogue
 from src.engine.gates.untrusted_rules import bounded
-from src.models.gate_models import BriefOption, PullRequestRef, UntrustedItem, UntrustedSourceType
+from src.models.gate_models import PullRequestRef, UntrustedItem, UntrustedSourceType
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
-    ForgeCommitRequest,
     MAX_HISTORY,
     BlockPlan,
     DecisionContext,
@@ -87,15 +71,14 @@ from src.models.lane_models import (
     HumanState,
     LaneState,
     LaneStatusType,
+    LaneFacts,
     NewWorkItemRequest,
-    ReadinessCall,
-    ReadinessFacts,
     StepEndType,
-    StepResult,
     WorkItemView,
 )
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
 from src.models.paperclip_models import NewIssue, NewLabel
+from src.models.policy_models import ForgePolicy
 from src.models.signoff_models import MANDATE_ACTOR
 from src.models.work_item_models import WorkItemStart, WorkItemStop
 
@@ -152,6 +135,7 @@ class LaneService(BaseBusinessService):
         self._wiring = wiring
         self._settings = settings if settings is not None else LaneSettings.get_instance()
         self._catalogue: Catalogue | None = None
+        self._policy: ForgePolicy | None = None
 
     @property
     def _stamp(self) -> VersionStamp:
@@ -270,7 +254,7 @@ class LaneService(BaseBusinessService):
         node = _node(pin, state.node)
         if node.type is WorkflowNodeType.STOP:
             return await self._finish(state, LaneStatusType.FAILED, f"stop node {state.node}")
-        cap = visit_cap(pin.contract, pin.workflow)
+        cap = self._cap(pin, state)
         if state.phase == "start" and state.total_visits >= cap:
             return await self._wait(state, f"visit-cap-reached ({cap})")
         ctx = await self._context(pin, state, plan.point) if plan.point else None
@@ -279,10 +263,6 @@ class LaneService(BaseBusinessService):
             if human is not None:
                 return await self._wait(state, human)
         if node.type is WorkflowNodeType.SKILL:
-            if state.phase == "route":
-                return await self._route(pin, state, node, ctx, plan)
-            if state.phase == "answer":
-                return await self._answer(pin, state, ctx)
             return await self._skill(pin, state, node, ctx)
         if node.type is WorkflowNodeType.GATE:
             return await self._gate(pin, state, node, ctx, plan)
@@ -295,7 +275,7 @@ class LaneService(BaseBusinessService):
     ) -> LaneState:
         if ctx is not None:
             facts = await self._facts(pin, state)
-            options = offered_options(DecisionPointType.START_STEP, facts, _n_max(pin))
+            options = offered_options(DecisionPointType.START_STEP, facts)
             outcome = await self._decisions.decide(
                 ctx,
                 facts,
@@ -308,12 +288,14 @@ class LaneService(BaseBusinessService):
                 return await self._wait(
                     state, outcome.refusal or f"the decider chose {outcome.option}"
                 )
+        policy = self._forge_policy(pin)
+        writes = policy.writes.get(state.node)
+        also = writes.also_produces if writes else ()
         visit = state.visits.get(state.node, 0) + 1
         skill = _skill_of(node, state.node)
         role, stance = await self._role_of(pin, state, skill)
         agent = await self._roster.agent_id(state.programme, role, stance)
-        allowed = sorted(allowed_paths(pin.contract, node, state.initiative_id))
-        mode = state.pending_mode or ("draft n=1" if state.node == "write-prd" else None)
+        allowed = sorted(allowed_paths(pin.contract, node, state.initiative_id, also))
         brief = None
         if state.node == next(iter(pin.workflow.entrypoints.values()), ""):
             async with self._postgres.get_session() as session:
@@ -329,10 +311,14 @@ class LaneService(BaseBusinessService):
             visit,
             state.node,
             instructions_for(
-                skill, state.initiative_id, state.branch, state.meta_repo, mode,
-                sorted(input_files), _mode_outputs(state, mode, allowed), brief,
-                self._guides(pin, state, node, mode, allowed, await self._pins.envelope_doc(pin)),
+                skill, state.initiative_id, state.branch, state.meta_repo,
+                sorted(input_files), allowed, brief,
+                handoff_guide(
+                    await self._pins.envelope_doc(pin), state.node, pin.workflow,
+                    pin.contract.reference, state.skills_ref, (allowed or [None])[0],
+                ),
                 state.problems.get(state.node),
+                author=_is_author(pin, node, skill),
             ),
             allowed,
             input_files,
@@ -350,44 +336,17 @@ class LaneService(BaseBusinessService):
             # then a person. The run detail is Mandate's, and is not a handoff problem to echo.
             return await self._failed(pin, state, result.detail or "the agent's run failed")
         outcome_name, handoff, problem = self._read_handoff(pin, state, result.output)
-        if handoff is not None and (
-            bad := self._question_log_problem(
-                pin, state, node, result, await self._question_text(pin, state)
-            )
-        ):
-            return await self._failed(pin, state, bad, echo=bad)
-        recommend: ReadinessCall | None = None
-        if handoff is not None and state.node == "run-readiness" and outcome_name != "failed":
-            report = _report_path(pin, state.initiative_id)
-            text = (result.output.files.get(report) if result.output else None) or ""
-            manifest = readiness_manifest(text) if text else f"the step left no {report}"
-            called = (
-                manifest if isinstance(manifest, str) else readiness_call(
-                    manifest, pin.contract, outcome_name,
-                    _candidates(await self._tree(state), state.initiative_id), _n_max(pin),
-                )
-            )  # fmt: skip
-            if isinstance(called, str):
-                return await self._failed(pin, state, called, echo=called)
-            recommend = called
-        if (
-            handoff is not None and state.node == "write-prd" and mode
-            and mode.startswith("promote") and outcome_name == "pass"
-            and "promoted" in node.outcomes
-        ):  # fmt: skip
-            bad = "a promote ends with outcome `promoted` (the pin's edge to the PR action)"
-            return await self._failed(pin, state, bad, echo=bad)
         if result.end is not StepEndType.DONE or handoff is None:
             return await self._failed(
                 pin, state, problem or result.detail or "the step failed", echo=problem
             )
         files = result.output.files if result.output else {}
+        index = artifact_of_paths(pin.contract, state.initiative_id, files)
         try:
             await self._forge.commit_workspace(
                 pin, state.meta_repo, state.branch, self._settings.base_branch,
                 state.work_item_id, state.initiative_id, state.node, visit, handoff, files,
-                drop_at=_drop_at(state, mode),
-                only=frozenset(_mode_outputs(state, mode, [])) if _mode_restricted(state, mode) else None,
+                drops=hop_drops(policy, state.node, files, index), also=also,
             )  # fmt: skip
         except AgentFixableRefusalError as error:
             return await self._failed(pin, state, str(error), echo=str(error))
@@ -405,137 +364,15 @@ class LaneService(BaseBusinessService):
         state = state.model_copy(
             update={
                 "carried_forge": carried,
-                "pending_mode": None,
                 "last_outcome": outcome_name,
-                "recommend": recommend,
                 "problems": {k: v for k, v in state.problems.items() if k != state.node},
             }
         )
-        if outcome_name == "failed":
-            return await self._failed(pin, state, "the agent reported failed")
-        if state.node == "run-readiness":
-            latest = await self._latest_candidate(pin, state)
-            key = str(latest)
-            state = state.model_copy(
-                update={"rounds": {**state.rounds, key: state.rounds.get(key, 0) + 1}}
-            )
-            state = state.model_copy(update={"phase": "route"})
-            await self._transition(state, state.node, state.node, "readiness read, route next")
-            return await self._save(state)
         target = next_node_id(pin.workflow, state.node, outcome_name)
+        if pin.workflow.nodes[target].type is WorkflowNodeType.STOP:
+            # The agent's own outcome ends the walk: retry it, then a person (on-exhausted).
+            return await self._failed(pin, state, f"the agent reported {outcome_name}")
         return await self._advance(state, target, outcome_name)
-
-    async def _route(
-        self,
-        pin: PinnedContract,
-        state: LaneState,
-        node: WorkflowNode,
-        ctx: DecisionContext | None,
-        plan: BlockPlan,
-    ) -> LaneState:
-        assert ctx is not None
-        facts = await self._facts(pin, state)
-        options = offered_options(
-            DecisionPointType.ROUTE_OUTCOME, facts, _n_max(pin),
-            readiness_passed=state.last_outcome == "pass",
-            readiness_outcome=state.last_outcome or "pass",
-            recommend=state.recommend.recommend if state.recommend else None,
-            recommend_n=state.recommend.n if state.recommend else None,
-        )  # fmt: skip
-        outcome = await self._decisions.decide(
-            ctx, facts, options,
-            f"Confirm where the walk goes after {state.node}: its handoff outcome was "
-            f"{state.last_outcome or 'pass'}, and the pinned workflow sends that outcome on",
-            "Route after readiness",
-            excerpts=await self._question_excerpt(pin, state),
-            inputs=await self._input_files(state),
-        )  # fmt: skip
-        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option is None:
-            return await self._wait(state, outcome.refusal or "the decider did not decide")
-        choice = outcome.option
-        latest = max(facts.prd_candidates, default=1)
-        targets = set(node.outcomes.values())
-        update: dict[str, object] = {"phase": "start", "recommend": None}
-        if choice == PROCEED:
-            target = next_node_id(pin.workflow, state.node, state.last_outcome or "pass")
-        elif choice == ANSWER:
-            # The PM's turn: Mandate's policy answers each open blocking question in its own
-            # block (a notice, the window, then the decider), then readiness runs again.
-            moved = state.model_copy(update={**update, "phase": "answer"})
-            await self._transition(moved, state.node, state.node, "the PM answers the questions")
-            return await self._save(_note(moved, "PM turn: answering the open questions"))
-        else:
-            target = "write-prd"
-            n = promoted_n(choice)
-            update["pending_mode"] = (
-                f"promote n={n}" if n is not None
-                else f"revise n={latest}" if choice == REVISE
-                else f"draft n={latest + 1}" if choice == RIVAL_SHAPE
-                else None
-            )  # fmt: skip
-        if target not in targets:
-            return await self._wait(state, f"{choice} leads to {target}, which is not a pin edge")
-        return await self._advance(state.model_copy(update=update), target, choice)
-
-    async def _answer(
-        self, pin: PinnedContract, state: LaneState, ctx: DecisionContext | None
-    ) -> LaneState:
-        """The PM's turn (run-readiness: "PM answers now in questions.md"): one open blocking
-        question per block goes to the decider with the record's own options; the chosen option is
-        written as the PM's answer and committed. When none is left, readiness runs again."""
-        assert ctx is not None
-        path = readiness_paths(pin.contract, state.initiative_id).questions_path
-        text = await self._question_text(pin, state) or ""
-        read = read_questions(text) if text else ()
-        if isinstance(read, str):
-            return await self._wait(state, f"the question log cannot be read: {read}")
-        open_ = [q for q in read if q.is_unanswered_blocker and q.qid]
-        if not open_:
-            done = state.model_copy(update={"phase": "start"})
-            return await self._advance(done, state.node, "the PM answered")
-        question = open_[0]
-        qid = question.qid or ""
-        options = tuple(
-            BriefOption(
-                option_id=option.id,
-                description=f"Answer {question.qid} with option {option.id} (see the question)",
-                impact="Mandate writes it into the question log as the PM's answer",
-            )
-            for option in question.options
-        ) + (
-            BriefOption(
-                option_id=ESCALATE, description="Stop and hand this to a person",
-                impact="The item waits for a human",
-            ),
-        )  # fmt: skip
-        outcome = await self._decisions.decide(
-            ctx, await self._facts(pin, state), options,
-            f"Answer {question.qid} of the question log as the product manager: pick the option "
-            "the PRD should carry (the question, its options with pros and cons, and the "
-            "challenger's recommendation are in the excerpt)",
-            f"PM answer {question.qid}",
-            excerpts=await self._question_excerpt(pin, state),
-            inputs=await self._input_files(state),
-        )  # fmt: skip
-        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option is None:
-            return await self._wait(state, outcome.refusal or "the decider did not answer")
-        chosen = next(o for o in question.options if o.id == outcome.option)
-        why = " ".join(outcome.reason.split())[:400]
-        updated = answer_question(text, qid, f"{chosen.id} — {chosen.text}. Why: {why}")
-        if updated is None:
-            return await self._wait(state, f"{question.qid} could not be answered in the log")
-        await self._forge_github.commit_files(
-            state.meta_repo, state.branch, self._settings.base_branch,
-            ForgeCommitRequest(
-                work_item=state.work_item_id, node=f"{state.node}-answer",
-                visit=state.answered + 1,
-                message=f"PM answer {question.qid}: {state.initiative_id}",
-                files={path: updated},
-            ),
-        )  # fmt: skip
-        moved = state.model_copy(update={"answered": state.answered + 1})
-        await self._transition(moved, state.node, state.node, f"PM answered {question.qid}")
-        return await self._save(_note(moved, f"PM answered {question.qid}: {chosen.id}"))
 
     async def _gate(
         self,
@@ -546,7 +383,7 @@ class LaneService(BaseBusinessService):
         plan: BlockPlan,
     ) -> LaneState:
         assert ctx is not None and plan.notice is not None
-        if node.blocking:
+        if node.blocking and node.merge:
             visit = state.visits.get(state.node, 0) + 1
             state = state.model_copy(
                 update={
@@ -558,7 +395,7 @@ class LaneService(BaseBusinessService):
             result = await self._prd.run(
                 pin, state, state.meta_repo, self._settings.base_branch, ctx, plan.notice,
                 self._stamp, self._allowed_stamp(pin, state, decider_role), visit,
-                await self._brief_text(state),
+                await self._brief_text(state), self._cap(pin, state),
             )  # fmt: skip
             if result.hard:
                 return await self._finish(
@@ -566,24 +403,24 @@ class LaneService(BaseBusinessService):
                 )
             if not result.merged:
                 return await self._wait(state, f"prd gate: {result.reason}")
+            merged = self._forge_policy(pin).outcomes.merge_on
             return await self._advance(
                 _note(state, f"merged {result.head} as {result.merge_commit}"),
-                next_node_id(pin.workflow, state.node, "pass"),
-                "pass",
+                next_node_id(pin.workflow, state.node, merged),
+                merged,
             )
         facts = await self._facts(pin, state)
-        options = offered_options(DecisionPointType.OUTLINE_GATE, facts, _n_max(pin))
+        options = offered_options(DecisionPointType.GATE, facts, node.outcomes)
         outcome = await self._decisions.decide(
             ctx, facts, options,
-            f"Judge the attached outline against the brief. Pass if it is a sound starting point; "
-            f"escalate only if a person must decide. (The outline is the issue document named "
-            f"below, written for {state.initiative_id}; `prd_candidates` are PRD drafts, which do "
-            f"not exist yet at this gate.)",
+            f"Decide the {state.node} gate ({node.gate_class or 'gate'} class) for "
+            f"{state.initiative_id}: record one of its outcomes, judging the item's files against "
+            "the brief; escalate only if a person must decide.",
             f"Decide the {state.node} gate",
             excerpts=await self._brief_excerpt(state),
             inputs=await self._input_files(state),
         )  # fmt: skip
-        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != PASS:
+        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option not in node.outcomes:
             return await self._wait(state, outcome.refusal or f"the decider chose {outcome.option}")
         return await self._advance(
             state, next_node_id(pin.workflow, state.node, outcome.option), outcome.option
@@ -599,7 +436,7 @@ class LaneService(BaseBusinessService):
     ) -> LaneState:
         assert ctx is not None and plan.notice is not None
         facts = await self._facts(pin, state)
-        options = offered_options(DecisionPointType.AUTHORISE_ACTION, facts, _n_max(pin))
+        options = offered_options(DecisionPointType.AUTHORISE_ACTION, facts)
         outcome = await self._decisions.decide(
             ctx, facts, options, f"Whether to open the pull request for {state.initiative_id}",
             f"Authorise {state.node}",
@@ -617,9 +454,9 @@ class LaneService(BaseBusinessService):
             return await self._wait(
                 state, "the handoff gave no title or body-from for the pull request"
             )
-        if body_from != readiness_paths(pin.contract, state.initiative_id).prd_path:
+        if body_from not in artifact_of_paths(pin.contract, state.initiative_id, [body_from]):
             return await self._wait(
-                state, f"the handoff's body-from {body_from} is not the promoted PRD"
+                state, f"the handoff's body-from {body_from} is not a file of this item's artifacts"
             )
         body = await self._forge_github.read_file_text(state.meta_repo, body_from, state.branch)
         forge = node.forge
@@ -644,7 +481,8 @@ class LaneService(BaseBusinessService):
             state.model_copy(update={"pr_number": pull.number}),
             f"opened {state.meta_repo}#{pull.number} at {pull.head_sha}",
         )
-        return await self._advance(state, next_node_id(pin.workflow, state.node, "pass"), "pass")
+        done = self._forge_policy(pin).outcomes.action_done
+        return await self._advance(state, next_node_id(pin.workflow, state.node, done), done)
 
     # Support ---------------------------------------------------------------------------------
 
@@ -732,11 +570,13 @@ class LaneService(BaseBusinessService):
         if node.type is WorkflowNodeType.STOP:
             return None
         if node.type is WorkflowNodeType.SKILL:
-            if state.phase in ("route", "answer"):
-                return DecisionPointType.ROUTE_OUTCOME
             return DecisionPointType.START_STEP if node.dispatch == "manual" else None
         if node.type is WorkflowNodeType.GATE:
-            return DecisionPointType.SIGN_GATE if node.blocking else DecisionPointType.OUTLINE_GATE
+            return (
+                DecisionPointType.MERGE_GATE
+                if node.blocking and node.merge
+                else DecisionPointType.GATE
+            )
         return DecisionPointType.AUTHORISE_ACTION if node.authorization == "explicit" else None
 
     async def _context(
@@ -746,13 +586,11 @@ class LaneService(BaseBusinessService):
         decider_role = gate.decider or ""
         agent = await self._roster.agent_id(state.programme, decider_role, "decider")
         tip = await self._tip(state)
-        visit = state.visits.get(state.node, 0) + (1 if state.phase == "start" else 0)
-        if state.phase == "answer":
-            visit = state.answered + 1
+        visit = state.visits.get(state.node, 0) + 1
         return DecisionContext(
             work_item_id=state.work_item_id,
             programme=state.programme,
-            node=state.node if state.phase == "start" else f"{state.node}-{state.phase}",
+            node=state.node,
             visit=max(visit, 1),
             ask=state.resumes + 1,
             point=point,
@@ -821,59 +659,32 @@ class LaneService(BaseBusinessService):
             ),
         )
 
-    async def _question_excerpt(
-        self, pin: PinnedContract, state: LaneState
-    ) -> tuple[UntrustedItem, ...]:
-        """The question log of the item as a capped, marked excerpt, when a call needs it."""
-        path = readiness_paths(pin.contract, state.initiative_id).questions_path
-        ref = await self._ref(state)
-        if path not in await self._tree(state, ref):
-            return ()
-        text = await self._forge_github.read_file_text(state.meta_repo, path, ref)
-        return (agent_output_excerpt(f"branch {state.branch}", f"{state.meta_repo}:{path}", text),)
-
-    async def _latest_candidate(self, pin: PinnedContract, state: LaneState) -> int:
-        return max(_candidates(await self._tree(state), state.initiative_id), default=1)
-
-    async def _facts(self, pin: PinnedContract, state: LaneState) -> ReadinessFacts:
-        """The typed facts of the PRD now, from the branch (never from agent prose)."""
+    async def _facts(self, pin: PinnedContract, state: LaneState) -> LaneFacts:
+        """The typed facts now, from the pin and the branch (never from agent prose): which of the
+        contract's artifacts exist for the item, and the visits against the cap."""
         ref = await self._ref(state)
         files = await self._tree(state, ref)
-        paths = readiness_paths(pin.contract, state.initiative_id)
-        candidates = _candidates(files, state.initiative_id)
-        blocking = 0
-        if paths.questions_path in files:
-            text = await self._forge_github.read_file_text(
-                state.meta_repo, paths.questions_path, ref
-            )
-            read = read_questions(text)
-            if isinstance(read, str):
-                blocking = 1  # an unreadable record holds the gate; it is never read as empty
-            else:
-                blocking = sum(1 for q in read if q.is_unanswered_blocker)
-        latest = max(candidates, default=0)
-        outline = pin.contract.artifacts.get("outline")
-        present = present_files(
-            files,
-            state.initiative_id,
-            outline.path.replace("{id}", state.initiative_id) if outline else "",
-            paths.prd_path,
-            paths.questions_path,
-        )
-        return ReadinessFacts(
-            **present.model_dump(),
+        return LaneFacts(
+            node=state.node,
             committed_at=ref,
-            outline_dropped_by_contract=not present.outline_present
-            and outline_dropped(pin.contract, state.visits, paths.prd_path in files),
-            promoted_prd_present=paths.prd_path in files,
-            unanswered_blocking=blocking,
-            prd_candidates=candidates,
-            rounds_used=state.rounds.get(str(latest), 0),
-            max_rounds=pin.workflow.defaults.max_rounds or pin.contract.defaults.max_rounds or 1,
-            red_team_done=len(candidates) >= 2,
+            artifacts=artifacts_present(pin.contract, state.initiative_id, files),
             visits=state.total_visits,
-            visit_cap=visit_cap(pin.contract, pin.workflow),
+            visit_cap=self._cap(pin, state),
         )
+
+    def _cap(self, pin: PinnedContract, state: LaneState) -> int:
+        lane = derive_lane(pin.contract, pin.workflow, state.profile)
+        return visit_cap(pin.contract, pin.workflow, len(lane.entries))
+
+    def _forge_policy(self, pin: PinnedContract) -> ForgePolicy:
+        """Mandate's forge policy, checked against this pin: a name the pin lacks stops the item."""
+        if self._policy is None:
+            path = self._settings.forge_policy_file
+            self._policy = parse_forge_policy(path.read_text("utf-8"))
+        problems = forge_policy_refusals(self._policy, pin.contract, pin.workflow)
+        if problems:
+            raise LaneRefusedError("the forge policy does not fit the pin: " + "; ".join(problems))
+        return self._policy
 
     async def _role_of(self, pin: PinnedContract, state: LaneState, skill: str) -> tuple[str, str]:
         lane = derive_lane(pin.contract, pin.workflow, state.profile)
@@ -925,80 +736,6 @@ class LaneService(BaseBusinessService):
         if problems:
             return "failed", None, "; ".join(problems)
         return parsed.outcome, parsed, None
-
-    def _guides(
-        self,
-        pin: PinnedContract,
-        state: LaneState,
-        node: WorkflowNode,
-        mode: str | None,
-        allowed: list[str],
-        envelope_doc: str,
-    ) -> str:
-        """The handoff envelope for this node and, when the node persists the question log, the
-        form of its records; both from the pin."""
-        guide = handoff_guide(
-            envelope_doc, state.node, pin.workflow, pin.contract.reference, state.skills_ref,
-            (_mode_outputs(state, mode, allowed) or [None])[0],
-        )  # fmt: skip
-        if state.node == "run-readiness":
-            guide += "\n\n" + READINESS_MANIFEST_GUIDE
-        if state.node == "write-prd" and mode and mode.startswith("promote"):
-            if "promoted" in node.outcomes:
-                guide += (
-                    "\n\nPROMOTE: this hop promotes; end with handoff outcome `promoted`, the "
-                    "pin's edge to the PR action (workflow.yaml write-prd outcomes)."
-                )
-        if state.node in ("run-readiness", "write-prd") and (
-            note := outline_dropped_note(pin.contract)
-        ):
-            guide += "\n\n" + note
-        if QUESTION_LOG_ARTIFACT in node.produces:
-            path = readiness_paths(pin.contract, state.initiative_id).questions_path
-            guide += "\n\n" + question_record_guide(pin.contract, path)
-        return guide
-
-    async def _question_text(self, pin: PinnedContract, state: LaneState) -> str | None:
-        """The question log at the branch head (before this hop's commit), or None."""
-        path = readiness_paths(pin.contract, state.initiative_id).questions_path
-        ref = await self._ref(state)
-        if path not in await self._tree(state, ref):
-            return None
-        return await self._forge_github.read_file_text(state.meta_repo, path, ref)
-
-    @staticmethod
-    def _question_log_problem(
-        pin: PinnedContract,
-        state: LaneState,
-        node: WorkflowNode,
-        result: StepResult,
-        before: str | None = None,
-    ) -> str | None:
-        """What is wrong with the question log a node left, as the agent can fix it, or None. A
-        node that does not persist the log, or left none, has nothing to check here."""
-        if QUESTION_LOG_ARTIFACT not in node.produces or result.output is None:
-            return None
-        path = readiness_paths(pin.contract, state.initiative_id).questions_path
-        text = result.output.files.get(path)
-        if text is None:
-            return None
-        read = read_questions(text)
-        if isinstance(read, str):
-            return (
-                f"{read}; store each question in {path} as one `## Q{{n}} of {{total}}` block "
-                "with the records.question fields"
-            )
-        if card_sourced_answers(q.answer for q in read):
-            return CARD_ANSWER_PROBLEM
-        earlier = read_questions(before) if before else ()
-        answered = {q.qid: q.answer for q in earlier} if not isinstance(earlier, str) else {}
-        for question in read:
-            if question.answer.strip() and not answered.get(question.qid, "").strip():
-                return (
-                    f"{question.qid} has an answer this hop wrote; leave `answer` empty on every "
-                    "new question: the PM answers through Mandate's policy"
-                )
-        return None
 
     async def _failed(
         self, pin: PinnedContract, state: LaneState, reason: str, echo: str | None = None
@@ -1089,51 +826,10 @@ def _skill_of(node: WorkflowNode, node_id: str) -> str:
     return node.skill or node_id
 
 
-def _report_path(pin: PinnedContract, initiative: str) -> str:
-    report = pin.contract.artifacts.get("readiness-report")
-    if report is None:
-        raise LaneRefusedError("the pinned contract defines no readiness-report artifact")
-    return report.path.replace("{id}", initiative)
-
-
-def _n_max(pin: PinnedContract) -> int:
-    candidate = pin.contract.artifacts.get("prd-candidate")
-    return candidate.n_max if candidate and candidate.n_max else 1
-
-
-def _candidates(files: tuple[str, ...], initiative: str) -> tuple[int, ...]:
-    found = {
-        int(m.group(1))
-        for p in files
-        if (m := re.fullmatch(rf"docs/prd/{re.escape(initiative)}/(\d+)\.md", p))
-    }
-    return tuple(sorted(found))
-
-
-def _mode_outputs(state: LaneState, mode: str | None, allowed: list[str]) -> list[str]:
-    if state.node != "write-prd" or mode is None:
-        return allowed
-    n = mode.rsplit("n=", 1)[-1]
-    wanted = (
-        f"docs/prd/{state.initiative_id}.md"
-        if mode.startswith("promote")
-        else f"docs/prd/{state.initiative_id}/{n}.md"
-    )
-    return [wanted]
-
-
-def _mode_restricted(state: LaneState, mode: str | None) -> bool:
-    """write-prd's mode fixes what a hop may write: a draft or revise writes its candidate only,
-    and only a promote writes the promoted PRD."""
-    return state.node == "write-prd" and mode is not None
-
-
-def _drop_at(state: LaneState, mode: str | None) -> str | None:
-    if state.node != "write-prd" or mode is None:
-        return None
-    if mode.startswith("promote"):
-        return "promote"
-    return "write-prd" if mode == "draft n=1" else None
+def _is_author(pin: PinnedContract, node: WorkflowNode, skill: str) -> bool:
+    """An author writes the lane's artifacts and is not the lane's judge (the contract's lanes)."""
+    lane = pin.contract.lanes.get(node.lane or "")
+    return bool(node.produces) and (lane is None or lane.judge != skill)
 
 
 def _note(state: LaneState, line: str) -> LaneState:

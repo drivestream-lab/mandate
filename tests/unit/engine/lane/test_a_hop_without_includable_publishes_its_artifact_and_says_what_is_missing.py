@@ -37,7 +37,10 @@ def _handoff(path: str | None, includable: list[str] | None = None) -> Handoff:
 
 
 def _plan(handoff: Handoff, files: dict[str, str], node: str = "write-outline"):
-    return workspace_commit_plan(_CONTRACT, _WORKFLOW, node, "sandbox-users-f531", handoff, files)
+    also = ("prd-candidate",) if node == "write-prd" else ()  # the forge policy's extra artifact
+    return workspace_commit_plan(
+        _CONTRACT, _WORKFLOW, node, "sandbox-users-f531", handoff, files, also
+    )
 
 
 def test_the_artifact_path_is_published_when_the_handoff_names_no_includable() -> None:

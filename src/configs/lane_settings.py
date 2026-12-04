@@ -32,5 +32,8 @@ class LaneSettings(BaseSettings):
         default=Path(__file__).resolve().parents[2] / "fleet" / "catalogue.yaml"
     )
     policy_version: str = Field(default="0.1.0", min_length=1)
+    forge_policy_file: Path = Field(
+        default=Path(__file__).resolve().parents[2] / "policy" / "forge.yaml"
+    )
     stamp_profile: str = Field(default="mandate", min_length=1)
     stamp_models: tuple[str, ...] = Field(default=("claude-haiku-5-5",), min_length=1)

@@ -13,6 +13,7 @@ import pytest
 
 from src.business_services.lane.decision_service import POLICY_ROLE, REFUSAL_ROLE, DecisionService
 from src.engine.lane.decision_rules import offered_options
+from src.models.gate_models import BriefOption
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.configs.lane_settings import LaneSettings
@@ -26,7 +27,7 @@ from src.models.lane_models import (
     DecisionContext,
     DecisionOutcomeType,
     DecisionPointType,
-    ReadinessFacts,
+    LaneFacts,
 )
 from src.models.paperclip_models import NewIssue, NewLabel
 from src.models.signoff_models import MANDATE_ACTOR
@@ -39,18 +40,14 @@ pytestmark = pytest.mark.req("REQ-23")
 _HEAD = "a" * 40
 
 
-def _facts(**changes: object) -> ReadinessFacts:
-    base = {
-        "promoted_prd_present": True,
-        "unanswered_blocking": 0,
-        "prd_candidates": (1, 2),
-        "rounds_used": 1,
-        "max_rounds": 3,
-        "red_team_done": True,
-        "visits": 4,
-        "visit_cap": 36,
-    }
-    return ReadinessFacts.model_validate({**base, **changes})
+def _facts(**changes: object) -> LaneFacts:
+    return LaneFacts.model_validate({"node": "n", "visits": 4, "visit_cap": 36, **changes})
+
+
+_SIGN_OPTIONS = (
+    BriefOption(option_id="sign", description="Sign the gate", impact="The PR merges"),
+    BriefOption(option_id="escalate", description="Stop", impact="The item waits for a human"),
+)
 
 
 async def _context(
@@ -93,7 +90,7 @@ async def test_with_no_person_in_the_window_the_decider_decides_and_it_is_record
     assert not state.human_commented and not state.held
 
     facts = _facts()
-    options = offered_options(ctx.point, facts, 4)
+    options = offered_options(ctx.point, facts)
     outcome = await decisions.decide(ctx, facts, options, "Authorise the pull request", "Authorise")
     assert outcome.kind is DecisionOutcomeType.ACTED and outcome.option == "proceed"
     assert outcome.decision_issue_id is not None
@@ -135,7 +132,7 @@ async def test_two_answers_that_are_not_calls_are_call_invalid_and_nothing_is_de
     agent = decider(desk, "garbage")
     ctx = await _context(paperclip, agent, DecisionPointType.AUTHORISE_ACTION, "prd-pr-action")
     facts = _facts()
-    options = offered_options(ctx.point, facts, 4)
+    options = offered_options(ctx.point, facts)
     outcome = await decisions.decide(ctx, facts, options, "Authorise the pull request", "Authorise")
     assert outcome.kind is DecisionOutcomeType.REFUSED and outcome.refusal == "call-invalid"
     services = Services(postgres)
@@ -150,9 +147,9 @@ async def test_sign_is_never_offered_with_a_blocking_question_so_a_decider_that_
     decisions: DecisionService, paperclip: PaperclipService, desk: AgentDesk
 ) -> None:
     agent = decider(desk, "sign")
-    ctx = await _context(paperclip, agent, DecisionPointType.SIGN_GATE, "prd")
-    facts = _facts(unanswered_blocking=1)
-    options = offered_options(ctx.point, facts, 4)
+    ctx = await _context(paperclip, agent, DecisionPointType.MERGE_GATE, "prd")
+    facts = _facts()
+    options = offered_options(ctx.point, facts)
     assert "sign" not in {o.option_id for o in options}
     outcome = await decisions.decide(ctx, facts, options, "Sign the PRD gate", "Sign the PRD gate")
     assert outcome.kind is DecisionOutcomeType.REFUSED and outcome.refusal == "call-invalid"
@@ -180,13 +177,13 @@ async def test_the_hold_label_on_the_item_is_seen_and_the_label_is_made_once(
 async def test_a_gate_call_with_a_stamp_that_is_not_allowed_signs_nothing(
     decisions: DecisionService, paperclip: PaperclipService, desk: AgentDesk
 ) -> None:
-    wrong = await _context(paperclip, decider(desk, "sign"), DecisionPointType.SIGN_GATE, "prd")
-    options = offered_options(wrong.point, _facts(), 4)
+    wrong = await _context(paperclip, decider(desk, "sign"), DecisionPointType.MERGE_GATE, "prd")
+    options = _SIGN_OPTIONS
     assert "sign" in {o.option_id for o in options}
     refused = await decisions.decide(wrong, _facts(), options, "Sign", "Sign", stamp_check=True)
     assert refused.kind is DecisionOutcomeType.REFUSED and "stamp differs" in refused.reason
 
-    right = await _context(paperclip, decider(desk, "sign_ok"), DecisionPointType.SIGN_GATE, "prd")
+    right = await _context(paperclip, decider(desk, "sign_ok"), DecisionPointType.MERGE_GATE, "prd")
     signed = await decisions.decide(right, _facts(), options, "Sign", "Sign", stamp_check=True)
     assert signed.kind is DecisionOutcomeType.ACTED and signed.option == "sign"
 
@@ -209,7 +206,7 @@ async def test_two_work_items_asking_the_same_question_each_get_their_own_decisi
         LaneSettings(human_window_seconds=1, answer_timeout_seconds=2, poll_seconds=1.0),
     )
     facts = _facts()
-    options = offered_options(DecisionPointType.START_STEP, facts, 4)
+    options = offered_options(DecisionPointType.START_STEP, facts)
     brief = RoleBrief(
         gate_class=GateClassType.INTENT,
         title="Start",

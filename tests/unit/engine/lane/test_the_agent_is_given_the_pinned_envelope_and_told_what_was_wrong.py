@@ -108,7 +108,7 @@ def test_the_reasons_name_the_place_and_never_repeat_the_agents_text() -> None:
 
 def _step(problem: str | None, guide: str | None = "GUIDE-TEXT") -> str:
     return instructions_for(
-        "write-outline", "ab-12", "lane/ab-12", "meta", None, [], [_PATH], None, guide, problem
+        "write-outline", "ab-12", "lane/ab-12", "meta", [], [_PATH], None, guide, problem
     )
 
 

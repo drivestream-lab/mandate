@@ -25,24 +25,24 @@ from src.business_services.ledger.ledger_append_service import LedgerAppendServi
 from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
 from src.business_services.release.merge_service import MergeService, MergeStateType
 from src.engine.gates.merge_rules import APPROVE_CHOICE, merge_decision_record
-from src.engine.lane.decision_rules import AllowedStamp, offered_options
-from src.engine.lane.lane_rules import BRIEF_INPUT, brief_document, visit_cap
+from src.engine.lane.decision_rules import ESCALATE, AllowedStamp
+from src.engine.lane.lane_rules import BRIEF_INPUT, artifacts_present, brief_document
 from src.engine.workflows.contract_rules import readiness_paths
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract
 from src.models.reviewers_models import ReviewersProgramme
+from src.models.gate_models import BriefOption
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     DecisionContext,
     DecisionOutcomeType,
-    DecisionPointType,
     HumanState,
     LaneState,
     NoticePosted,
-    ReadinessFacts,
+    LaneFacts,
 )
 from src.models.ledger_models import RungType
 from src.models.signoff_models import (
@@ -54,6 +54,7 @@ from src.models.signoff_models import (
 )
 
 GATE_ID = GateIdType.PRD
+SIGN = "sign"
 HOLD_REASON = "a person stepped in or the item is held"
 
 
@@ -106,6 +107,7 @@ class PrdGateService(BaseBusinessService):
         allowed: AllowedStamp,
         visit: int,
         brief: str | None = None,
+        cap: int = 1,
     ) -> GateResult:
         if state.pr_number is None:
             return GateResult(False, "the gate has no pull request")
@@ -123,20 +125,22 @@ class PrdGateService(BaseBusinessService):
         )  # fmt: skip
         head2 = drop.sha if drop is not None else head1
         files = await self._forge_github.read_tree_files(meta_repo, head2)
-        facts = ReadinessFacts(
-            promoted_prd_path=paths.prd_path if paths.prd_path in files else None,
-            question_log_present=paths.questions_path in files,
+        facts = LaneFacts(
+            node=state.node,
             committed_at=head2,
-            promoted_prd_present=paths.prd_path in files,
-            unanswered_blocking=recorded.unanswered_blocking,
-            prd_candidates=(),
-            rounds_used=max(state.rounds.values(), default=0),
-            max_rounds=pin.workflow.defaults.max_rounds or pin.contract.defaults.max_rounds or 1,
-            red_team_done=True,
+            artifacts=artifacts_present(pin.contract, state.initiative_id, files),
             visits=state.total_visits,
-            visit_cap=visit_cap(pin.contract, pin.workflow),
+            visit_cap=cap,
         )
-        options = offered_options(DecisionPointType.SIGN_GATE, facts, 1)
+        # Until the pin's own validators judge this gate (W2-T7), sign is offered only with the
+        # promoted PRD on the head and no blocking question unanswered, as sign-gate requires.
+        signable = paths.prd_path in files and recorded.unanswered_blocking == 0
+        options = (
+            *((BriefOption(option_id=SIGN, description="Sign the gate", impact="The PR merges"),)
+              if signable else ()),
+            BriefOption(option_id=ESCALATE, description="Stop and hand this to a person",
+                        impact="The item waits for a human"),
+        )  # fmt: skip
         decide_ctx = ctx.model_copy(update={"head_sha": head2})
         if (stop := await self._stopped(decide_ctx, notice, ref)) is not None:
             return GateResult(False, stop, head2)
@@ -150,7 +154,7 @@ class PrdGateService(BaseBusinessService):
                 **await read_item_files(self._forge_github, meta_repo, head2, state.initiative_id),
             },
         )  # fmt: skip
-        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != "sign":
+        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != SIGN or not signable:
             return GateResult(
                 False, outcome.refusal or f"the decider chose {outcome.option}", head2
             )

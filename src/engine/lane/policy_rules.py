@@ -1,0 +1,59 @@
+"""Reads Mandate's forge policy and checks it against the pin. Pure: no IO.
+
+Every node, artifact, drop point and outcome the policy names must be the pin's: a policy that names
+something the pin does not have is refused by name, so a typo can never quietly disable a rule.
+"""
+
+from collections.abc import Iterable
+
+import yaml
+from pydantic import ValidationError
+
+from src.engine.lane.lane_rules import LaneRefusedError
+from src.models.contract_models import DeliveryContract, WorkflowDefinition, WorkflowNodeType
+from src.models.policy_models import ForgePolicy
+
+
+def parse_forge_policy(text: str) -> ForgePolicy:
+    try:
+        return ForgePolicy.model_validate(yaml.safe_load(text))
+    except (yaml.YAMLError, ValidationError) as error:
+        raise LaneRefusedError("the forge policy does not load") from error
+
+
+def forge_policy_refusals(
+    policy: ForgePolicy, contract: DeliveryContract, workflow: WorkflowDefinition
+) -> tuple[str, ...]:
+    """Every name in the policy that the pin does not have."""
+    found: list[str] = []
+    drops = contract.close.drop if contract.close else {}
+    for node_id, writes in sorted(policy.writes.items()):
+        if node_id not in workflow.nodes:
+            found.append(f"the policy writes for {node_id}, which is not a node of the pin")
+        for name in writes.also_produces:
+            if name not in contract.artifacts:
+                found.append(f"{node_id} also produces {name}, which is not an artifact")
+        for rule in writes.drops:
+            if rule.when_writes not in contract.artifacts:
+                found.append(f"{node_id} drops when writing {rule.when_writes}, not an artifact")
+            if rule.at not in drops:
+                found.append(f"{node_id} drops at {rule.at}, which is not a close.drop point")
+    actions = [n for n in workflow.nodes.values() if n.type is WorkflowNodeType.EXTERNAL_ACTION]
+    if any(policy.outcomes.action_done not in n.outcomes for n in actions):
+        found.append(f"action_done {policy.outcomes.action_done} is not an outcome of every action")
+    merging = [n for n in workflow.nodes.values() if n.type is WorkflowNodeType.GATE and n.merge]
+    if any(policy.outcomes.merge_on not in n.outcomes for n in merging):
+        found.append(f"merge_on {policy.outcomes.merge_on} is not an outcome of every merge gate")
+    return tuple(found)
+
+
+def hop_drops(
+    policy: ForgePolicy, node_id: str, written: Iterable[str], artifact_of: dict[str, str]
+) -> tuple[str, ...]:
+    """The close.drop points this hop carries out: those whose `when_writes` artifact is among the
+    paths it wrote (`artifact_of` maps a path to its artifact name)."""
+    writes = policy.writes.get(node_id)
+    if writes is None:
+        return ()
+    made = {artifact_of[path] for path in written if path in artifact_of}
+    return tuple(dict.fromkeys(rule.at for rule in writes.drops if rule.when_writes in made))

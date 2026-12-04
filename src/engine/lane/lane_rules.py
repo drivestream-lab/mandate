@@ -8,7 +8,7 @@ nothing here names a node, a skill or a label of its own except as a test of wha
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import cast
 
 import yaml
@@ -23,17 +23,11 @@ from src.models.contract_models import (
 )
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
-from src.models.lane_models import Handoff, HandoffForge, PresentFiles, ReadinessCall
+from src.models.lane_models import Handoff, HandoffForge
 
 _FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
-STOP_NODE_ID = "stop"
-"""The pinned workflow's stop node: reaching it ends the walk."""
 NOT_A_PATH_TEMPLATE = "pull-request"
 """Artifacts with this path or a non-file path live off the tree and are never committed."""
-COMPANION_ARTIFACTS: dict[str, tuple[str, ...]] = {"prd": ("prd-candidate",)}
-"""Artifacts a producer of the key also writes though `produces` does not name them: write-prd's
-Outputs are "prd-candidate -> docs/prd/{id}/{n}.md" and "prd (promote only)", but the pin's
-`produces` lists only prd. The skill beats the node entry, so the candidates are includable too."""
 MAX_INCLUDABLE_FILES = 40
 MAX_FILE_BYTES = 200_000
 
@@ -115,12 +109,14 @@ def handoff_guide(
     if table is None:
         raise LaneRefusedError(f"{ENVELOPE_PATH} at the pin has no Required fields section")
     outcomes = list(node.outcomes)
-    first = outcomes[0] if outcomes else "pass"
+    if not outcomes:
+        raise LaneRefusedError(f"{node_id} has no outcomes in the pinned workflow")
+    first = outcomes[0]
     rows: dict[str, tuple[str, bool]] = {}
     for name, target_id in node.outcomes.items():
         target = workflow.nodes[target_id]
         rows[name] = (
-            _flow([] if target_id == STOP_NODE_ID else [target_id]),
+            _flow([] if target.type is WorkflowNodeType.STOP else [target_id]),
             target.type is WorkflowNodeType.EXTERNAL_ACTION,
         )
     first_next, first_external = rows.get(first, ("[]", False))
@@ -213,7 +209,7 @@ def handoff_discrepancies(
         return ()
     target = workflow.nodes[target_id]
     found: list[str] = []
-    expected = () if target_id == STOP_NODE_ID else (target_id,)
+    expected = () if target.type is WorkflowNodeType.STOP else (target_id,)
     if handoff.next_candidates != expected:
         found.append(f"next_candidates {list(handoff.next_candidates)} is not {list(expected)}")
     if handoff.external_action != (target.type is WorkflowNodeType.EXTERNAL_ACTION):
@@ -231,16 +227,13 @@ def _expand(template: str, initiative: str, n_max: int | None) -> tuple[str, ...
 
 
 def allowed_paths(
-    contract: DeliveryContract, node: WorkflowNode, initiative: str
+    contract: DeliveryContract, node: WorkflowNode, initiative: str, also: Iterable[str] = ()
 ) -> frozenset[str]:
-    """The paths the node's `produces` templates resolve to for this initiative. A template that
-    has other placeholders, or is not a file path, is not includable. A directory ends in `/`."""
+    """The paths the node's `produces` templates (and the forge policy's `also_produces` for it)
+    resolve to for this initiative. A template that has other placeholders, or is not a file path,
+    is not includable. A directory ends in `/`."""
     found: set[str] = set()
-    names = [
-        *node.produces,
-        *(c for name in node.produces for c in COMPANION_ARTIFACTS.get(name, ())),
-    ]
-    for name in names:
+    for name in dict.fromkeys([*node.produces, *also]):
         artifact = contract.artifacts.get(name)
         if artifact is None or artifact.path == NOT_A_PATH_TEMPLATE or "/" not in artifact.path:
             continue
@@ -309,36 +302,30 @@ def initiative_id_problem(contract: DeliveryContract, initiative: str) -> str | 
     return None
 
 
-def visit_cap(contract: DeliveryContract, workflow: WorkflowDefinition) -> int:
-    """The most node visits one item may need, from the contract's maxima.
-
-    Per candidate n (up to n-max): its write-prd hop, then up to max-rounds rounds of a readiness
-    hop and a write-prd revise; plus the promote hop. The fixed nodes of the lane (outline,
-    prd-pr-action, prd and the first write-outline) each once, and max-attempts retries of any
-    one node. The cap is derived, never typed in."""
-    candidate = contract.artifacts.get("prd-candidate")
-    n_max = candidate.n_max if candidate and candidate.n_max else 1
+def visit_cap(contract: DeliveryContract, workflow: WorkflowDefinition, lane_size: int) -> int:
+    """The most node visits one item may need, derived from the pin and never typed in: every node
+    of the lane, once per candidate the largest `n-max` allows, each with up to `max-rounds` more
+    rounds, plus `max-attempts` retries of any one node."""
+    n_max = max((a.n_max or 1 for a in contract.artifacts.values()), default=1)
     rounds = workflow.defaults.max_rounds or contract.defaults.max_rounds or 1
     attempts = workflow.defaults.max_attempts or contract.defaults.max_attempts or 1
-    fixed = 4
-    return fixed + n_max * (1 + 2 * rounds) + 1 + attempts
+    return max(lane_size, 1) * n_max * (1 + rounds) + attempts
 
 
 def drop_paths(
     contract: DeliveryContract, drop_at: str, initiative: str, present: Iterable[str]
 ) -> tuple[str, ...]:
     """The files of the artifacts the contract drops at `drop_at` (close.drop), as they exist in
-    `present`. A directory or a `{n}` template matches every file under its resolved prefix; the
-    promoted PRD is never among them (`prd` drops at closure, not here)."""
+    `present`. A directory or a `{n}` template matches every file under its resolved prefix. An
+    artifact whose own `drop-at` is another point is never dropped here, whatever close.drop says.
+    """
     if contract.close is None:
         raise LaneRefusedError("the contract has no close rules")
-    if "prd" in contract.close.drop.get(drop_at, ()):
-        raise LaneRefusedError(f"a drop at {drop_at} would delete the promoted PRD")
     gone: set[str] = set()
     existing = tuple(present)
     for name in contract.close.drop.get(drop_at, ()):
         artifact = contract.artifacts.get(name)
-        if artifact is None or "/" not in artifact.path:
+        if artifact is None or "/" not in artifact.path or artifact.drop_at != drop_at:
             continue
         template = artifact.path.replace("{id}", initiative)
         prefix = template.split("{n}")[0] if "{n}" in template else template
@@ -353,7 +340,7 @@ def workspace_commit_plan(
     initiative: str,
     handoff: Handoff,
     offered_files: dict[str, str],
-    only: frozenset[str] | None = None,
+    also: Iterable[str] = (),
 ) -> tuple[dict[str, str], tuple[str, ...]]:
     """What the forge commits after a content hop: (files, refusals).
 
@@ -368,9 +355,7 @@ def workspace_commit_plan(
     policy = commit_policy(node)
     if policy == "disabled":
         return {}, ()
-    allowed = allowed_paths(contract, node, initiative)
-    if only is not None:
-        allowed = allowed & only
+    allowed = allowed_paths(contract, node, initiative, also)
     named = handoff.forge.includable if handoff.forge else ()
     if named:
         requested: tuple[str, ...] = named
@@ -416,69 +401,40 @@ def document_key(path: str) -> str:
     return "f-" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:40]
 
 
-def present_files(
-    files: Iterable[str], initiative: str, outline_path: str, prd_path: str, questions_path: str
-) -> PresentFiles:
-    """What exists on the branch, by name: the outline, the PRD candidates, the promoted PRD and
-    the question log. These are Mandate's facts about the files and never the agent's words."""
-    have = set(files)
-    candidates = sorted(
-        (int(m.group(1)), p)
-        for p in have
-        if (m := re.fullmatch(rf"docs/prd/{re.escape(initiative)}/(\d+)\.md", p))
-    )
-    return PresentFiles(
-        outline_present=outline_path in have,
-        outline_path=outline_path if outline_path in have else None,
-        prd_candidate_paths=tuple(p for _, p in candidates),
-        promoted_prd_path=prd_path if prd_path in have else None,
-        question_log_present=questions_path in have,
-    )
+def artifact_of_paths(
+    contract: DeliveryContract, initiative: str, paths: Iterable[str]
+) -> dict[str, str]:
+    """Each path that is a file of one of the contract's artifacts for this initiative, mapped to
+    that artifact's name (from the path templates; `{n}` matches a whole number)."""
+    patterns: list[tuple[re.Pattern[str], str]] = []
+    for name, artifact in contract.artifacts.items():
+        if "/" not in artifact.path or artifact.path == NOT_A_PATH_TEMPLATE:
+            continue
+        filled = artifact.path.replace("{id}", initiative)
+        parts = filled.split("{n}")
+        if any("{" in part or "}" in part for part in parts):
+            continue
+        template = r"\d+".join(re.escape(part) for part in parts)
+        if filled.endswith("/"):
+            template += ".+"
+        patterns.append((re.compile(template), name))
+    found: dict[str, str] = {}
+    for path in paths:
+        for pattern, name in patterns:
+            if pattern.fullmatch(path):
+                found[path] = name
+                break
+    return found
 
 
-def question_record_guide(contract: DeliveryContract, questions_path: str) -> str:
-    """How a node that persists the question log must write it: run-readiness's literal shape (one
-    `## Q{n} of {total} — title` block per question, `- field: value` lines, options as
-    `  - A: ... Pros: ... Cons: ...`), with the field list taken from the pin's `records.question`
-    (never retyped). Raises when the pin has no such record."""
-    record = contract.records.question
-    if record is None:
-        raise LaneRefusedError("the pinned contract defines no records.question")
-    template: list[str] = ["## Q1 of <total> — <short title>", ""]
-    for field in record.fields:
-        if field == "options":
-            template.append("- options:")
-            template.extend(
-                f"  - {letter}: <what happens>. Pros: <one line>. Cons: <one line>."
-                for letter in ("A", "B")
-            )
-        elif field == "blocks":
-            template.append("- blocks: true")
-        elif field == "answer":
-            template.append("- answer:")
-        elif field == "round":
-            template.append("- round: <the candidate n>")
-        elif field == "applies-to":
-            template.append("- applies-to: <candidate n, or n, m>")
-        elif field == "recommendation":
-            template.append("- recommendation: <letter> — <why this option and not the others>")
-        elif field == "raiser":
-            template.append("- raiser: product-manager")
-        else:
-            template.append(f"- {field}: <{field}>")
-    return "\n".join(
-        [
-            f"QUESTION LOG: `{questions_path}` uses run-readiness's literal shape with the pin's "
-            f"`records.question` fields ({', '.join(record.fields)}): one `## Q{{n}} of "
-            "{total}` block per question, ids running on across rounds. Keep every answered "
-            "question exactly as it is. Mandate reads the blocks; prose outside them is not read.",
-            "```markdown",
-            *template,
-            "```",
-            "Leave `answer` empty on every new question: the PM answers through Mandate's policy "
-            "(a notice, a window for a person, then the intent-decider), never you.",
-        ]
-    )
+def artifacts_present(
+    contract: DeliveryContract, initiative: str, files: Iterable[str]
+) -> dict[str, tuple[str, ...]]:
+    """Which of the contract's artifacts exist for this initiative, by name, with their files."""
+    grouped: dict[str, list[str]] = {}
+    for path, name in sorted(artifact_of_paths(contract, initiative, files).items()):
+        grouped.setdefault(name, []).append(path)
+    return {name: tuple(paths) for name, paths in sorted(grouped.items())}
 
 
 NO_ASKING_RULE = (
@@ -489,10 +445,8 @@ the decider's escalate and the hold label."""
 NO_DEFERRING_RULE = (
     "Never write 'ask a person' or defer a decision to a person in the artifact. Record each "
     "unresolved point as an assumption with your recommended choice and confidence, or as an "
-    "open question for run-readiness to grill. Mandate's policy decides when a person is needed."
+    "open question for the lane's judge. Mandate's policy decides when a person is needed."
 )
-BUILDER_SKILLS = frozenset({"write-outline", "write-prd"})
-"""The skills that write an artifact for the lane; they carry the no-deferring rule."""
 _CARD_SOURCE = re.compile(
     r"request_human_input|ask_user_questions|question[- ]card|interaction[- ]card|"
     r"\binteraction\s*(?:id\b|#|\d)|paperclip (?:question|card)",
@@ -510,144 +464,6 @@ CARD_ANSWER_PROBLEM = (
     "answer it yourself (choose an option, give the reason, the source agent and your "
     "confidence); Mandate escalates through its own policy"
 )
-
-
-READINESS_MANIFEST_GUIDE = (
-    "MANIFEST (run-readiness): the report's `## manifest` json block is what Mandate reads; your "
-    "handoff `outcome` must be the contract's `handoff.readiness_outcome` of `recommend.action`. "
-    "The PM is not in this chat: Mandate's policy answers for the PM. So every question, the "
-    "promote question and the red-team skip question included, is written to the question log "
-    "with `blocks: true` and an EMPTY `answer`, and you stop with `answer-questions` (the skill's "
-    "path when grilling is not installed: the PM answers in questions.md). Never fill an answer "
-    "yourself and never ask in chat. When the question log already holds the PM's answers, this "
-    "is the turn that receives them: keep them as written, and record `promote_decision` "
-    "(`chosen_n` and the PM's `why` from the answered promote question) or `red_team_skip` from "
-    "them. Mandate's policy never skips the red team: a lone candidate gets its rival."
-)
-_ACTION_TO_CALL = {
-    "answer-questions": "answer",
-    "revise": "revise",
-    "draft-rival": "rival",
-    "promote": "promote",
-}
-_MANIFEST_HEADING = re.compile(r"^##[ \t]+manifest[ \t]*$", re.IGNORECASE | re.MULTILINE)
-_JSON_FENCE = re.compile(r"```json[ \t]*\n(.*?)```", re.DOTALL)
-
-
-def readiness_manifest(report: str) -> dict[str, object] | str:
-    """The json manifest that ends run-readiness's report (rc.6 § Manifest), or why not."""
-    heading = None
-    for heading in _MANIFEST_HEADING.finditer(report):
-        pass
-    if heading is None:
-        return "the readiness report has no `## manifest` section"
-    fence = _JSON_FENCE.search(report, heading.end())
-    if fence is None:
-        return "the readiness report's manifest has no ```json block"
-    try:
-        loaded = json.loads(fence.group(1))
-    except ValueError:
-        return "the readiness report's manifest is not valid json"
-    if not isinstance(loaded, dict):
-        return "the readiness report's manifest is not a json object"
-    return cast(dict[str, object], loaded)
-
-
-def _object(value: object) -> dict[str, object] | None:
-    return cast(dict[str, object], value) if isinstance(value, dict) else None
-
-
-def readiness_call(
-    manifest: Mapping[str, object],
-    contract: DeliveryContract,
-    outcome: str,
-    candidates: tuple[int, ...],
-    n_max: int,
-) -> ReadinessCall | str:
-    """The readiness recommendation in its manifest, checked against the contract's handoff
-    mapping and the files, or why it cannot be used. The words are Mandate's own."""
-    raw_recommend = manifest.get("recommend")
-    if not isinstance(raw_recommend, dict):
-        return "manifest.recommend must be an object with action, n and reasons"
-    recommend = cast(dict[str, object], raw_recommend)
-    action, n = recommend.get("action"), recommend.get("n")
-    vocab = contract.manifest.vocab.get("recommend_action", ()) if contract.manifest else ()
-    if action not in vocab or action not in _ACTION_TO_CALL:
-        return f"manifest.recommend.action must be one of {', '.join(vocab)}"
-    mapping = contract.handoff.readiness_outcome if contract.handoff else {}
-    expected = mapping.get(str(action))
-    if expected is None:
-        return f"the contract maps no outcome for recommend.action {action}"
-    if outcome != expected:
-        return f"recommend.action {action} means outcome {expected}, not {outcome}"
-    declared = _object(manifest.get("handoff"))
-    if declared is None or declared.get("outcome") != expected:
-        return f"manifest.handoff.outcome must be {expected} for recommend.action {action}"
-    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        return "manifest.recommend.n must be a whole number"
-    latest = max(candidates, default=0)
-    red_team = _object(manifest.get("red_team"))
-    verdict = red_team.get("verdict") if red_team is not None else None
-    listed = manifest.get("candidates")
-    entries = [_object(c) for c in cast(list[object], listed)] if isinstance(listed, list) else []
-    entry = next((c for c in entries if c is not None and c.get("n") == latest), None)
-    handover = str(entry.get("handover")) if entry is not None else "no"
-    if action == "draft-rival":
-        if len(candidates) != 1 or n != latest + 1:
-            return f"a rival is drafted only against the one candidate, as n={latest + 1}"
-        if n > n_max:
-            return f"a rival would pass the cap of {n_max} candidates"
-    if action == "revise" and n != latest:
-        return f"revise is of the latest candidate n={latest}"
-    if action == "promote":
-        decision = _object(manifest.get("promote_decision"))
-        if decision is None:
-            return (
-                "promote needs the PM's recorded promote_decision: write the promote question to "
-                "the question log with an empty answer and stop with answer-questions"
-            )
-        chosen = decision.get("chosen_n")
-        if not isinstance(chosen, int) or isinstance(chosen, bool) or chosen not in candidates:
-            return f"promote_decision.chosen_n must be one of the candidates {list(candidates)}"
-        if len(candidates) < 2:
-            return "a lone candidate is never promoted before its rival exists (policy v0)"
-        n = chosen
-    return ReadinessCall(
-        handover=handover,
-        red_team=str(verdict or "none").lower(),
-        recommend=_ACTION_TO_CALL[str(action)],
-        n=n,
-    )
-
-
-def _outline_drop_at(contract: DeliveryContract) -> str | None:
-    """The sign whose change drops the outline (`write-prd` in rc.5, `promote` in rc.6)."""
-    if contract.close is None:
-        return None
-    return next((at for at, names in contract.close.drop.items() if "outline" in names), None)
-
-
-def outline_dropped_note(contract: DeliveryContract) -> str | None:
-    """What a step is told about when the contract drops the outline, so its absence after that
-    point is read as expected and not as a gap."""
-    at = _outline_drop_at(contract)
-    if at is None:
-        return None
-    return (
-        f"The outline is dropped by the contract at {at} (close.drop {at}: [outline]): keep it "
-        f"until then; after {at} its absence from the branch is expected and is not a gap."
-    )
-
-
-def outline_dropped(
-    contract: DeliveryContract, visits: dict[str, int], promoted: bool = False
-) -> bool:
-    """True when the contract's drop point for the outline has passed: write-prd has run (rc.5)
-    or the PRD is promoted (rc.6)."""
-    at = _outline_drop_at(contract)
-    if at == "write-prd":
-        return visits.get("write-prd", 0) > 0
-    return at == "promote" and promoted
 
 
 BRIEF_INPUT = "brief"
