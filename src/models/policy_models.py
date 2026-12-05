@@ -112,6 +112,7 @@ class MergeApprovalType(StrEnum):
 
     WINDOW = "window"
     REVIEWERS = "reviewers"
+    PERSON = "person"
 
 
 class MergePolicy(_Policy):

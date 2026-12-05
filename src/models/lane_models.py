@@ -212,6 +212,8 @@ class LaneState(_Frozen):
     """The card on the item's issue that asks a person how to go on, while the item waits on it."""
     decisions: list[str] = Field(default_factory=list)
     """What was decided on the item, in words a person reads (answers, signs, merges)."""
+    awaiting_merge: bool = False
+    """The gate is signed and its pull request is left for a person to merge."""
     coordinator_calls: int = 0
     """Escalations the delivery coordinator decided on this item (its authority counts them)."""
     person_decision: str | None = None

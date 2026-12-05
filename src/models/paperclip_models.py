@@ -332,6 +332,9 @@ class NewIssue(BaseModel):
     description: str = ""
     project_id: str | None = None
     """The project to file it in (a desk, so its agent works in that repo's folder)."""
+    parent_id: str | None = None
+    """The initiative's issue: every task of an item is its child, so a person sees them all in
+    one place."""
 
 
 class NewQuestion(BaseModel):
@@ -374,6 +377,7 @@ class IssueRequest(PaperclipRequest):
     description: str
     idempotency_key: str
     project_id: str | None = None
+    parent_id: str | None = None
 
 
 class DocumentRequest(PaperclipRequest):

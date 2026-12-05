@@ -138,8 +138,13 @@ class LaneWorkflow:
     async def _wait_for_a_person(self, state: LaneState) -> LaneState:
         """Wait until a person resumes the item, or, for a hold, until the label is gone. The poll
         backs off, and after a while a new run takes over, so the history stays small."""
-        # A hold is released when its label goes; an escalation when its card is answered.
-        held = (state.waiting_reason or "").startswith("held") or state.escalation is not None
+        # A hold is released when its label goes, an escalation when its card is answered, and a
+        # pull request left to a person when it is merged.
+        held = (
+            (state.waiting_reason or "").startswith("held")
+            or state.escalation is not None
+            or state.awaiting_merge
+        )
         interval = _HOLD_POLL
         for _ in range(_WAITS_BEFORE_NEW_RUN):
             if self._resume:

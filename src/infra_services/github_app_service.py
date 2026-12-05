@@ -134,6 +134,8 @@ class _Pull(_Record):
     base: _Base
     draft: bool
     labels: list[_Label]
+    merged: bool = False
+    merge_commit_sha: str | None = None
 
 
 class _User(_Record):
@@ -443,6 +445,12 @@ class GitHubAppService(BaseInfraService):
         except (GitHubError, OSError, httpx.HTTPError):
             return False
         return True
+
+    async def merged_commit(self, ref: PullRequestRef) -> str | None:
+        """The merge commit when the pull request has been merged (by anyone), else None."""
+        base = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
+        pull = self._parse(_Pull, await self._get(base))
+        return pull.merge_commit_sha if pull.merged else None
 
     async def read_pull_request(self, ref: PullRequestRef) -> PullRequestSnapshot:
         """The pull request's head, labels, ready state and every review."""

@@ -142,6 +142,7 @@ class StepService(BaseBusinessService):
         input_files: Mapping[str, str] | None = None,
         project_id: str | None = None,
         on_turn: OnTurn | None = None,
+        parent_id: str | None = None,
     ) -> StepResult:
         """File (or find) the step's issue, assign the hired agent, wait, and read its output."""
         await self._roles.require_in_role(
@@ -167,6 +168,7 @@ class StepService(BaseBusinessService):
                         f"Step: {node} visit {visit} (role {role})\n"
                     ),
                     project_id=project_id,
+                    parent_id=parent_id,
                 ),
             )
         # The agent cannot see the item's branch, so its inputs are attached to the issue before it
@@ -239,6 +241,7 @@ class StepService(BaseBusinessService):
         title: str,
         instructions: str,
         project_id: str | None,
+        parent_id: str | None = None,
     ) -> str | None:
         """File (or find) an answer issue for a teammate, assign it, wait for it to be done, and
         read the `answer` document the teammate wrote. None when it left none."""
@@ -259,6 +262,7 @@ class StepService(BaseBusinessService):
                         f"Step: {key} visit 1 (role {role})\n"
                     ),
                     project_id=project_id,
+                    parent_id=parent_id,
                 ),
             )  # fmt: skip
         if issue.assignee_agent_id != agent_id:
@@ -479,6 +483,7 @@ def instructions_for(
     author: bool = False,
     desk: str | None = None,
     owners: tuple[str, ...] = (),
+    initiative_issue: str | None = None,
 ) -> str:
     """The text the agent is given. Its first line is the slash invocation, `/<skill> <initiative>`,
     exactly what a person would type: Mandate, the orchestrator, starts the skill. Then the
@@ -487,6 +492,11 @@ def instructions_for(
     The brief is the person's text and goes in marked as data. Mandate never puts an agent's
     earlier output in here; paths only, and the agent reads them from the item's branch."""
     lines = [f"/{skill} {initiative}", *skill_file_lines(skill)]
+    if initiative_issue:
+        lines.append(
+            f"The initiative's issue: `{initiative_issue}` (this issue's parent). Post your "
+            'progress there as "Reporting progress" in your instructions says.'
+        )
     if desk:
         lines.append(
             f"Working folder: the shared checkout of `{meta_repo}` at {desk}, prepared on the item "

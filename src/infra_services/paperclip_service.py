@@ -253,6 +253,7 @@ class PaperclipService(BaseInfraService):
             description=issue.description,
             idempotency_key=key.value,
             project_id=issue.project_id or self._settings.project_id,
+            parent_id=issue.parent_id,
         )
         path = f"/api/companies/{self._settings.company_id}/issues"
         response = await self._write(run, path, key, body)

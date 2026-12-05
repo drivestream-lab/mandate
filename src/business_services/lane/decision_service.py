@@ -390,6 +390,7 @@ class DecisionService(BaseBusinessService):
                     description=self._description(
                         ctx, node, facts, brief, stamp, list(inputs or {})
                     ),
+                    parent_id=ctx.item_issue_id,
                 ),
             )
         if step_of(issue) != f"{ctx.work_item_id}:{node}:{ctx.visit}":

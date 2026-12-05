@@ -75,6 +75,8 @@ class MergeStateType(StrEnum):
     """What came of asking Mandate to settle a gate's merge."""
 
     MERGED = "merged"
+    SIGNED = "signed"
+    """Signed and approved by Mandate's App, every check green, and left for a person to merge."""
     LEFT_TO_MERGER = "left_to_merger"
     NOT_SIGNED = "not_signed"
     CHECK_FAILED = "check_failed"
@@ -113,6 +115,7 @@ class MergeService(BaseBusinessService):
         wave: WaveEvidence | None = None,
         readiness: ReadinessRequirement | None = None,
         reviewers: ReviewersProgramme | None = None,
+        merge: bool = True,
     ) -> MergeOutcome:
         """Run the check and, at L2 and L3 only, sign as Mandate's App and merge.
 
@@ -199,6 +202,12 @@ class MergeService(BaseBusinessService):
             if problems:
                 reason = f"{reason}; taking back what was applied failed: {'; '.join(problems)}"
             return MergeOutcome(state=MergeStateType.CHECK_FAILED, reason=reason, check=checked)
+        if not merge:
+            return MergeOutcome(
+                state=MergeStateType.SIGNED,
+                reason=f"signed at {checked.head_sha}; left for a person to merge",
+                check=checked,
+            )
         try:
             merged = await github.merge_pull(ref, checked.head_sha)
         except GitHubError as error:

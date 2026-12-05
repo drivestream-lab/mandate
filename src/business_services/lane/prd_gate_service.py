@@ -70,6 +70,8 @@ class GateResult:
     merge_commit: str | None = None
     hard: bool = False
     """True for a stop no person can fix by waiting: the rung is wrong (`left_to_merger`)."""
+    awaiting_merge: bool = False
+    """Signed and approved, left for a person to merge (merge policy `person`)."""
 
 
 class PrdGateService(BaseBusinessService):
@@ -116,6 +118,10 @@ class PrdGateService(BaseBusinessService):
         if state.pr_number is None:
             return GateResult(False, "the gate has no pull request")
         ref = PullRequestRef(repo=meta_repo, number=state.pr_number)
+        merged_by_person = await self._github.merged_commit(ref)
+        if merged_by_person is not None:
+            # The pull request was merged (by a person, under merge policy `person`).
+            return GateResult(True, "merged by a person", None, merged_by_person)
         paths = readiness_paths(pin.contract, state.initiative_id, gate.promoted, gate.questions)
         head1 = await self._forge_github.read_branch_tip(meta_repo, state.branch)
 
@@ -223,7 +229,15 @@ class PrdGateService(BaseBusinessService):
             stamp,
             "the deciding role changed its decision",
         )
-        reviewers: ReviewersProgramme | None = None
+        # REVIEWERS on develop is always followed. The producers it compares the signer with are
+        # the agents of the item's hops, read from the ledger (a decision issue is not a hop).
+        reviewers = ReviewersProgramme(
+            meta_repo=meta_repo,
+            meta_commit=await self._forge_github.read_branch_tip(meta_repo, base),
+            programme=state.programme,
+            work_item_id=UUID(state.work_item_id),
+            holders=self._wiring.holders,
+        )
         if merge.approval is MergeApprovalType.WINDOW:
             # Policy: the gate's sign merges after a notice and the window, unless a person
             # comments on the item or holds it (the label on the item or the pull request).
@@ -237,16 +251,6 @@ class PrdGateService(BaseBusinessService):
             await asyncio.sleep(merge.window_seconds)
             if (stop := await self._stopped(merge_ctx, posted, ref)) is not None:
                 return GateResult(False, stop, head2)
-        else:
-            # The producers REVIEWERS compares the signer with are the agents of the item's hops,
-            # read from the ledger (a decision issue is not a hop, so the decider is never one).
-            reviewers = ReviewersProgramme(
-                meta_repo=meta_repo,
-                meta_commit=await self._forge_github.read_branch_tip(meta_repo, base),
-                programme=state.programme,
-                work_item_id=UUID(state.work_item_id),
-                holders=self._wiring.holders,
-            )
         settled = await self._merges.settle(
             self._github,
             ref,
@@ -254,9 +258,21 @@ class PrdGateService(BaseBusinessService):
             stamp,
             readiness=ReadinessRequirement(self._facts, paths),
             reviewers=reviewers,
+            merge=merge.approval is not MergeApprovalType.PERSON,
         )
         if settled.state is MergeStateType.MERGED:
             return GateResult(True, settled.reason, head2, settled.merge_commit)
+        if settled.state is MergeStateType.SIGNED:
+            url = f"https://github.com/{self._github.owner}/{meta_repo}/pull/{ref.number}"
+            await self._decisions.post_notice(
+                decide_ctx.model_copy(update={"node": f"{decide_ctx.node}-ready"}),
+                f"Pull request [#{ref.number}]({url}) ({state.initiative_id}) is signed by the "
+                f"{ctx.decider_role} and approved by Mandate's App; every check is green. It is "
+                "ready for you to merge. The walk goes on when it is merged.",
+            )
+            return GateResult(
+                False, f"ready for a person to merge #{ref.number}", head2, awaiting_merge=True
+            )
         return GateResult(
             False,
             f"{settled.state.value}: {settled.reason}",

@@ -37,7 +37,8 @@ _ENTRY = re.compile(
 )
 _PATH_CHARS = re.compile(r"^[A-Za-z0-9._/*?-]+$")
 _TEAM_OWNER = re.compile(r"^@(?P<org>[A-Za-z0-9-]+)/(?P<slug>[A-Za-z0-9._-]+)$")
-_LOGIN_OWNER = re.compile(r"^@[A-Za-z0-9-]+$")
+_LOGIN_OWNER = re.compile(r"^@[A-Za-z0-9-]+(\[bot\])?$")
+"""A person's login, or an App's (`@name[bot]`): Mandate's merge App can own a line."""
 _PROBES = (
     "a",
     ".a",

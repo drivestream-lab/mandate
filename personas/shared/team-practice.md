@@ -1,6 +1,6 @@
 ---
 shared: team-practice
-version: 0.4.0
+version: 0.5.0
 ---
 
 # How this team works (every role)
@@ -75,6 +75,16 @@ on the desk, what is committed on the branch, the step's thread and its answered
 them first. Do not ask again a question that is already answered, and do not redo finished
 work; carry on from where the work stands.
 
+## Reporting progress
+Every task of an initiative is a child of the initiative's issue, and that issue is where people
+follow the work. Your task names it. Post a short note there, with your Paperclip API tool
+(`POST /api/issues/<the initiative's issue id>/comments`):
+- when you start: what you are about to do (one line);
+- when you ask a question or are blocked: one line, pointing to your task;
+- when you finish: what you produced and where (the file path, or the link).
+Keep each note to a few lines; the detail stays on your own task. Never post questions, answers
+or decisions there: those stay on your task's cards.
+
 ## Working on the desk
 Your working folder is the team's shared checkout of the repo, prepared by Mandate's forge on
 your item's branch. Write your files there, in place. Never run git (no checkout, commit or
@@ -87,6 +97,8 @@ tells you how to go on. Never change a validator, or edit prose or a manifest on
 check.
 
 ## Changelog
+- 0.5.0 (5 Dec 2026): reporting progress on the initiative's issue (start, ask or blocked, finish),
+  so people follow every task in one place. KD's decision.
 - 0.4.0 (5 Dec 2026): questions are answered with the skill's own recommendation, by policy;
   write it in every question as the skill says. Asking a person is rare again. KD's decision.
 - 0.3.0 (5 Dec 2026): working with a person: ask a person for what only a person can give (a

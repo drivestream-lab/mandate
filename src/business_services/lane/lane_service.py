@@ -447,11 +447,13 @@ class LaneService(BaseBusinessService):
                 author=_is_author(pin, node, skill),
                 desk=desk,
                 owners=_lane_personas(pin, node),
+                initiative_issue=state.item_issue_id or None,
             ),
             allowed,
             input_files,
             project_id,
             on_turn,
+            state.item_issue_id,
         )  # fmt: skip
         if desk is not None and result.end is StepEndType.DONE:
             # The desk is the source; what the agent saved as issue documents fills only what the
@@ -560,11 +562,12 @@ class LaneService(BaseBusinessService):
                     state, LaneStatusType.FAILED, f"prd gate: {result.reason}"
                 )
             if not result.merged:
-                return await self._wait(state, f"prd gate: {result.reason}")
+                waiting = state.model_copy(update={"awaiting_merge": result.awaiting_merge})
+                return await self._wait(waiting, f"prd gate: {result.reason}")
             self._decided(
                 state,
-                f"{state.node} gate: signed by the {decider_role}; pull request merged by policy "
-                f"after the window ({result.merge_commit})",
+                f"{state.node} gate: signed by the {decider_role}; pull request {result.reason} "
+                f"({result.merge_commit})",
             )
             merged = self._forge_policy(pin).outcomes.merge_on
             return await self._advance(
@@ -656,6 +659,9 @@ class LaneService(BaseBusinessService):
         and the issue is not blocked; or, for an escalation, when a person answered its card."""
         if state.escalation is not None:
             return await self._escalation_answer(state) is not None
+        if state.awaiting_merge and state.pr_number is not None:
+            ref = PullRequestRef(repo=state.meta_repo, number=state.pr_number)
+            return await self._github.merged_commit(ref) is not None
         pin = await self._pin(state)
         issue = await self._paperclip.get_issue(state.item_issue_id)
         labels = [label.name for label in issue.labels]
@@ -676,6 +682,7 @@ class LaneService(BaseBusinessService):
             "resumes": state.resumes + 1,
             "edges": {},
             "escalation": None,
+            "awaiting_merge": False,
         }
         via = "resumed by a person"
         before = state.node
@@ -991,6 +998,7 @@ class LaneService(BaseBusinessService):
                     role, stance, state.initiative_id, question, brief, others, own_words, problem
                 ),
                 project_id,
+                state.item_issue_id,
             )  # fmt: skip
             answer = parse_answer(raw)
             if not isinstance(answer, str) and reading.card is not None:
@@ -1372,6 +1380,7 @@ class LaneService(BaseBusinessService):
                 state.branch, await self._brief_text(state),
             ),
             project_id,
+            state.item_issue_id,
         )  # fmt: skip
         answer = parse_answer(raw)
         if isinstance(answer, str) or answer.option not in ids:
