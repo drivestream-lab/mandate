@@ -59,8 +59,9 @@ def test_the_pm_lane_plans_the_builder_the_challenger_and_the_decider() -> None:
         ("intent-decider", "decider", ("sign-gate",)),
         ("delivery-coordinator", "coordinator", ()),
     ]
-    role_models = {a.model for a in plan.agents if a.role != "delivery-coordinator"}
-    assert role_models == {"claude-haiku-5-5"}
+    models = {a.role: a.model for a in plan.agents}
+    assert models["product-manager"] == "claude-sonnet-5-5"  # KD, 5 Dec 2026
+    assert models["intent-decider"] == "claude-haiku-5-5"
     coordinator = plan.agents[-1]
     assert coordinator.model == "claude-sonnet-5-5"  # KD, 5 Dec 2026: Sonnet for the DC only
     assert coordinator.name == "mandate-sandbox delivery-coordinator coordinator"

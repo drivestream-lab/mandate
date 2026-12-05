@@ -55,7 +55,7 @@ def test_the_hire_names_role_agent_persona_skills_card_model_and_rung() -> None:
     assert record.role == hired_role_key("mandate-sandbox", "product-manager")
     assert record.choice == "hire"
     assert record.target_version == "agent-1"
-    assert record.model_version == "claude-haiku-5-5"
+    assert record.model_version == "claude-sonnet-5-5"  # the PM role runs on Sonnet (KD, 5 Dec)
     assert {e.kind for e in record.evidence} == {"role-card", "persona", "skills", "enrolment"}
     assert record.actor == "harness-user"
 
