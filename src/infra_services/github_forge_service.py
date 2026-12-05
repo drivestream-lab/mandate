@@ -203,6 +203,20 @@ class GitHubForgeService(GitHubAppService):
             self._raise_for_status(found, path)
         return found.status_code == 200
 
+    async def commit_before_removal(self, repo: str, branch: str, path: str) -> str | None:
+        """The commit just before the latest change of `path` on the branch (for a file the branch
+        has dropped, the last commit that still had it); None when the path never changed."""
+        root = f"/repos/{self._settings.owner}/{repo}"
+        listed = _LISTED_COMMITS.validate_json(
+            (
+                await self._get(f"{root}/commits", {"sha": branch, "path": path, "per_page": 1})
+            ).content
+        )
+        if not listed:
+            return None
+        parents = self._parse(_CommitParents, await self._get(f"{root}/commits/{listed[0].sha}"))
+        return parents.parents[0].sha if parents.parents else None
+
     async def read_tree_files(self, repo: str, ref: str) -> tuple[str, ...]:
         """Every file path at the ref (recursive); a listing GitHub marks truncated is refused."""
         path = f"/repos/{self._settings.owner}/{repo}/git/trees/{quote(ref, safe='/')}"
@@ -266,6 +280,10 @@ class GitHubForgeService(GitHubAppService):
 
 class _CommitTreeRef(_Rec):
     tree: _Sha
+
+
+class _CommitParents(_Rec):
+    parents: tuple[_Sha, ...]
 
 
 class _TreeItem(_Rec):

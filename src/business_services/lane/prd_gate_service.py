@@ -119,7 +119,15 @@ class PrdGateService(BaseBusinessService):
 
         if (stop := await self._stopped(ctx, notice, ref)) is not None:
             return GateResult(False, stop)
-        recorded = await self._facts.record_facts(self._github, meta_repo, head1, paths, stamp)
+        # The facts are the question record as the branch had it. A gate run again after an
+        # earlier one dropped the readiness papers reads them from the commit before the drop.
+        facts_at = head1
+        if paths.questions_path not in await self._forge_github.read_tree_files(meta_repo, head1):
+            before = await self._forge_github.commit_before_removal(
+                meta_repo, state.branch, paths.questions_path
+            )
+            facts_at = before or head1
+        recorded = await self._facts.record_facts(self._github, meta_repo, facts_at, paths, stamp)
 
         drop = (
             await self._forge.commit_drop(
