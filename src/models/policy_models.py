@@ -92,12 +92,38 @@ class CoordinatorAuthority(_Policy):
     max_calls_per_item: int = Field(ge=0)
 
 
+class AnswerSourceType(StrEnum):
+    """Who answers a question a skill asks."""
+
+    SKILL_RECOMMENDATION = "skill_recommendation"
+    OWNER_JUDGEMENT = "owner_judgement"
+
+
+class EscalationRouteType(StrEnum):
+    """Where an escalation goes."""
+
+    RERUN = "rerun"
+    COORDINATOR = "coordinator"
+    PERSON = "person"
+
+
+class QuestionPolicy(_Policy):
+    answer_with: AnswerSourceType
+
+
+class EscalationPolicy(_Policy):
+    on_failure: EscalationRouteType
+    on_round_limit: EscalationRouteType
+
+
 class DeliveryAuthority(_Policy):
     """policy/delivery-authority.yaml: who may take which call alone, and what always goes to a
     person. Mandate enforces it; it bounds judgement and holds none."""
 
     version: str = Field(min_length=1)
     reports_to: ReportingLines
+    questions: QuestionPolicy
+    escalation: EscalationPolicy
     coordinator: CoordinatorAuthority
     person_floor: tuple[PersonFloorType, ...]
     separation: tuple[SeparationType, ...] = ()

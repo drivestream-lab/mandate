@@ -70,9 +70,11 @@ from src.engine.lane.turn_rules import (
     parse_answer,
     question_text,
     read_turn,
+    recommended_option,
 )
 from src.engine.lane.escalation_rules import (
     ESCALATION_QUESTION,
+    RERUN,
     EscalationActionType,
     EscalationChoice,
     EscalationOption,
@@ -128,7 +130,12 @@ from src.models.paperclip_models import (
     QuestionOption,
 )
 from src.models.persona_models import COORDINATOR_ROLE, PersonaStanceType
-from src.models.policy_models import DeliveryAuthority, ForgePolicy
+from src.models.policy_models import (
+    AnswerSourceType,
+    DeliveryAuthority,
+    EscalationRouteType,
+    ForgePolicy,
+)
 from src.models.signoff_models import MANDATE_ACTOR
 from src.models.work_item_models import WorkItemStart, WorkItemStop
 
@@ -196,6 +203,7 @@ class LaneService(BaseBusinessService):
         self._catalogue: Catalogue | None = None
         self._policy: ForgePolicy | None = None
         self._authority_policy: DeliveryAuthority | None = None
+        self._unreadable: set[str] = set()
 
     @property
     def _stamp(self) -> VersionStamp:
@@ -895,10 +903,6 @@ class LaneService(BaseBusinessService):
         reading: TurnReading,
         comments: list[PaperclipComment],
     ) -> str | None:
-        teammate = await self._teammate(pin, state, node, asker)
-        if teammate is None:
-            return "no teammate of the owner's persona other than the asker is hired"
-        role, stance, agent = teammate
         # Keyed by what was asked (the card, or the comment), so a restarted walk never hands a
         # new question an earlier answer.
         asked_ref = (
@@ -906,8 +910,31 @@ class LaneService(BaseBusinessService):
             if reading.card
             else reading.comment.id if reading.comment else str(number)
         )[:12]
-        question = question_text(reading, comments, asker)
         others = option_ids(reading.card)
+        if self._authority().questions.answer_with is AnswerSourceType.SKILL_RECOMMENDATION:
+            # Policy, not judgement: the question is answered with the skill's own
+            # recommendation, after the notice and window a person may use.
+            chosen = recommended_option(reading.card, comments, asker)
+            if chosen is None:
+                return await self._ask_for_recommendation(state, step, number, issue_id)
+            answer = TeammateAnswer(
+                option=chosen,
+                why=(
+                    "the skill's own recommendation; the delivery-authority policy answers every "
+                    "question with it"
+                ),
+                agrees_with_recommendation=True,
+            )
+            return await self._relay_answer(
+                state, step, number, issue_id, reading, asked_ref, others, answer,
+                MANDATE_ACTOR, "policy", "Mandate's policy (the skill's recommendation)",
+                "Mandate's policy: the skill's own recommendation",
+            )  # fmt: skip
+        teammate = await self._teammate(pin, state, node, asker)
+        if teammate is None:
+            return "no teammate of the owner's persona other than the asker is hired"
+        role, stance, agent = teammate
+        question = question_text(reading, comments, asker)
         own_words = reading.card is None or takes_own_words(reading.card)
         brief = await self._brief_text(state)
         answer: TeammateAnswer | str = "no answer yet"
@@ -946,7 +973,50 @@ class LaneService(BaseBusinessService):
                 + "\nAnswer the card on the step's issue; the step waits for you.",
             )  # fmt: skip
             return None
-        by = f"The {role} ({stance}) teammate, relayed by the Delivery Coordinator"
+        return await self._relay_answer(
+            state, step, number, issue_id, reading, asked_ref, others, answer, agent, role,
+            f"the {role} {stance}",
+            f"The {role} ({stance}) teammate, relayed by the Delivery Coordinator",
+        )  # fmt: skip
+
+    async def _ask_for_recommendation(
+        self, state: LaneState, step: str, number: int, issue_id: str
+    ) -> str | None:
+        """A question with no recommendation Mandate can read: the asker is asked once to state
+        it as its skill says; a second time the step stops for a person."""
+        key = f"{step}:no-recommendation{number}"
+        if number > 1 and key in self._unreadable:
+            return "a question without a recommendation Mandate can read, twice"
+        self._unreadable.add(key)
+        run = await self._paperclip.open_run(state.work_item_id, key)
+        await self._paperclip.post_comment(
+            run, state.work_item_id, key, issue_id,
+            "Mandate answers each question with your skill's recommendation, and could not read "
+            "one here. Ask the question again with the recommendation written as your skill "
+            "says (`**Recommendation:** <option id>`).",
+        )  # fmt: skip
+        if (await self._paperclip.get_issue(issue_id)).status in _TURN_STOPPED:
+            await self._paperclip.reopen_issue(run, state.work_item_id, key, issue_id)
+        return None
+
+    async def _relay_answer(
+        self,
+        state: LaneState,
+        step: str,
+        number: int,
+        issue_id: str,
+        reading: TurnReading,
+        asked_ref: str,
+        others: tuple[str, ...],
+        answer: TeammateAnswer,
+        agent: str,
+        role: str,
+        source: str,
+        by: str,
+        stance: str = "",
+    ) -> str | None:
+        """Record the answer, give notice on the item, wait the window, then answer the card (or
+        reply on the issue) unless a person stepped in first."""
         summary = answer_summary(by, answer)
         await self._record_answer(state, step, asked_ref, agent, role, others, answer)
         # Policy v0: a notice on the item, the window, then Mandate answers unless a person
@@ -954,9 +1024,9 @@ class LaneService(BaseBusinessService):
         run = await self._paperclip.open_run(state.work_item_id, f"{step}:notice{number}")
         notice = await self._paperclip.post_comment(
             run, state.work_item_id, f"{step}:notice{number}", state.item_issue_id,
-            f"Answering question {number} of {state.node} with `{answer.option}` (from the {role} "
-            f"{stance}) in {self._settings.human_window_seconds}s unless you intervene: answer the "
-            "card on the step's issue yourself, or comment here.",
+            f"Answering question {number} of {state.node} with `{answer.option}` (from {source}) "
+            f"in {self._settings.human_window_seconds}s unless you intervene: answer the card on "
+            "the step's issue yourself, or comment here.",
         )  # fmt: skip
         await asyncio.sleep(self._settings.human_window_seconds)
         item_comments = await self._paperclip.list_comments(state.item_issue_id)
@@ -1099,21 +1169,36 @@ class LaneService(BaseBusinessService):
     async def _escalate(
         self, pin: PinnedContract, state: LaneState, reason: str, content: bool = False
     ) -> LaneState:
-        """Recovery level 4: the walk cannot go on by itself, so it goes up the chain. For a
-        content decision the owner's persona recommends first; then the delivery coordinator,
-        to whom every team reports, makes the call. A call within its authority (the
-        delivery-authority policy) is carried out after the notice and window unless a person
-        steps in; anything else, and anything on the person floor, goes to a person on a card,
-        with the recommendations. Mandate only offers actions it can carry out."""
+        """Recovery level 4: the walk cannot go on by itself. The delivery-authority policy says
+        where it goes: `rerun` runs the step again from what is committed (up to the call limit,
+        after the notice and window), `person` puts a card on the item, and `coordinator` goes up
+        the chain (for a content decision the owner's persona recommends first; the delivery
+        coordinator decides within its authority, else a person). Mandate only offers actions it
+        can carry out."""
         options = escalation_options(state.node, state.visits)
         own = own_words_option(state.node)
         ids = tuple(o.id for o in options) + (own.id,)
         recent = state.history[-5:]
         situation = "\n".join([reason, "", "Latest moves:", *recent])
+        authority = self._authority()
+        policy = authority.escalation
+        route = policy.on_round_limit if content else policy.on_failure
+        if route is EscalationRouteType.RERUN:
+            if state.coordinator_calls < authority.coordinator.max_calls_per_item:
+                call = TeammateAnswer(
+                    option=RERUN,
+                    why="the delivery-authority policy runs a failed step again from what is "
+                    "committed",
+                )
+                decided = await self._coordinator_call(state, call, options, "Mandate's policy")
+                if decided is not None:
+                    return decided
+            route = EscalationRouteType.PERSON
         owner: TeammateAnswer | None = None
         owner_by: str | None = None
         node = pin.workflow.nodes.get(state.node)
-        if content and node is not None:
+        chain = route is EscalationRouteType.COORDINATOR
+        if chain and content and node is not None:
             found = await self._teammate(pin, state, node, "")
             if found is not None:
                 owner, owner_by = await self._recommendation(state, found, situation, ids, "owner")
@@ -1121,15 +1206,14 @@ class LaneService(BaseBusinessService):
             situation += "\n\n" + _recommendation_lines(owner_by or "the owner", owner)
         lead: TeammateAnswer | None = None
         lead_by: str | None = None
-        found = await self._coordinator_agent(state)
+        found = await self._coordinator_agent(state) if chain else None
         if found is not None:
             lead, lead_by = await self._recommendation(state, found, situation, ids, "coordinator")
-        authority = self._authority()
         person_marked = bool(owner and owner.for_person) or bool(lead and lead.for_person)
         if lead is not None and coordinator_may_decide(
             authority, lead.option, person_marked, state.coordinator_calls
         ):
-            decided = await self._coordinator_call(state, lead, options)
+            decided = await self._coordinator_call(state, lead, options, "The delivery coordinator")
             if decided is not None:
                 return decided
         shown = lead or owner
@@ -1170,7 +1254,11 @@ class LaneService(BaseBusinessService):
         return await self._wait(waiting, f"escalated: {reason}"[:300])
 
     async def _coordinator_call(
-        self, state: LaneState, call: TeammateAnswer, options: tuple[EscalationOption, ...]
+        self,
+        state: LaneState,
+        call: TeammateAnswer,
+        options: tuple[EscalationOption, ...],
+        by: str,
     ) -> LaneState | None:
         """Carry out the coordinator's call after a notice and the window, unless a person
         comments on the item first (then None: the call goes to a person)."""
@@ -1182,7 +1270,7 @@ class LaneService(BaseBusinessService):
         run = await self._paperclip.open_run(state.work_item_id, key)
         notice = await self._paperclip.post_comment(
             run, state.work_item_id, key, state.item_issue_id,
-            f"The delivery coordinator decided how {state.node} goes on: `{call.option}` "
+            f"{by} decided how {state.node} goes on: `{call.option}` "
             f"({offered[call.option].label}). Why: {call.why}\n"
             f"Mandate carries it out in {self._settings.human_window_seconds}s unless you "
             "comment here.",
@@ -1199,7 +1287,7 @@ class LaneService(BaseBusinessService):
         moved = _chosen(state, choice).model_copy(
             update={"coordinator_calls": state.coordinator_calls + 1}
         )
-        via = f"the delivery coordinator chose {call.option}"
+        via = f"{by[:1].lower()}{by[1:]} chose {call.option}"
         await self._transition(moved, state.node, moved.node, via)
         return await self._save(_note(moved, via[:80]))
 

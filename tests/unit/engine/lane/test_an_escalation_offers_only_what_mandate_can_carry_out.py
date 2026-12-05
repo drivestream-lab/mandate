@@ -16,6 +16,7 @@ from src.engine.lane.escalation_rules import (
 from src.engine.lane.lane_rules import LaneRefusedError
 from src.engine.lane.policy_rules import coordinator_may_decide, parse_delivery_authority
 from src.engine.lane.turn_rules import TeammateAnswer
+from src.models.policy_models import AnswerSourceType, EscalationRouteType
 
 _POLICY = Path(__file__).resolve().parents[4] / "policy" / "delivery-authority.yaml"
 
@@ -71,3 +72,10 @@ def test_a_policy_that_lets_the_coordinator_cross_the_person_floor_is_refused() 
     text = _POLICY.read_text("utf-8").replace("decides: [rerun, back]", "decides: [rerun, cancel]")
     with pytest.raises(LaneRefusedError, match="person floor: cancel"):
         parse_delivery_authority(text)
+
+
+def test_the_policy_answers_with_the_skill_and_reruns_a_failure_before_a_person() -> None:
+    policy = parse_delivery_authority(_POLICY.read_text("utf-8"))
+    assert policy.questions.answer_with is AnswerSourceType.SKILL_RECOMMENDATION
+    assert policy.escalation.on_failure is EscalationRouteType.RERUN
+    assert policy.escalation.on_round_limit is EscalationRouteType.PERSON

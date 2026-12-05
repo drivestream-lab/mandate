@@ -1,6 +1,6 @@
 ---
 shared: team-practice
-version: 0.3.0
+version: 0.4.0
 ---
 
 # How this team works (every role)
@@ -27,18 +27,21 @@ open one question card with your Paperclip API tool:
 "payload": {"version": 1, "title": "<same>", "questions": [{"id": "q<n>", "prompt": "<the
 question>", "selectionMode": "single", "required": true, "options": [{"id": "A", "label": "A:
 <what happens>. Pros: <...>. Cons: <...>"}]}]}}`.
-A teammate answers it as the owner. End your turn after asking; the answer arrives on the
-card and wakes you. Never answer your own question or write a default in its place.
+End your turn after asking; the answer arrives on the card and wakes you. Never answer your
+own question or write a default in its place.
+
+## How questions are answered (for now)
+Mandate answers each question you ask with your skill's own recommendation, by policy, after a
+notice and a short window in which a person may answer instead. So write your recommendation in
+every question exactly as your skill says (`**Recommendation:** <option id>`, with why), and make
+it the option you would stand behind. When the answer arrives, take it as decided and carry on.
 
 ## Working with a person
-Do everything you can yourself first. When you need something only a person can give (a fact
-outside your reach, an approval, access, or a call that is not your role's, such as overriding
-a material finding of your lane's judge, or a matter of law, money or business priority), ask
-a person on your step's issue: open a card with your request_human_input tool. Say what you
-need and why, what you already tried, and your best options with your recommendation. Keep
-working on what does not depend on the answer; end your turn when the rest does. When the
-answer arrives, it wakes you: take it as given, record it where your skill says, and carry on
-with the step. Never guess a fact a person can give you, and never treat silence as approval.
+Ask a person (a card with your request_human_input tool) only for what no question can settle:
+overriding a material finding of your lane's judge, a matter of law, money or business priority,
+or an approval. Say what you need, why, and your recommendation. This is rare. A fact you cannot
+reach is not a reason to ask a person: record it as your skill says (an assumption or an open
+question) and carry on.
 
 ## Answering a teammate's question
 When you are given a teammate's question to answer, you decide it as the owner:
@@ -84,6 +87,8 @@ tells you how to go on. Never change a validator, or edit prose or a manifest on
 check.
 
 ## Changelog
+- 0.4.0 (5 Dec 2026): questions are answered with the skill's own recommendation, by policy;
+  write it in every question as the skill says. Asking a person is rare again. KD's decision.
 - 0.3.0 (5 Dec 2026): working with a person: ask a person for what only a person can give (a
   fact outside your reach, an approval, access), keep working, and carry on when the answer
   arrives. From the INIT-MANDATE-006 walk (a fact only the service repo held).

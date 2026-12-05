@@ -179,3 +179,27 @@ def card_response(
             summary_markdown=summary,
         )
     return f"option {answer.option} is not one of the card's options {sorted(ids)}"
+
+
+_RECOMMENDATION = re.compile(r"Recommendation\W+([A-Za-z0-9][\w-]*)")
+
+
+def recommended_option(
+    card: PaperclipCard | None, comments: Sequence[PaperclipComment], asker: str
+) -> str | None:
+    """The option the skill recommends for this question, as the asker wrote it: from the card's
+    prompt, else the asker's latest comment (`**Recommendation:** A`). On a card it must be one
+    of the card's options; None when no recommendation can be read."""
+    ids = option_ids(card)
+    texts: list[str] = []
+    questions = card.payload.questions if card and card.payload else ()
+    if questions:
+        texts.append(questions[0].prompt)
+    own = [c for c in comments if c.author_agent_id == asker]
+    own.sort(key=lambda c: (c.created_at is None, c.created_at), reverse=True)
+    texts += [c.body for c in own]
+    for text in texts:
+        found = _RECOMMENDATION.search(text)
+        if found and (not ids or found.group(1) in ids):
+            return found.group(1)
+    return None

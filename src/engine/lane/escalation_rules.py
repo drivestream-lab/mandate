@@ -85,7 +85,7 @@ def escalation_prompt(
         *(f"- **{o.id}**: {o.label}" for o in options),
     ]
     if recommendation is None:
-        lines += ["", "No recommendation: the teammate asked gave none Mandate could use."]
+        lines += ["", "No agent recommendation: the policy brings this to a person."]
     else:
         lines += [
             "",

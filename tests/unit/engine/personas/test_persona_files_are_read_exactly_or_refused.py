@@ -112,6 +112,6 @@ def test_the_reviewed_persona_files_are_unchanged() -> None:
     assert "\u2014" not in challenger.content
     shared = (_PERSONAS / "shared" / "team-practice.md").read_text(encoding="utf-8")
     assert hashlib.sha256(shared.encode()).hexdigest() == (
-        "f4fab047d7149b78e7b39b2fbef62d391c454ab9c057ee72a2083b7070052034"
-    )  # team-practice 0.3.0, approved by KD 5 Dec 2026
+        "f01406d875101b529456c48739725a547c3a31409780c95b14a1f7d267785d43"
+    )  # team-practice 0.4.0, KD's policy decision 5 Dec 2026
     assert "\u2014" not in shared
