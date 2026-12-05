@@ -165,6 +165,11 @@ class PrdGateService(BaseBusinessService):
             stamp_check=True, allowed=allowed,
             inputs={
                 **({BRIEF_INPUT: brief_document(brief)} if brief else {}),
+                # The readiness papers as they were before the gate dropped them, so the decider
+                # can check the challenger's findings; the head's own files on top.
+                **await read_item_files(
+                    self._forge_github, meta_repo, facts_at, state.initiative_id
+                ),
                 **await read_item_files(self._forge_github, meta_repo, head2, state.initiative_id),
             },
         )  # fmt: skip

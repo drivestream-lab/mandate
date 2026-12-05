@@ -40,10 +40,12 @@ def test_a_decision_that_is_only_a_call_says_to_answer_with_the_json_and_run_no_
 
 
 def test_the_prd_gate_says_mandate_computes_the_attestation_and_the_skill_is_only_read() -> None:
-    text = answer_rules(DecisionPointType.MERGE_GATE)
+    text = answer_rules(DecisionPointType.MERGE_GATE, "sign-gate")
     assert "Mandate computes the attestation from your call" in text
-    assert "judge by the rules of the gate's skill (its SKILL.md)" in text
-    assert "do not run it or write digests" in text
+    assert "read its SKILL.md as a file" in text
+    assert "`skills/sign-gate--<hash>/SKILL.md`" in text
+    assert "Do not call it with the Skill tool" in text
+    assert "do not run its scripts or write digests" in text
 
 
 def test_a_start_or_route_call_decides_only_whether_the_step_may_start() -> None:

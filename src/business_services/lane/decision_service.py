@@ -92,13 +92,19 @@ START_RULE = (
 )
 
 
-def answer_rules(point: DecisionPointType) -> str:
-    """What the decider may and may not do. A call is a JSON answer, not a skill run; at the prd
-    gate it judges by the rules of sign-gate's SKILL.md and Mandate computes the attestation."""
+def answer_rules(point: DecisionPointType, skill: str | None = None) -> str:
+    """What the decider may and may not do. A call is a JSON answer, not a skill run; at a merge
+    gate it judges by the rules of the gate skill's SKILL.md, read as a file (every pinned skill
+    refuses the model's own Skill tool), and Mandate computes the attestation."""
     if point is DecisionPointType.MERGE_GATE:
+        name = skill or "<the gate's skill>"
         return (
-            "Mandate computes the attestation from your call; judge by the rules of the gate's "
-            "skill (its SKILL.md); do not run it or write digests."
+            "Mandate computes the attestation from your call. Judge by the rules of the gate's "
+            f"skill: read its SKILL.md as a file, the copy under your runtime's skills folder "
+            f"(`skills/{name}--<hash>/SKILL.md`). Do not call it with the Skill tool (it is "
+            "user-invocable only and will be refused), and do not run its scripts or write "
+            "digests. The readiness papers the gate drops are attached as they were before the "
+            "drop."
         )
     if point is DecisionPointType.START_STEP:
         return f"{START_RULE}\n{ANSWER_ONLY}"
@@ -434,7 +440,7 @@ class DecisionService(BaseBusinessService):
             f"### Facts Mandate computed\n```json\n{facts.model_dump_json(indent=1)}\n```\n\n"
             f"### How to answer\nComment on this issue with one JSON object in a fenced block, "
             f"then finish. The option must be one of {options}.\n"
-            f"{answer_rules(ctx.point)}\n"
+            f"{answer_rules(ctx.point, ctx.stamp_skill)}\n"
             f"{input_lines(input_paths)}"
             f"```json\n{_CALL_SCHEMA}\n```\n"
             + (
