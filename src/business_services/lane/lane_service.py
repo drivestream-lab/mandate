@@ -91,7 +91,7 @@ from src.engine.lane.policy_rules import (
 from src.infra_services.desk_service import DeskService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
-from src.infra_services.paperclip_service import PaperclipService
+from src.infra_services.paperclip_service import PaperclipError, PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract, WorkflowNode, WorkflowNodeType
@@ -1071,8 +1071,10 @@ class LaneService(BaseBusinessService):
         await self._transition(moved, state.node, target, f"{edge} (round limit)")
         return await self._escalate(
             pin, moved,
-            f"round limit: `{edge}` was taken {taken} times; the contract's max-rounds is "
-            f"{limit} and on-exhausted is `{how}`, so a person decides before {target} runs",
+            f"round limit: the walk took `{edge}` {taken} times; the contract's max-rounds is "
+            f"{limit} and on-exhausted is `{how}`. Before {target} runs again, the owner "
+            "recommends, the delivery coordinator decides within its authority, and otherwise "
+            "a person decides on a card",
             content=True,
         )  # fmt: skip
 
@@ -1141,20 +1143,29 @@ class LaneService(BaseBusinessService):
         )  # fmt: skip
         key = f"escalate-{state.node}-{state.total_visits}-{state.resumes}"
         run = await self._paperclip.open_run(state.work_item_id, key)
-        card = await self._paperclip.open_question(
-            run, state.work_item_id, key, state.item_issue_id,
-            NewQuestion(
-                question_id=ESCALATION_QUESTION,
-                title=f"Escalation on {state.initiative_id or state.work_item_id}: {state.node}"[
-                    :200
-                ],
-                prompt=prompt[:6000],
-                options=(
-                    *(QuestionOption(id=o.id, label=o.label[:300]) for o in options),
-                    QuestionOption(id=own.id, label=own.label[:300], free_text=True),
+        try:
+            card = await self._paperclip.open_question(
+                run, state.work_item_id, key, state.item_issue_id,
+                NewQuestion(
+                    question_id=ESCALATION_QUESTION,
+                    title=f"Escalation on {state.initiative_id or state.work_item_id}: {state.node}"[
+                        :200
+                    ],
+                    prompt=_fit(prompt, CARD_PROMPT_LIMIT),
+                    options=(
+                        *(QuestionOption(id=o.id, label=o.label[:300]) for o in options),
+                        QuestionOption(id=own.id, label=own.label[:300], free_text=True),
+                    ),
                 ),
-            ),
-        )  # fmt: skip
+            )  # fmt: skip
+        except PaperclipError as error:
+            # The card could not be opened: the same text goes on the item as a comment and the
+            # item waits for a person to resume it. A finished step is never run again for it.
+            await self._paperclip.post_comment(
+                run, state.work_item_id, f"{key}:text", state.item_issue_id,
+                _fit(f"Escalation (the card could not be opened: {error}).\n\n{prompt}", CARD_PROMPT_LIMIT),
+            )  # fmt: skip
+            return await self._wait(state, f"escalated (resume when decided): {reason}"[:300])
         waiting = state.model_copy(update={"escalation": card.id})
         return await self._wait(waiting, f"escalated: {reason}"[:300])
 
@@ -1429,6 +1440,16 @@ def _node(pin: PinnedContract, node_id: str) -> WorkflowNode:
     if node is None:
         raise LaneRefusedError(f"{node_id} is not a node of the pinned workflow")
     return node
+
+
+CARD_PROMPT_LIMIT = 4000
+"""The longest prompt a Paperclip question card takes (the pinned release refuses more)."""
+
+
+def _fit(text: str, limit: int) -> str:
+    """The text cut to the limit with a visible mark, never silently."""
+    mark = "\n\n[cut to fit the card; the full recommendations are on the recommend issues]"
+    return text if len(text) <= limit else text[: limit - len(mark)] + mark
 
 
 def _chosen(state: LaneState, choice: EscalationChoice) -> LaneState:
