@@ -2,6 +2,7 @@
 item stands under the brief (status, step, waiting reason, branch, pull request, steps, decisions,
 latest moves) and the issue's status in step with the item."""
 
+from src.engine.gates.reviewers_rules import met_by_signing_app, parse_reviewers
 from src.engine.lane.summary_rules import (
     SUMMARY_MARKER,
     StepIssue,
@@ -50,3 +51,16 @@ def test_the_issue_status_follows_the_item() -> None:
     waiting = _state(status=LaneStatusType.WAITING_FOR_HUMAN)
     assert issue_status(waiting) is IssueStatusType.BLOCKED
     assert issue_status(_state(status=LaneStatusType.COMPLETE)) is IssueStatusType.DONE
+
+
+def test_a_reviewers_line_owned_by_the_signing_app_is_met_by_its_sign() -> None:
+    entries = parse_reviewers(
+        b"docs/prd/ @mandate-test[bot] blocking\ndocs/prd/ @org/platform advisory\n", "org"
+    )
+    app, team = entries
+    holders = frozenset({"mandate-test[bot]"})
+    assert met_by_signing_app(app, holders, "")  # before signing: the coming sign meets it
+    assert met_by_signing_app(app, holders, "mandate-test[bot]")
+    assert not met_by_signing_app(app, holders, "someone-else")
+    assert not met_by_signing_app(app, frozenset({"other[bot]"}), "")  # not a holder
+    assert not met_by_signing_app(team, holders, "")  # a team line needs its own approvals

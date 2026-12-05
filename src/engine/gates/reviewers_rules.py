@@ -355,6 +355,19 @@ def holds_gate(
     )
 
 
+def met_by_signing_app(entry: ReviewerEntry, holders: frozenset[str], signer: str) -> bool:
+    """True when a blocking line is owned by an App that holds this gate (`@name[bot]` among the
+    rule's holders) and that App is the signer, or the signer is not known yet (the check before
+    signing). Such an App signs only after the deciding role's recorded approve of exactly this
+    head, so its sign stands for that approval."""
+    if entry.team_slug is not None or not entry.owner.endswith("[bot]"):
+        return False
+    owner = entry.owner[1:].lower()
+    if owner not in {holder.lower() for holder in holders}:
+        return False
+    return signer == "" or signer.lower() == owner
+
+
 def missing_approvals(
     entry: ReviewerEntry,
     team: TeamMembers | None,
