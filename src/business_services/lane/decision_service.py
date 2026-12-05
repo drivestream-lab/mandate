@@ -440,8 +440,8 @@ class DecisionService(BaseBusinessService):
             + (
                 ""
                 if stamp is None
-                else "### The stamp this gate accepts (copy it into your call)\n"
-                f"```json mandate-stamp\n{stamp.model_dump_json(indent=1)}\n```\n"
+                else "### The stamp this gate accepts (copy it into your call as `stamp`)\n"
+                f"```json mandate-stamp\n{_call_stamp_example(stamp)}\n```\n"
             )
         )
 
@@ -494,6 +494,23 @@ class DecisionService(BaseBusinessService):
             if asyncio.get_running_loop().time() >= deadline:
                 return None
             await asyncio.sleep(self._settings.poll_seconds)
+
+
+def _call_stamp_example(stamp: AllowedStamp) -> str:
+    """The stamp exactly as a call must carry it: one `model`, the model that made the call (one of
+    those the gate accepts), never the accepted list itself."""
+    model = stamp.models[0] if len(stamp.models) == 1 else f"<one of {', '.join(stamp.models)}>"
+    return json.dumps(
+        {
+            "role": stamp.role,
+            "skill": stamp.skill,
+            "skill_version": stamp.skill_version,
+            "profile": stamp.profile,
+            "kind": stamp.kind,
+            "model": model,
+        },
+        indent=1,
+    )
 
 
 class _IssueDecisionSource:

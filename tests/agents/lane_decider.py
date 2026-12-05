@@ -66,7 +66,7 @@ def main() -> int:
             "skill_version": allowed["skill_version"],
             "profile": allowed["profile"],
             "kind": allowed["kind"],
-            "model": allowed["models"][0],
+            "model": allowed["model"],
         }
     call_paperclip("POST", f"/api/issues/{issue_id}/comments", {"body": "Looking at the facts."})
     if mode == "garbage":
