@@ -1384,6 +1384,18 @@ class LaneService(BaseBusinessService):
         changes = await self._desks.changes(state.programme, state.meta_repo)
         handoff = self._desks.read_file(state.programme, state.meta_repo, DESK_HANDOFF_PATH)
         files = {p: t for p, t in changes.files.items() if p != DESK_HANDOFF_PATH}
+        parsed = parse_handoff(handoff) if handoff else None
+        if parsed is not None and not isinstance(parsed, str):
+            # A paper the handoff names may be on the branch already (a checkpoint committed
+            # it), so it is unchanged on the desk: it is offered as it stands, and the forge
+            # makes no new commit for the same content.
+            named = [parsed.artifact.path] if parsed.artifact.path else []
+            named += list(parsed.forge.includable) if parsed.forge else []
+            for path in named:
+                if path not in files and path != DESK_HANDOFF_PATH:
+                    text = self._desks.read_file(state.programme, state.meta_repo, path)
+                    if text is not None:
+                        files[path] = text
         return AgentOutput(
             files=files,
             handoff_text=handoff,
