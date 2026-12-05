@@ -538,7 +538,7 @@ class LaneService(BaseBusinessService):
             result = await self._prd.run(
                 pin, state, state.meta_repo, self._settings.base_branch, ctx, plan.notice,
                 self._stamp, self._allowed_stamp(pin, state, decider_role), visit, gate,
-                await self._brief_text(state), self._cap(pin, state),
+                self._authority().merges, await self._brief_text(state), self._cap(pin, state),
             )  # fmt: skip
             if result.hard:
                 return await self._finish(

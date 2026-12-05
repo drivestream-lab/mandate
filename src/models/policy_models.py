@@ -107,6 +107,18 @@ class EscalationRouteType(StrEnum):
     PERSON = "person"
 
 
+class MergeApprovalType(StrEnum):
+    """What a signed merge gate's pull request needs before Mandate merges it."""
+
+    WINDOW = "window"
+    REVIEWERS = "reviewers"
+
+
+class MergePolicy(_Policy):
+    approval: MergeApprovalType
+    window_seconds: int = Field(ge=0)
+
+
 class QuestionPolicy(_Policy):
     answer_with: AnswerSourceType
 
@@ -124,6 +136,7 @@ class DeliveryAuthority(_Policy):
     reports_to: ReportingLines
     questions: QuestionPolicy
     escalation: EscalationPolicy
+    merges: MergePolicy
     coordinator: CoordinatorAuthority
     person_floor: tuple[PersonFloorType, ...]
     separation: tuple[SeparationType, ...] = ()

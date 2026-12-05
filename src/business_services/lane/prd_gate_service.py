@@ -9,6 +9,7 @@ and the forge App, never Mandate's, authored every commit. A person's comment or
 read again before the decision and before the merge; either one stops it.
 """
 
+import asyncio
 from dataclasses import dataclass
 from uuid import UUID
 from datetime import UTC, datetime
@@ -33,7 +34,7 @@ from src.infra_services.github_forge_service import GitHubForgeService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract
 from src.models.reviewers_models import ReviewersProgramme
-from src.models.policy_models import GatePolicy
+from src.models.policy_models import GatePolicy, MergeApprovalType, MergePolicy
 from src.models.gate_models import BriefOption
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
@@ -108,6 +109,7 @@ class PrdGateService(BaseBusinessService):
         allowed: AllowedStamp,
         visit: int,
         gate: GatePolicy,
+        merge: MergePolicy,
         brief: str | None = None,
         cap: int = 1,
     ) -> GateResult:
@@ -221,15 +223,30 @@ class PrdGateService(BaseBusinessService):
             stamp,
             "the deciding role changed its decision",
         )
-        # The producers REVIEWERS compares the signer with are the agents of the item's hops, read
-        # from the ledger (a decision issue is not a hop, so the decider is never one of them).
-        reviewers = ReviewersProgramme(
-            meta_repo=meta_repo,
-            meta_commit=await self._forge_github.read_branch_tip(meta_repo, base),
-            programme=state.programme,
-            work_item_id=UUID(state.work_item_id),
-            holders=self._wiring.holders,
-        )
+        reviewers: ReviewersProgramme | None = None
+        if merge.approval is MergeApprovalType.WINDOW:
+            # Policy: the gate's sign merges after a notice and the window, unless a person
+            # comments on the item or holds it (the label on the item or the pull request).
+            merge_ctx = decide_ctx.model_copy(update={"node": f"{decide_ctx.node}-merge"})
+            posted = await self._decisions.post_notice(
+                merge_ctx,
+                f"Merging pull request #{ref.number} ({state.initiative_id}) on the gate's sign in "
+                f"{merge.window_seconds}s unless you intervene: comment here, or put the hold "
+                "label on this issue or the pull request.",
+            )
+            await asyncio.sleep(merge.window_seconds)
+            if (stop := await self._stopped(merge_ctx, posted, ref)) is not None:
+                return GateResult(False, stop, head2)
+        else:
+            # The producers REVIEWERS compares the signer with are the agents of the item's hops,
+            # read from the ledger (a decision issue is not a hop, so the decider is never one).
+            reviewers = ReviewersProgramme(
+                meta_repo=meta_repo,
+                meta_commit=await self._forge_github.read_branch_tip(meta_repo, base),
+                programme=state.programme,
+                work_item_id=UUID(state.work_item_id),
+                holders=self._wiring.holders,
+            )
         settled = await self._merges.settle(
             self._github,
             ref,
