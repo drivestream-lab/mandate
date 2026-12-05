@@ -57,6 +57,9 @@ _ACTIVE_RUNS = frozenset(
 )
 ANSWER_DOCUMENT_KEY = "answer"
 ANSWERED = "answered"
+HANDED_OFF = "handed-off"
+"""What `on_turn` returns when the agent left its handoff: the step is finished, whatever status
+Paperclip lets the issue reach (its done may need a deliverable the agent could not register)."""
 """The issue document a teammate leaves its answer in."""
 OnTurn = Callable[[str], Awaitable[str | None]]
 """Reads one ended turn of the step's issue: None to go on waiting, or why the step stops."""
@@ -358,6 +361,8 @@ class StepService(BaseBusinessService):
             if on_turn is not None and not active and len(ended) > handled:
                 handled = len(ended)
                 stop = await on_turn(issue_id)
+                if stop == HANDED_OFF:
+                    return StepEndType.DONE, ""
                 if stop is not None:
                     return StepEndType.STALLED, stop
                 deadline = loop.time() + self._settings.step_timeout_seconds

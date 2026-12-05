@@ -24,6 +24,7 @@ from src.business_services.lane.roster import AgentRoster
 from src.business_services.lane.item_files import read_item_files
 from src.business_services.lane.step_service import (
     DESK_HANDOFF_PATH,
+    HANDED_OFF,
     OnTurn,
     StepService,
     escalation_instructions,
@@ -851,6 +852,15 @@ class LaneService(BaseBusinessService):
             comments = await self._paperclip.list_comments(issue_id)
             reading = read_turn(cards, comments, asker)
             step = f"{state.node}:{visit}"
+            open_card = reading.kind in (TurnKindType.QUESTION_CARD, TurnKindType.HUMAN_ONLY_CARD)
+            if (
+                not open_card
+                and self._desks.enabled
+                and self._desks.read_file(state.programme, state.meta_repo, DESK_HANDOFF_PATH)
+            ):
+                # The agent left its handoff and asks nothing: the step is finished. Paperclip's
+                # done is not the signal (it can refuse done without a registered deliverable).
+                return HANDED_OFF
             if reading.kind is TurnKindType.HUMAN_ONLY_CARD and reading.card is not None:
                 # The agent judged that a person must decide: an escalation. A notice goes on the
                 # item once per card, and the step waits; the person's answer wakes the agent.
