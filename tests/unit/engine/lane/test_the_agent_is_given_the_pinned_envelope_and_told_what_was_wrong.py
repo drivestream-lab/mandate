@@ -117,6 +117,8 @@ def test_the_step_text_carries_the_guide_and_a_retry_quotes_the_refusal() -> Non
     assert "GUIDE-TEXT" in first and "REFUSED" not in first
     reason = "the handoff has no top-level handoff key; the document must be one fenced yaml block"
     retry = _step(reason)
-    assert f"Mandate could not accept your handoff: {reason}. Fix exactly that" in retry
+    assert (
+        f"Mandate could not accept your handoff: {reason}. Fix that, and finish the step" in retry
+    )
     assert retry.index("REFUSED") < retry.index("GUIDE-TEXT")
     assert "REFUSED" not in _step(None, None) and "GUIDE-TEXT" not in _step(None, None)

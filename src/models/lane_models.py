@@ -205,6 +205,10 @@ class LaneState(_Frozen):
     waiting_reason: str | None = None
     visits: dict[str, int] = Field(default_factory=dict)
     total_visits: int = 0
+    edges: dict[str, int] = Field(default_factory=dict)
+    """How often each pin edge (`node>outcome`) was taken since the last person's decision."""
+    person_after: str | None = None
+    """The item comment after which a person's words are the next step's input (a round limit)."""
     attempts: dict[str, int] = Field(default_factory=dict)
     """Retries per node after a failed outcome."""
     problems: dict[str, str] = Field(default_factory=dict)

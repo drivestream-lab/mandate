@@ -110,6 +110,8 @@ HOLD_LABEL_COLOR = "#D73A4A"
 MAX_ANSWERS_PER_STEP = 12
 """Questions one step may ask before it stops for a person (the skills cap theirs at 10)."""
 MAX_BLOCKERS = 2
+PERSON_INPUT = "person-decision"
+"""What a person wrote after a round limit, given to the next step as its input (their data)."""
 MAX_ANSWER_ATTEMPTS = 2
 _TURN_STOPPED = frozenset({IssueStatusType.BLOCKED, IssueStatusType.IN_REVIEW})
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -347,7 +349,16 @@ class LaneService(BaseBusinessService):
             brief = stored.brief if stored else None
         desk: str | None = None
         project_id: str | None = None
-        if self._desks.enabled:
+        if self._desks.enabled and await self._steps.finished(
+            state.work_item_id, state.node, visit
+        ):
+            # The step finished before a restart: read what it left, never reset the desk first.
+            project_id = await self._desk_project(state.meta_repo)
+            desk = str(self._desks.path(state.programme, state.meta_repo))
+            input_files = {
+                k: v for k, v in (await self._input_files(state)).items() if k == BRIEF_INPUT
+            }
+        elif self._desks.enabled:
             # Preparing the desk is a forge activity: a clean base, the item's branch at its
             # latest commit, the submodules, handed to the agents' user.
             project_id = await self._desk_project(state.meta_repo)
@@ -363,6 +374,9 @@ class LaneService(BaseBusinessService):
             }
         else:
             input_files = await self._input_files(state)
+        person = await self._person_words(state)
+        if person:
+            input_files = {**input_files, PERSON_INPUT: brief_document(person)}
         on_turn = self._turn_reader(pin, state, node, visit, agent, project_id)
         result = await self._steps.run(
             state.work_item_id,
@@ -431,12 +445,19 @@ class LaneService(BaseBusinessService):
             state = _note(state, f"discrepancy at {state.node}: {note}")
         state = state.model_copy(
             update={
+                "person_after": None,
                 "carried_forge": carried,
                 "last_outcome": outcome_name,
                 "problems": {k: v for k, v in state.problems.items() if k != state.node},
             }
         )
         target = next_node_id(pin.workflow, state.node, outcome_name)
+        edge = f"{state.node}>{outcome_name}"
+        taken = state.edges.get(edge, 0) + 1
+        state = state.model_copy(update={"edges": {**state.edges, edge: taken}})
+        limit = pin.workflow.defaults.max_rounds or pin.contract.defaults.max_rounds
+        if limit is not None and taken > limit:
+            return await self._exhausted(pin, state, target, edge, taken, limit)
         if pin.workflow.nodes[target].type is WorkflowNodeType.STOP:
             # The agent's own outcome ends the walk: retry it, then a person (on-exhausted).
             return await self._failed(pin, state, f"the agent reported {outcome_name}")
@@ -579,6 +600,7 @@ class LaneService(BaseBusinessService):
                 "status": LaneStatusType.RUNNING,
                 "waiting_reason": None,
                 "resumes": state.resumes + 1,
+                "edges": {},
             }
         )
         await self._transition(resumed, state.node, state.node, "resumed by a person")
@@ -971,6 +993,45 @@ class LaneService(BaseBusinessService):
                 if agent != asker:
                     return role, stance.value, agent
         return None
+
+    async def _exhausted(
+        self, pin: PinnedContract, state: LaneState, target: str, edge: str, taken: int, limit: int
+    ) -> LaneState:
+        """The same pin edge was taken more times than the contract's max-rounds: apply its
+        on-exhausted (escalate), so a person decides. Their words on the item become the next
+        step's input when they resume it."""
+        how = pin.workflow.defaults.on_exhausted or pin.contract.defaults.on_exhausted or "escalate"
+        key = f"{edge}:exhausted:{taken}"
+        run = await self._paperclip.open_run(state.work_item_id, key)
+        notice = await self._paperclip.post_comment(
+            run, state.work_item_id, key, state.item_issue_id,
+            f"Round limit: `{edge}` has been taken {taken} times; the contract's max-rounds is "
+            f"{limit} and on-exhausted is `{how}`. A person decides: write your decision as a "
+            f"comment here, then resume the item. Your words go to the next step ({target}) as "
+            "its input.",
+        )  # fmt: skip
+        moved = state.model_copy(
+            update={"node": target, "phase": "start", "person_after": notice.id}
+        )
+        await self._transition(moved, state.node, target, f"{edge} (round limit)")
+        return await self._wait(
+            moved, f"round limit: {edge} taken {taken} times (max-rounds {limit})"
+        )
+
+    async def _person_words(self, state: LaneState) -> str | None:
+        """What a person wrote on the item after the round-limit notice, or None."""
+        if state.person_after is None:
+            return None
+        comments = sorted(
+            await self._paperclip.list_comments(state.item_issue_id),
+            key=lambda c: (c.created_at is None, c.created_at),
+        )
+        ids = [c.id for c in comments]
+        if state.person_after not in ids:
+            return None
+        after = comments[ids.index(state.person_after) + 1 :]
+        words = [c.body for c in after if c.author_agent_id is None and c.author_type == "user"]
+        return "\n\n".join(words) or None
 
     async def _desk_project(self, repo: str) -> str | None:
         """The id of the repo's desk project (onboarding names it after the repo)."""

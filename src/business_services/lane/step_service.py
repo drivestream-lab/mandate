@@ -44,6 +44,7 @@ _ACTIVE_RUNS = frozenset(
     {RunStatusType.QUEUED, RunStatusType.RUNNING, RunStatusType.SCHEDULED_RETRY}
 )
 ANSWER_DOCUMENT_KEY = "answer"
+ANSWERED = "answered"
 """The issue document a teammate leaves its answer in."""
 OnTurn = Callable[[str], Awaitable[str | None]]
 """Reads one ended turn of the step's issue: None to go on waiting, or why the step stops."""
@@ -219,16 +220,29 @@ class StepService(BaseBusinessService):
             await self._paperclip.assign_issue(
                 run, work_item_id, f"{key}@{agent_id}", issue.id, agent_id
             )
-        end, _ = await self._wait(issue.id, agent_id)
-        if end is not StepEndType.DONE:
+        issue_id = issue.id
+
+        async def answered(_: str) -> str | None:
+            # The written answer ends the answer, whether or not the issue can reach done (a
+            # platform may require a deliverable the teammate is not allowed to write).
+            return ANSWERED if await self._answer(issue_id, agent_id) is not None else None
+
+        end, detail = await self._wait(issue_id, agent_id, answered)
+        if end is not StepEndType.DONE and detail != ANSWERED:
             return None
-        document = await self._paperclip.read_document(issue.id, ANSWER_DOCUMENT_KEY)
-        editor = (
-            None
-            if document is None
-            else (document.updated_by_agent_id or document.created_by_agent_id)
-        )
-        return None if document is None or editor != agent_id else document.text
+        return await self._answer(issue_id, agent_id)
+
+    async def _answer(self, issue_id: str, agent_id: str) -> str | None:
+        document = await self._paperclip.read_document(issue_id, ANSWER_DOCUMENT_KEY)
+        if document is None:
+            return None
+        editor = document.updated_by_agent_id or document.created_by_agent_id
+        return document.text if editor == agent_id else None
+
+    async def finished(self, work_item_id: str, node: str, visit: int) -> bool:
+        """True when this visit's step issue exists and is done (a walk that restarted after it)."""
+        issue = await self._find(work_item_id, node, visit)
+        return issue is not None and issue.status is IssueStatusType.DONE
 
     async def _wait(
         self, issue_id: str, agent_id: str, on_turn: "OnTurn | None" = None
@@ -370,7 +384,7 @@ def instructions_for(
         lines += [
             "",
             "YOUR LAST ATTEMPT AT THIS STEP WAS REFUSED. Mandate could not accept your handoff: "
-            f"{problem}. Fix exactly that and nothing else.",
+            f"{problem}. Fix that, and finish the step as the skill says.",
         ]
     del author  # an author and a judge ask an owner the same way
     del owners  # who owns the lane's decisions is the persona's to say
