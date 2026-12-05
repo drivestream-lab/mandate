@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import yaml
+from loguru import logger
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
@@ -84,6 +85,14 @@ from src.engine.lane.escalation_rules import (
     escalation_prompt,
     own_words_option,
 )
+from src.engine.workflows.assignment_rules import step_of
+from src.engine.lane.summary_rules import (
+    MAX_DECISIONS,
+    StepIssue,
+    issue_status,
+    item_summary,
+    with_summary,
+)
 from src.engine.lane.policy_rules import (
     coordinator_may_decide,
     forge_policy_refusals,
@@ -94,7 +103,11 @@ from src.engine.lane.policy_rules import (
 from src.infra_services.desk_service import DeskService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
-from src.infra_services.paperclip_service import PaperclipError, PaperclipService
+from src.infra_services.paperclip_service import (
+    PaperclipError,
+    PaperclipRequestError,
+    PaperclipService,
+)
 from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract, WorkflowNode, WorkflowNodeType
@@ -124,6 +137,7 @@ from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
 from src.models.paperclip_models import (
     InteractionStatusType,
     IssueStatusType,
+    IssueUpdateRequest,
     NewIssue,
     NewLabel,
     NewQuestion,
@@ -205,6 +219,7 @@ class LaneService(BaseBusinessService):
         self._policy: ForgePolicy | None = None
         self._authority_policy: DeliveryAuthority | None = None
         self._unreadable: set[str] = set()
+        self._decision_log: dict[str, list[str]] = {}
 
     @property
     def _stamp(self) -> VersionStamp:
@@ -546,6 +561,11 @@ class LaneService(BaseBusinessService):
                 )
             if not result.merged:
                 return await self._wait(state, f"prd gate: {result.reason}")
+            self._decided(
+                state,
+                f"{state.node} gate: signed by the {decider_role}; pull request merged by policy "
+                f"after the window ({result.merge_commit})",
+            )
             merged = self._forge_policy(pin).outcomes.merge_on
             return await self._advance(
                 _note(state, f"merged {result.head} as {result.merge_commit}"),
@@ -1041,6 +1061,7 @@ class LaneService(BaseBusinessService):
         reply on the issue) unless a person stepped in first."""
         summary = answer_summary(by, answer)
         await self._record_answer(state, step, asked_ref, agent, role, others, answer)
+        self._decided(state, f"{state.node} question {number}: `{answer.option}` ({source})")
         # Policy v0: a notice on the item, the window, then Mandate answers unless a person
         # stepped in or answered the card first.
         run = await self._paperclip.open_run(state.work_item_id, f"{step}:notice{number}")
@@ -1531,9 +1552,61 @@ class LaneService(BaseBusinessService):
         return await self._save(_note(done, reason))
 
     async def _save(self, state: LaneState) -> LaneState:
+        logged = self._decision_log.pop(state.work_item_id, [])
+        if logged:
+            state = state.model_copy(
+                update={"decisions": [*state.decisions, *logged][-MAX_DECISIONS:]}
+            )
         async with self._postgres.transaction() as session:
             await self._items.save_lane(session, state)
+        try:
+            await self._publish(state)
+        except PaperclipError as error:
+            logger.warning("The initiative summary was not updated", reason=str(error)[:200])
         return state
+
+    async def _publish(self, state: LaneState) -> None:
+        """Keep the initiative issue's summary and status in step with the item, so a person can
+        follow it in Paperclip: status, step, waiting reason, branch, pull request, steps,
+        decisions and latest moves."""
+        if not state.item_issue_id:
+            return
+        issue = await self._paperclip.get_issue(state.item_issue_id)
+        steps: list[StepIssue] = []
+        for found in await self._paperclip.list_issues():
+            key = step_of(found)
+            if key is None or not key.startswith(f"{state.work_item_id}:"):
+                continue
+            _, node, visit = key.rsplit(":", 2)
+            if node in state.visits and visit.isdigit():
+                steps.append(
+                    StepIssue(
+                        node, int(visit), found.identifier or found.id[:8], found.status.value
+                    )
+                )
+        steps.sort(key=lambda s: s.identifier)
+        summary = item_summary(state, self._forge_github.owner, steps, state.decisions)
+        text = with_summary(issue.description or "", summary)
+        status = issue_status(state)
+        if text == (issue.description or "") and issue.status is status:
+            return
+        key = f"summary-{hashlib.sha256((text + status.value).encode()).hexdigest()[:16]}"
+        run = await self._paperclip.open_run(state.work_item_id, key)
+        try:
+            await self._paperclip.update_issue(
+                run, state.work_item_id, key, state.item_issue_id,
+                IssueUpdateRequest(description=text, status=status),
+            )  # fmt: skip
+        except PaperclipRequestError:
+            # Paperclip may refuse a status (done needs a deliverable); the summary still goes.
+            await self._paperclip.update_issue(
+                run, state.work_item_id, f"{key}-text", state.item_issue_id,
+                IssueUpdateRequest(description=text),
+            )  # fmt: skip
+
+    def _decided(self, state: LaneState, text: str) -> None:
+        """Note a decision for the initiative's summary; it is saved with the item's next save."""
+        self._decision_log.setdefault(state.work_item_id, []).append(text[:300])
 
     async def _transition(self, state: LaneState, source: str, target: str, via: str) -> None:
         """lane_transition: a ledger entry for every move, once per (item, from, to, visit, via)."""

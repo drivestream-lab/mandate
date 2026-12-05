@@ -1,0 +1,73 @@
+"""The initiative issue's live summary: where the item stands, so a person can follow it in
+Paperclip. Facts only, from the item's state and its step issues; written under the brief and
+rewritten on every move. Pure: no IO."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from src.models.lane_models import LaneState, LaneStatusType
+from src.models.paperclip_models import IssueStatusType
+
+SUMMARY_MARKER = "## Where it stands (kept up to date by Mandate)"
+MAX_MOVES = 12
+MAX_DECISIONS = 30
+
+
+@dataclass(frozen=True)
+class StepIssue:
+    node: str
+    visit: int
+    identifier: str
+    status: str
+
+
+def issue_status(state: LaneState) -> IssueStatusType:
+    """The initiative issue's status for the item's: in progress while it runs, blocked while a
+    person is waited on, done when the lane is complete, blocked when it failed."""
+    if state.status is LaneStatusType.COMPLETE:
+        return IssueStatusType.DONE
+    if state.status in (LaneStatusType.WAITING_FOR_HUMAN, LaneStatusType.FAILED):
+        return IssueStatusType.BLOCKED
+    return IssueStatusType.IN_PROGRESS
+
+
+def item_summary(
+    state: LaneState, owner: str, steps: Sequence[StepIssue], decisions: Sequence[str]
+) -> str:
+    """The summary section, starting with its marker."""
+    label = {
+        LaneStatusType.STARTING: "starting",
+        LaneStatusType.RUNNING: "running",
+        LaneStatusType.WAITING_FOR_HUMAN: "waiting for a person",
+        LaneStatusType.COMPLETE: "complete",
+        LaneStatusType.FAILED: "stopped, not complete",
+    }[state.status]
+    lines = [SUMMARY_MARKER, "", f"- **Status:** {label}", f"- **Step:** {state.node}"]
+    if state.waiting_reason:
+        lines.append(f"- **Waiting for:** {state.waiting_reason}")
+    lines.append(f"- **Branch:** `{state.branch}` in `{owner}/{state.meta_repo}`")
+    if state.pr_number is not None:
+        url = f"https://github.com/{owner}/{state.meta_repo}/pull/{state.pr_number}"
+        lines.append(f"- **Pull request:** [{owner}/{state.meta_repo}#{state.pr_number}]({url})")
+    if steps:
+        lines += [
+            "",
+            "### Steps",
+            "",
+            "| Step | Visit | Issue | Status |",
+            "| --- | --- | --- | --- |",
+        ]
+        lines += [f"| {s.node} | {s.visit} | {s.identifier} | {s.status} |" for s in steps]
+    if decisions:
+        lines += ["", "### Decisions taken", ""]
+        lines += [f"- {d}" for d in decisions[-MAX_DECISIONS:]]
+    if state.history:
+        lines += ["", "### Latest moves", ""]
+        lines += [f"- {m}" for m in state.history[-MAX_MOVES:]]
+    return "\n".join(lines)
+
+
+def with_summary(description: str, summary: str) -> str:
+    """The issue's description with its summary section replaced (or added under the rest)."""
+    head = description.split(SUMMARY_MARKER, 1)[0].rstrip()
+    return f"{head}\n\n{summary}\n"

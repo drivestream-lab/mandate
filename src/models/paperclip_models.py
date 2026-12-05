@@ -385,6 +385,13 @@ class DocumentRequest(PaperclipRequest):
     change_summary: str | None = None
 
 
+class IssueUpdateRequest(PaperclipRequest):
+    """Rewrite an issue's description, and set its status when given (the initiative's summary)."""
+
+    description: str
+    status: IssueStatusType | None = None
+
+
 class StatusRequest(PaperclipRequest):
     """Set an issue's status (Mandate hands a stopped step back to its agent as a todo)."""
 

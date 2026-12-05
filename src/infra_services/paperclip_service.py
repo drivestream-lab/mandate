@@ -25,6 +25,7 @@ from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 from src.models.kernel_models import IdempotencyKey
 from src.models.paperclip_models import (
+    IssueUpdateRequest,
     CardResponseRequest,
     PaperclipCard,
     AssignRequest,
@@ -421,6 +422,18 @@ class PaperclipService(BaseInfraService):
         await self._write(
             run, path, key, StatusRequest(status=IssueStatusType.TODO), method="PATCH"
         )
+
+    async def update_issue(
+        self,
+        run: PaperclipRun,
+        work_item_id: str,
+        step: str,
+        issue_id: str,
+        update: IssueUpdateRequest,
+    ) -> None:
+        """Rewrite an issue's description (and status), inside one of Mandate's runs."""
+        key = derive_idempotency_key(work_item_id, step)
+        await self._write(run, f"/api/issues/{issue_id}", key, update, method="PATCH")
 
     async def list_comments(self, issue_id: str) -> list[PaperclipComment]:
         path = f"/api/issues/{issue_id}/comments"
