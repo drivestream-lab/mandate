@@ -433,13 +433,25 @@ class LaneService(BaseBusinessService):
                 desk=desk,
                 owners=_lane_personas(pin, node),
             ),
-            [] if desk else allowed,
+            allowed,
             input_files,
             project_id,
             on_turn,
         )  # fmt: skip
         if desk is not None and result.end is StepEndType.DONE:
-            result = result.model_copy(update={"output": await self._desk_output(state)})
+            # The desk is the source; what the agent saved as issue documents fills only what the
+            # desk lacks (an agent told to save a document did so), so no finished work is lost.
+            on_desk = await self._desk_output(state)
+            saved = result.output
+            if saved is not None:
+                on_desk = on_desk.model_copy(
+                    update={
+                        "files": {**saved.files, **on_desk.files},
+                        "handoff_text": on_desk.handoff_text or saved.handoff_text,
+                        "sources": {**saved.sources, **on_desk.sources},
+                    }
+                )
+            result = result.model_copy(update={"output": on_desk})
         state = state.model_copy(
             update={
                 "visits": {**state.visits, state.node: visit},

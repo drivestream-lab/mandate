@@ -372,8 +372,8 @@ def workspace_commit_plan(
         text = offered_files.get(path)
         if text is None:
             refusals.append(
-                f"no file at {path} was found among your documents; save it as the issue "
-                f"document with key `{document_key(path)}`"
+                f"no file at {path} was found: write it at that path in your working folder "
+                f"(with no working folder, save it as the issue document `{document_key(path)}`)"
             )
         elif len(text.encode("utf-8")) > MAX_FILE_BYTES:
             refusals.append(f"{path} is larger than {MAX_FILE_BYTES} bytes")

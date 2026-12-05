@@ -72,8 +72,8 @@ def test_the_key_the_reader_looks_for_is_the_one_the_agent_used_and_a_miss_says_
     files, refusals = _plan(_handoff(_OUTLINE), {})
     assert files == {}
     assert refusals == (
-        f"no file at {_OUTLINE} was found among your documents; save it as the issue document "
-        "with key `docs--outline--sandbox-users-f531_md`",
+        f"no file at {_OUTLINE} was found: write it at that path in your working folder (with "
+        "no working folder, save it as the issue document `docs--outline--sandbox-users-f531_md`)",
     )
 
 
