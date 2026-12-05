@@ -2,15 +2,17 @@
 # KD reviews every change. Mandate's code names none of these values; it reads them from here,
 # and every name below must exist in the pin (an unknown node, artifact, outcome or drop point is
 # refused when the policy is loaded against the pin).
-version: 0.1.0
+version: 0.2.0
 
 # Artifacts a node writes beyond its `produces` in workflow.yaml, and the drops (close.drop keys)
 # its hop carries out when it writes the named artifact. rc.6's write-prd writes PRD candidates
 # (docs/prd/{id}/{n}.md) though its `produces` lists only the promoted PRD, and its promote change
-# deletes the outline and the candidates (close.drop promote).
+# deletes the outline and the candidates (close.drop promote). At promote its skill also lists the
+# readiness report and the question log as includable (write-prd SKILL.md, the forge baton), so
+# the promote commit may carry them (they drop later, at the prd gate).
 writes:
   write-prd:
-    also_produces: [prd-candidate]
+    also_produces: [prd-candidate, readiness-report, question-log]
     drops:
       - when_writes: prd
         at: promote
