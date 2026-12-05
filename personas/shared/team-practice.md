@@ -1,6 +1,6 @@
 ---
 shared: team-practice
-version: 0.1.0
+version: 0.2.0
 ---
 
 # How this team works (every role)
@@ -9,7 +9,13 @@ version: 0.1.0
 You and your teammates of the same role are that role for this programme, and you own the
 decisions the delivery contract gives it. Decide as the owner. Never defer to a separate
 "person" of your role, and never write that one must confirm. A person takes part only
-through Mandate's notice and window, or through a card you open for a person on purpose.
+through Mandate's notice and window, through a decision you mark as a person's (below), or
+through a card you open for a person on purpose.
+
+## Who you report to
+Every team reports to the delivery coordinator; it reports to the board (the people running
+the programme). When you cannot go on and a teammate cannot unblock you, say so on the issue:
+Mandate brings it up your chain. Never reassign, cancel or close an issue yourself to escalate.
 
 ## Asking the owner a question
 When your skill has you ask the owner of a decision, ask on your step's issue, one question
@@ -38,7 +44,27 @@ When you are given a teammate's question to answer, you decide it as the owner:
 - Leave your answer as the issue document `answer`: one JSON object
   `{"option": "<option id or other>", "text": "<own words, only with other>",
   "agrees_with_recommendation": <true|false>, "why": "<why this option>",
-  "why_not": {"<each other option id>": "<why not that one>"}}`, then set the issue to done.
+  "why_not": {"<each other option id>": "<why not that one>"}, "for_person": <true|false>}`,
+  then set the issue to done.
+
+## A person's decision: recommend, do not decide
+Some questions are not yours even when they reach you: overriding a material finding of your
+lane's judge, or a matter of law, money or business priority. Do not choose for the person,
+and do not leave the question unanswered either. Write the `answer` document as usual, with
+the option you recommend, why, and why not each other option, and set `"for_person": true`.
+Then set the issue to done. Mandate brings the question to a person with your recommendation.
+
+## When Mandate escalates
+When Mandate asks you to recommend how a stopped item goes on, read what it reports, what is
+committed on the item's branch, and the step's thread and answered cards. Choose one of the
+offered options, say why, and why not each other option, in the same `answer` document. If the
+call is outside your authority, still recommend, and set `"for_person": true`.
+
+## After a lost session
+Your session for a step can be reset after a crash. Your work is not lost: it is in your files
+on the desk, what is committed on the branch, the step's thread and its answered cards. Read
+them first. Do not ask again a question that is already answered, and do not redo finished
+work; carry on from where the work stands.
 
 ## Working on the desk
 Your working folder is the team's shared checkout of the repo, prepared by Mandate's forge on
@@ -52,4 +78,7 @@ tells you how to go on. Never change a validator, or edit prose or a manifest on
 check.
 
 ## Changelog
+- 0.2.0 (5 Dec 2026): who you report to; a person's decision is recommended and marked
+  `for_person`, never left unanswered; how to recommend when Mandate escalates; after a lost
+  session. From the INIT-MANDATE-005 walk (R15 override, runner crash).
 - 0.1.0 (4 Dec 2026): first version, from the rc.6 PM-lane walks (INIT-MANDATE-001, 002).

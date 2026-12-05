@@ -26,6 +26,7 @@ from src.business_services.lane.step_service import (
     DESK_HANDOFF_PATH,
     OnTurn,
     StepService,
+    escalation_instructions,
     instructions_for,
     teammate_instructions,
 )
@@ -70,7 +71,23 @@ from src.engine.lane.turn_rules import (
     question_text,
     read_turn,
 )
-from src.engine.lane.policy_rules import forge_policy_refusals, hop_drops, parse_forge_policy
+from src.engine.lane.escalation_rules import (
+    ESCALATION_QUESTION,
+    EscalationActionType,
+    EscalationChoice,
+    EscalationOption,
+    escalation_choice,
+    escalation_options,
+    escalation_prompt,
+    own_words_option,
+)
+from src.engine.lane.policy_rules import (
+    coordinator_may_decide,
+    forge_policy_refusals,
+    hop_drops,
+    parse_delivery_authority,
+    parse_forge_policy,
+)
 from src.infra_services.desk_service import DeskService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -101,8 +118,17 @@ from src.models.lane_models import (
     WorkItemView,
 )
 from src.models.ledger_models import DecisionOption, DecisionRecord, RungType
-from src.models.paperclip_models import IssueStatusType, NewIssue, NewLabel, PaperclipComment
-from src.models.policy_models import ForgePolicy
+from src.models.paperclip_models import (
+    InteractionStatusType,
+    IssueStatusType,
+    NewIssue,
+    NewLabel,
+    NewQuestion,
+    PaperclipComment,
+    QuestionOption,
+)
+from src.models.persona_models import COORDINATOR_ROLE, PersonaStanceType
+from src.models.policy_models import DeliveryAuthority, ForgePolicy
 from src.models.signoff_models import MANDATE_ACTOR
 from src.models.work_item_models import WorkItemStart, WorkItemStop
 
@@ -169,6 +195,7 @@ class LaneService(BaseBusinessService):
         self._settings = settings if settings is not None else LaneSettings.get_instance()
         self._catalogue: Catalogue | None = None
         self._policy: ForgePolicy | None = None
+        self._authority_policy: DeliveryAuthority | None = None
 
     @property
     def _stamp(self) -> VersionStamp:
@@ -349,10 +376,9 @@ class LaneService(BaseBusinessService):
             brief = stored.brief if stored else None
         desk: str | None = None
         project_id: str | None = None
-        if self._desks.enabled and await self._steps.finished(
-            state.work_item_id, state.node, visit
-        ):
-            # The step finished before a restart: read what it left, never reset the desk first.
+        if self._desks.enabled and await self._steps.issued(state.work_item_id, state.node, visit):
+            # The step was already given to its agent before a restart (finished or not): carry
+            # on with it, never reset the desk under it.
             project_id = await self._desk_project(state.meta_repo)
             desk = str(self._desks.path(state.programme, state.meta_repo))
             input_files = {
@@ -411,8 +437,11 @@ class LaneService(BaseBusinessService):
                 "total_visits": state.total_visits + 1,
             }
         )
+        if desk is not None and result.end is not StepEndType.DONE:
+            # The step did not finish: keep what it wrote, so a re-run starts from it.
+            await self._checkpoint(pin, state, visit, 0)
         if result.end is StepEndType.STALLED:
-            return await self._wait(state, f"stalled: {result.detail}")
+            return await self._escalate(pin, state, f"the step stalled: {result.detail}")
         if result.end is StepEndType.RUN_FAILED:
             # The agent's runs failed in Paperclip: retry the hop (it counts against max-attempts),
             # then a person. The run detail is Mandate's, and is not a handoff problem to echo.
@@ -446,6 +475,7 @@ class LaneService(BaseBusinessService):
         state = state.model_copy(
             update={
                 "person_after": None,
+                "person_decision": None,
                 "carried_forge": carried,
                 "last_outcome": outcome_name,
                 "problems": {k: v for k, v in state.problems.items() if k != state.node},
@@ -582,7 +612,9 @@ class LaneService(BaseBusinessService):
 
     async def hold_released(self, state: LaneState) -> bool:
         """True when the item is no longer held: the label is off its issue and the pull request,
-        and the issue is not blocked."""
+        and the issue is not blocked; or, for an escalation, when a person answered its card."""
+        if state.escalation is not None:
+            return await self._escalation_answer(state) is not None
         pin = await self._pin(state)
         issue = await self._paperclip.get_issue(state.item_issue_id)
         labels = [label.name for label in issue.labels]
@@ -594,17 +626,36 @@ class LaneService(BaseBusinessService):
         return pin.contract.derived_labels.hold not in labels and issue.status.value != "blocked"
 
     async def resume(self, state: LaneState) -> LaneState:
-        """A person resumed the item: it runs again with a fresh notice and window."""
-        resumed = state.model_copy(
-            update={
-                "status": LaneStatusType.RUNNING,
-                "waiting_reason": None,
-                "resumes": state.resumes + 1,
-                "edges": {},
-            }
-        )
-        await self._transition(resumed, state.node, state.node, "resumed by a person")
-        return await self._save(_note(resumed, "resumed"))
+        """A person resumed the item, or answered its escalation card: it runs again with a fresh
+        notice and window, doing what the person chose (run the step again, go back to an earlier
+        step, take their decision as the step's input, or cancel)."""
+        update: dict[str, object] = {
+            "status": LaneStatusType.RUNNING,
+            "waiting_reason": None,
+            "resumes": state.resumes + 1,
+            "edges": {},
+            "escalation": None,
+        }
+        via = "resumed by a person"
+        before = state.node
+        answered = await self._escalation_answer(state)
+        choice = None
+        if answered is not None:
+            offered = {o.id: o for o in escalation_options(state.node, state.visits)}
+            choice = escalation_choice(answered[0], answered[1], offered)
+        if choice is not None and choice.action is EscalationActionType.CANCEL:
+            await self.fail(state.work_item_id, "cancelled by a person on the escalation card")
+            async with self._postgres.get_session() as session:
+                stored = await self._items.lane(session, UUID(state.work_item_id))
+            return stored.state if stored else state
+        if choice is not None:
+            via = f"a person chose {choice.action.value}" + (
+                f" ({choice.node})" if choice.node else ""
+            )
+            state = _chosen(state, choice)
+        resumed = state.model_copy(update=update)
+        await self._transition(resumed, before, resumed.node, via)
+        return await self._save(_note(resumed, via[:80]))
 
     async def fail(self, work_item_id: str, reason: str) -> None:
         """The workflow gave up on this item (an activity ran out of attempts): the item is failed
@@ -782,10 +833,12 @@ class LaneService(BaseBusinessService):
         the card with the teammate's answer inside a Delivery Coordinator run, which wakes the
         asker. A human-only card is sent back to be asked again. A turn that neither finishes
         nor asks stops the step for a person."""
-        asked = {"answers": 0, "blockers": 0}
+        asked = {"answers": 0, "blockers": 0, "turns": 0}
         noticed: set[str] = set()
 
         async def on_turn(issue_id: str) -> str | None:
+            asked["turns"] += 1
+            await self._checkpoint(pin, state, visit, asked["turns"])
             cards = await self._paperclip.list_cards(issue_id)
             comments = await self._paperclip.list_comments(issue_id)
             reading = read_turn(cards, comments, asker)
@@ -880,6 +933,19 @@ class LaneService(BaseBusinessService):
             problem = answer
         if isinstance(answer, str):
             return f"the teammate's answer cannot be used: {answer}"
+        if answer.for_person:
+            # The owner judged this a person's decision: it recommends, a person decides. The
+            # card stays open for a person, the step waits, and the answer wakes the asker.
+            key = f"{step}:person{number}"
+            run = await self._paperclip.open_run(state.work_item_id, key)
+            await self._paperclip.post_comment(
+                run, state.work_item_id, key, state.item_issue_id,
+                f"A person is asked: question {number} of {state.node} is a person's decision, "
+                f"as the {role} ({stance}) judged. "
+                + _recommendation_lines(f"the {role} ({stance})", answer)
+                + "\nAnswer the card on the step's issue; the step waits for you.",
+            )  # fmt: skip
+            return None
         by = f"The {role} ({stance}) teammate, relayed by the Delivery Coordinator"
         summary = answer_summary(by, answer)
         await self._record_answer(state, step, asked_ref, agent, role, others, answer)
@@ -1001,25 +1067,20 @@ class LaneService(BaseBusinessService):
         on-exhausted (escalate), so a person decides. Their words on the item become the next
         step's input when they resume it."""
         how = pin.workflow.defaults.on_exhausted or pin.contract.defaults.on_exhausted or "escalate"
-        key = f"{edge}:exhausted:{taken}"
-        run = await self._paperclip.open_run(state.work_item_id, key)
-        notice = await self._paperclip.post_comment(
-            run, state.work_item_id, key, state.item_issue_id,
-            f"Round limit: `{edge}` has been taken {taken} times; the contract's max-rounds is "
-            f"{limit} and on-exhausted is `{how}`. A person decides: write your decision as a "
-            f"comment here, then resume the item. Your words go to the next step ({target}) as "
-            "its input.",
-        )  # fmt: skip
-        moved = state.model_copy(
-            update={"node": target, "phase": "start", "person_after": notice.id}
-        )
+        moved = state.model_copy(update={"node": target, "phase": "start"})
         await self._transition(moved, state.node, target, f"{edge} (round limit)")
-        return await self._wait(
-            moved, f"round limit: {edge} taken {taken} times (max-rounds {limit})"
-        )
+        return await self._escalate(
+            pin, moved,
+            f"round limit: `{edge}` was taken {taken} times; the contract's max-rounds is "
+            f"{limit} and on-exhausted is `{how}`, so a person decides before {target} runs",
+            content=True,
+        )  # fmt: skip
 
     async def _person_words(self, state: LaneState) -> str | None:
-        """What a person wrote on the item after the round-limit notice, or None."""
+        """A person's decision for the next step: their words on an escalation card, or what they
+        wrote on the item after a round-limit notice; None when there is none."""
+        if state.person_decision:
+            return state.person_decision
         if state.person_after is None:
             return None
         comments = sorted(
@@ -1032,6 +1093,178 @@ class LaneService(BaseBusinessService):
         after = comments[ids.index(state.person_after) + 1 :]
         words = [c.body for c in after if c.author_agent_id is None and c.author_type == "user"]
         return "\n\n".join(words) or None
+
+    async def _escalate(
+        self, pin: PinnedContract, state: LaneState, reason: str, content: bool = False
+    ) -> LaneState:
+        """Recovery level 4: the walk cannot go on by itself, so it goes up the chain. For a
+        content decision the owner's persona recommends first; then the delivery coordinator,
+        to whom every team reports, makes the call. A call within its authority (the
+        delivery-authority policy) is carried out after the notice and window unless a person
+        steps in; anything else, and anything on the person floor, goes to a person on a card,
+        with the recommendations. Mandate only offers actions it can carry out."""
+        options = escalation_options(state.node, state.visits)
+        own = own_words_option(state.node)
+        ids = tuple(o.id for o in options) + (own.id,)
+        recent = state.history[-5:]
+        situation = "\n".join([reason, "", "Latest moves:", *recent])
+        owner: TeammateAnswer | None = None
+        owner_by: str | None = None
+        node = pin.workflow.nodes.get(state.node)
+        if content and node is not None:
+            found = await self._teammate(pin, state, node, "")
+            if found is not None:
+                owner, owner_by = await self._recommendation(state, found, situation, ids, "owner")
+        if owner is not None:
+            situation += "\n\n" + _recommendation_lines(owner_by or "the owner", owner)
+        lead: TeammateAnswer | None = None
+        lead_by: str | None = None
+        found = await self._coordinator_agent(state)
+        if found is not None:
+            lead, lead_by = await self._recommendation(state, found, situation, ids, "coordinator")
+        authority = self._authority()
+        person_marked = bool(owner and owner.for_person) or bool(lead and lead.for_person)
+        if lead is not None and coordinator_may_decide(
+            authority, lead.option, person_marked, state.coordinator_calls
+        ):
+            decided = await self._coordinator_call(state, lead, options)
+            if decided is not None:
+                return decided
+        shown = lead or owner
+        prompt = escalation_prompt(
+            state.initiative_id or state.work_item_id, state.node,
+            reason + (
+                "\n\n" + _recommendation_lines(owner_by or "the owner", owner)
+                if owner is not None and shown is not owner else ""
+            ),
+            recent, (*options, own), shown, lead_by if shown is lead else owner_by,
+        )  # fmt: skip
+        key = f"escalate-{state.node}-{state.total_visits}-{state.resumes}"
+        run = await self._paperclip.open_run(state.work_item_id, key)
+        card = await self._paperclip.open_question(
+            run, state.work_item_id, key, state.item_issue_id,
+            NewQuestion(
+                question_id=ESCALATION_QUESTION,
+                title=f"Escalation on {state.initiative_id or state.work_item_id}: {state.node}"[
+                    :200
+                ],
+                prompt=prompt[:6000],
+                options=(
+                    *(QuestionOption(id=o.id, label=o.label[:300]) for o in options),
+                    QuestionOption(id=own.id, label=own.label[:300], free_text=True),
+                ),
+            ),
+        )  # fmt: skip
+        waiting = state.model_copy(update={"escalation": card.id})
+        return await self._wait(waiting, f"escalated: {reason}"[:300])
+
+    async def _coordinator_call(
+        self, state: LaneState, call: TeammateAnswer, options: tuple[EscalationOption, ...]
+    ) -> LaneState | None:
+        """Carry out the coordinator's call after a notice and the window, unless a person
+        comments on the item first (then None: the call goes to a person)."""
+        offered = {o.id: o for o in options}
+        choice = escalation_choice([call.option], None, offered)
+        if choice is None:
+            return None
+        key = f"escalate-{state.node}-{state.total_visits}-{state.resumes}-call"
+        run = await self._paperclip.open_run(state.work_item_id, key)
+        notice = await self._paperclip.post_comment(
+            run, state.work_item_id, key, state.item_issue_id,
+            f"The delivery coordinator decided how {state.node} goes on: `{call.option}` "
+            f"({offered[call.option].label}). Why: {call.why}\n"
+            f"Mandate carries it out in {self._settings.human_window_seconds}s unless you "
+            "comment here.",
+        )  # fmt: skip
+        await asyncio.sleep(self._settings.human_window_seconds)
+        comments = await self._paperclip.list_comments(state.item_issue_id)
+        facts = [
+            CommentFact(comment_id=c.id, author_type=c.author_type,
+                        author_agent_id=c.author_agent_id, created_at=c.created_at)
+            for c in comments
+        ]  # fmt: skip
+        if human_intervened(facts, notice.id):
+            return None
+        moved = _chosen(state, choice).model_copy(
+            update={"coordinator_calls": state.coordinator_calls + 1}
+        )
+        via = f"the delivery coordinator chose {call.option}"
+        await self._transition(moved, state.node, moved.node, via)
+        return await self._save(_note(moved, via[:80]))
+
+    async def _coordinator_agent(self, state: LaneState) -> tuple[str, str, str] | None:
+        """The programme's delivery coordinator agent (role, stance, id), when it has one."""
+        stance = PersonaStanceType.COORDINATOR.value
+        try:
+            agent = await self._roster.agent_id(state.programme, COORDINATOR_ROLE, stance)
+        except LaneRefusedError:
+            return None
+        return COORDINATOR_ROLE, stance, agent
+
+    def _authority(self) -> DeliveryAuthority:
+        if self._authority_policy is None:
+            path = self._settings.authority_policy_file
+            self._authority_policy = parse_delivery_authority(path.read_text("utf-8"))
+        return self._authority_policy
+
+    async def _recommendation(
+        self,
+        state: LaneState,
+        found: tuple[str, str, str],
+        situation: str,
+        ids: tuple[str, ...],
+        who: str,
+    ) -> tuple[TeammateAnswer | None, str | None]:
+        """One agent's recommendation for an escalation, or (None, None) when it is unusable."""
+        role, stance, agent = found
+        project_id = await self._desk_project(state.meta_repo) if self._desks.enabled else None
+        desk = (
+            str(self._desks.path(state.programme, state.meta_repo)) if self._desks.enabled else None
+        )
+        raw = await self._steps.ask_teammate(
+            state.work_item_id, state.programme, role, agent,
+            f"escalate-{state.node}-{state.total_visits}-{state.resumes}-{who}",
+            f"Recommend how {state.initiative_id or state.work_item_id} goes on at {state.node}",
+            escalation_instructions(
+                role, stance, state.initiative_id or state.work_item_id, situation, ids, desk,
+                state.branch, await self._brief_text(state),
+            ),
+            project_id,
+        )  # fmt: skip
+        answer = parse_answer(raw)
+        if isinstance(answer, str) or answer.option not in ids:
+            return None, None
+        return answer, f"the {role} ({stance})"
+
+    async def _escalation_answer(self, state: LaneState) -> tuple[list[str], str | None] | None:
+        """The option ids and own words a person gave on the escalation card, or None while it
+        is unanswered."""
+        if state.escalation is None:
+            return None
+        for card in await self._paperclip.list_questions(state.item_issue_id):
+            if card.id != state.escalation:
+                continue
+            if card.status is not InteractionStatusType.ANSWERED or card.result is None:
+                return None
+            for answer in card.result.answers:
+                if answer.question_id == ESCALATION_QUESTION:
+                    return list(answer.option_ids), answer.other_text
+        return None
+
+    async def _checkpoint(
+        self, pin: PinnedContract, state: LaneState, visit: int, turn: int
+    ) -> None:
+        """Commit what the step has written on the desk so far to the item's branch (recovery
+        level 0). Turn 0 is the checkpoint taken when a step ends without finishing."""
+        if not self._desks.enabled:
+            return
+        writes = self._forge_policy(pin).writes.get(state.node)
+        changes = await self._desks.changes(state.programme, state.meta_repo)
+        await self._forge.commit_checkpoint(
+            pin, state.meta_repo, state.branch, self._settings.base_branch, state.work_item_id,
+            state.initiative_id, state.node, visit, turn, changes.files,
+            writes.also_produces if writes else (),
+        )  # fmt: skip
 
     async def _desk_project(self, repo: str) -> str | None:
         """The id of the repo's desk project (onboarding names it after the repo)."""
@@ -1125,8 +1358,8 @@ class LaneService(BaseBusinessService):
             update={"attempts": {**state.attempts, state.node: attempts}, "problems": problems}
         )
         if attempts >= limit:
-            return await self._wait(
-                moved, f"on-exhausted: {state.node} failed {attempts} times: {reason}"
+            return await self._escalate(
+                pin, moved, f"on-exhausted: {state.node} failed {attempts} times: {reason}"
             )
         await self._transition(moved, state.node, state.node, f"retry after: {reason[:150]}")
         return await self._save(_note(moved, f"retry {state.node}: {reason[:80]}"))
@@ -1196,6 +1429,28 @@ def _node(pin: PinnedContract, node_id: str) -> WorkflowNode:
     if node is None:
         raise LaneRefusedError(f"{node_id} is not a node of the pinned workflow")
     return node
+
+
+def _chosen(state: LaneState, choice: EscalationChoice) -> LaneState:
+    """The item after an escalation's choice: go back to an earlier step, or take a person's
+    words as the step's input; running the step again needs no change but fresh attempts."""
+    update: dict[str, object] = {"attempts": {}, "escalation": None}
+    if choice.action is EscalationActionType.BACK and choice.node:
+        update |= {"node": choice.node, "phase": "start"}
+    elif choice.action is EscalationActionType.DECIDE:
+        update |= {"person_decision": choice.words}
+    return state.model_copy(update=update)
+
+
+def _recommendation_lines(by: str, answer: TeammateAnswer) -> str:
+    """An agent's recommendation as the next one up the chain reads it: its words, verbatim."""
+    why_not = "; ".join(f"{k}: {v}" for k, v in answer.why_not.items())
+    return (
+        f"{by[:1].upper()}{by[1:]} recommends `{answer.option}`"
+        + (" and marks it a person's decision" if answer.for_person else "")
+        + f". Why: {answer.why}"
+        + (f" Why not the others: {why_not}" if why_not else "")
+    )
 
 
 def _skill_of(node: WorkflowNode, node_id: str) -> str:

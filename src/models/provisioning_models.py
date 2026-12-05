@@ -76,6 +76,7 @@ class AgentDetail(_Wire):
     budget_monthly_cents: int = 0
     adapter_config: dict[str, JsonValue] = Field(default_factory=dict)
     runtime_config: dict[str, JsonValue] = Field(default_factory=dict)
+    reports_to: str | None = None
 
 
 class InteractionFlags(_Wire):
@@ -177,6 +178,7 @@ class UpdateAgentRequest(_Request):
     adapter_type: str | None = None
     adapter_config: dict[str, str] | None = None
     runtime_config: dict[str, JsonValue] | None = None
+    reports_to: str | None = None
 
 
 class SkillSyncRequest(_Request):

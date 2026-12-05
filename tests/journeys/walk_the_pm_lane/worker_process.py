@@ -12,6 +12,8 @@ from pathlib import Path
 from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
+from src.configs.fleet_settings import FleetSettings
 from src.configs.github_app_settings import GitHubAppSettings
 from src.configs.paperclip_settings import PaperclipSettings
 from src.database.postgres.connection_manager import PostgresConnectionManager
@@ -45,6 +47,8 @@ async def main() -> None:
     )
     await forge.initialize()
     agents = {(k.split("|")[0], k.split("|")[1]): v for k, v in spec["agents"].items()}
+    board = PaperclipProvisioningService(FleetSettings.get_instance())
+    await board.initialize()
     service, _, _ = assemble(
         postgres,
         paperclip,
@@ -54,6 +58,7 @@ async def main() -> None:
         agents,
         journey_settings(spec["branch_prefix"]),
         frozenset(spec["holders"]),
+        board,
     )
     client = await Client.connect(spec["temporal"], data_converter=pydantic_data_converter)
     async with make_worker(client, spec["queue"], service):

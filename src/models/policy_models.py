@@ -4,6 +4,8 @@ The code names none of these values; it holds what the file says. Every name in 
 in the pin, which `forge_policy_refusals` checks against the loaded contract and workflow.
 """
 
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -53,3 +55,49 @@ class ForgePolicy(_Policy):
     outcomes: PolicyOutcomes
     gates: dict[str, GatePolicy] = Field(default_factory=dict)
     initiative_ids: InitiativeIdPolicy | None = None
+
+
+class EscalationActionKeyType(StrEnum):
+    """The escalation actions a policy may name (the option ids Mandate offers)."""
+
+    RERUN = "rerun"
+    BACK = "back"
+    CANCEL = "cancel"
+    OTHER = "other"
+
+
+class PersonFloorType(StrEnum):
+    """What always goes to a person, whatever an agent judges."""
+
+    FOR_PERSON = "for_person"
+    HUMAN_ONLY_CARD = "human_only_card"
+    CANCEL = "cancel"
+    MERGE_INTO_MAIN = "merge_into_main"
+
+
+class SeparationType(StrEnum):
+    """Duties the coordinator never holds."""
+
+    SIGN_GATE = "sign_gate"
+    DECISION_KIND = "decision_kind"
+
+
+class ReportingLines(_Policy):
+    default: str = Field(min_length=1)
+
+
+class CoordinatorAuthority(_Policy):
+    decides: tuple[EscalationActionKeyType, ...] = ()
+    recommends_only: tuple[EscalationActionKeyType, ...] = ()
+    max_calls_per_item: int = Field(ge=0)
+
+
+class DeliveryAuthority(_Policy):
+    """policy/delivery-authority.yaml: who may take which call alone, and what always goes to a
+    person. Mandate enforces it; it bounds judgement and holds none."""
+
+    version: str = Field(min_length=1)
+    reports_to: ReportingLines
+    coordinator: CoordinatorAuthority
+    person_floor: tuple[PersonFloorType, ...]
+    separation: tuple[SeparationType, ...] = ()

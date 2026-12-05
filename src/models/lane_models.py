@@ -208,6 +208,12 @@ class LaneState(_Frozen):
     edges: dict[str, int] = Field(default_factory=dict)
     """How often each pin edge (`node>outcome`) was taken since the last person's decision."""
     person_after: str | None = None
+    escalation: str | None = None
+    """The card on the item's issue that asks a person how to go on, while the item waits on it."""
+    coordinator_calls: int = 0
+    """Escalations the delivery coordinator decided on this item (its authority counts them)."""
+    person_decision: str | None = None
+    """A person's own words from an escalation card: the next step's input."""
     """The item comment after which a person's words are the next step's input (a round limit)."""
     attempts: dict[str, int] = Field(default_factory=dict)
     """Retries per node after a failed outcome."""

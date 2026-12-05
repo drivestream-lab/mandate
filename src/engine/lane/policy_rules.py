@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from src.engine.lane.lane_rules import LaneRefusedError
 from src.models.contract_models import DeliveryContract, WorkflowDefinition, WorkflowNodeType
-from src.models.policy_models import ForgePolicy
+from src.models.policy_models import DeliveryAuthority, ForgePolicy
 
 
 def parse_forge_policy(text: str) -> ForgePolicy:
@@ -20,6 +20,38 @@ def parse_forge_policy(text: str) -> ForgePolicy:
         return ForgePolicy.model_validate(yaml.safe_load(text))
     except (yaml.YAMLError, ValidationError) as error:
         raise LaneRefusedError("the forge policy does not load") from error
+
+
+def parse_delivery_authority(text: str) -> DeliveryAuthority:
+    """The delivery-authority policy. A call on the person floor can never be the coordinator's:
+    a policy that lets it decide one is refused, and so is one that does not load."""
+    try:
+        policy = DeliveryAuthority.model_validate(yaml.safe_load(text))
+    except (yaml.YAMLError, ValidationError) as error:
+        raise LaneRefusedError("the delivery-authority policy does not load") from error
+    floor = {f.value for f in policy.person_floor}
+    crossing = [a.value for a in policy.coordinator.decides if a.value in floor]
+    if crossing:
+        raise LaneRefusedError(
+            "the delivery-authority policy lets the coordinator decide what is on the person "
+            "floor: " + ", ".join(crossing)
+        )
+    return policy
+
+
+def coordinator_may_decide(
+    policy: DeliveryAuthority, option: str, for_person: bool, calls_so_far: int
+) -> bool:
+    """Whether the coordinator's chosen option is carried out without a person: an action it may
+    decide (an option id names its action before any `-`), not marked as a person's, within its
+    calls for the item."""
+    action = option.split("-", 1)[0]
+    return (
+        not for_person
+        and calls_so_far < policy.coordinator.max_calls_per_item
+        and action in {a.value for a in policy.coordinator.decides}
+        and action not in {f.value for f in policy.person_floor}
+    )
 
 
 def forge_policy_refusals(

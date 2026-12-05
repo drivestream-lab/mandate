@@ -5,9 +5,11 @@ provisioner's own grants, close the skill policy, import the pinned skills, crea
 set their persona, skills and least rights, test the runtime, mint the coordinator's key and
 resume. It reads every change back through the caller. The key is read from a file by path and is
 never logged; an error names the status and the path, never a header or a body that could hold a
-secret. It sets or reads no AI connection.
+secret. It sets or reads no AI connection. The lane uses it to recover an agent whose run failed:
+clear its error, or reset its session for one task.
 """
 
+import json
 from pathlib import Path
 from typing import TypeVar
 
@@ -224,6 +226,24 @@ class PaperclipProvisioningService(BaseInfraService):
 
     async def resume(self, agent_id: str) -> None:
         await self._send("POST", f"/api/agents/{agent_id}/resume", content="{}")
+
+    async def agent_status(self, agent_id: str) -> str | None:
+        """The agent's status as Paperclip reports it (idle, running, error, paused...)."""
+        detail = await self.agent(agent_id)
+        return None if detail is None else detail.status
+
+    async def clear_error(self, agent_id: str) -> None:
+        """Put an agent that ended in error back to idle (the board's clear-error)."""
+        await self._send("POST", f"/api/agents/{agent_id}/clear-error", content="{}")
+
+    async def reset_session(self, agent_id: str, task_key: str) -> None:
+        """Drop the agent's runtime session for one task (an issue), so its next run starts fresh
+        from the task's thread and files instead of replaying a session that cannot recover."""
+        await self._send(
+            "POST",
+            f"/api/agents/{agent_id}/runtime-state/reset-session",
+            content=json.dumps({"taskKey": task_key}),
+        )
 
     async def instructions(self, agent_id: str, file_path: str) -> InstructionsFile | None:
         path = f"/api/agents/{agent_id}/instructions-bundle/file"

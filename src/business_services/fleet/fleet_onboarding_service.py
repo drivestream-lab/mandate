@@ -116,6 +116,8 @@ from src.models.fleet_models import (
     RegisterProgrammeRequest,
 )
 from src.models.kernel_models import VersionStamp
+from src.models.persona_models import COORDINATOR_ROLE as COORDINATOR_AGENT_ROLE
+from src.models.persona_models import PersonaStanceType
 from src.models.provisioning_models import (
     CreateDeskProjectRequest,
     DeskWorkspaceRequest,
@@ -488,6 +490,16 @@ class FleetOnboardingService(BaseBusinessService):
                 existed[key], skill_files, skill_keys, planned,
             )  # fmt: skip
             digests[key] = skills_digest({slug: skill_files[slug] for slug in planned.skills})
+            await self._beat(job)
+        # 7b. Reporting lines: every agent reports to the delivery coordinator (Paperclip's
+        # `reportsTo`), which reports to the board. The relay stays outside the tree.
+        lead = agent_ids.get(f"{COORDINATOR_AGENT_ROLE}.{PersonaStanceType.COORDINATOR.value}")
+        if lead is not None:
+            for found in agents.values():
+                if found.id != lead and found.reports_to != lead:
+                    await self._paperclip.update_agent(
+                        found.id, UpdateAgentRequest(reports_to=lead)
+                    )
             await self._beat(job)
         # 8. Runtime ready: a report only. A failure waits for a person; nothing is resumed.
         await self._runtime_ready(company, inputs.catalogue)

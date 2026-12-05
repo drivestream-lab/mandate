@@ -106,6 +106,8 @@ class LaneWorkflow:
             return state
         if state.status is LaneStatusType.WAITING_FOR_HUMAN:
             state = await self._wait_for_a_person(state)
+            if state.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
+                return state  # a person cancelled the item on its escalation card
         plan = (
             await workflow.execute_activity(
                 ActivityNameType.LANE_BEGIN_BLOCK.value,
@@ -136,7 +138,8 @@ class LaneWorkflow:
     async def _wait_for_a_person(self, state: LaneState) -> LaneState:
         """Wait until a person resumes the item, or, for a hold, until the label is gone. The poll
         backs off, and after a while a new run takes over, so the history stays small."""
-        held = (state.waiting_reason or "").startswith("held")
+        # A hold is released when its label goes; an escalation when its card is answered.
+        held = (state.waiting_reason or "").startswith("held") or state.escalation is not None
         interval = _HOLD_POLL
         for _ in range(_WAITS_BEFORE_NEW_RUN):
             if self._resume:

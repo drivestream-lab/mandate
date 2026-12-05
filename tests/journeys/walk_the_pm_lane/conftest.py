@@ -9,6 +9,8 @@ import pytest_asyncio
 from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
+from src.configs.fleet_settings import FleetSettings
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.lane.step_service import StepService
 from src.business_services.roles.role_service import HIRE_OPTION
@@ -172,9 +174,11 @@ async def build_lane(
         assert chosen == HIRE_OPTION
         agents[(role, stance)] = agent
     settings = journey_settings(run_namespace.prefix)
+    board = PaperclipProvisioningService(FleetSettings.get_instance())
+    await board.initialize()  # recovers a failed run: clear its error, reset its session
     service, steps, services = assemble(
         postgres, paperclip, github_app, forge_github, repository_access, agents, settings,
-        frozenset({board_user.user_id}),
+        frozenset({board_user.user_id}), board,
     )  # fmt: skip
     client = await Client.connect(
         journey_stack.temporal_address, data_converter=pydantic_data_converter

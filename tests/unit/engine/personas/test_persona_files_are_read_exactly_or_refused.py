@@ -90,6 +90,10 @@ def test_the_reviewed_persona_files_are_unchanged() -> None:
         "product-manager.builder.md": "89df9de4344ea2ef06164e29673e407c1e719edc3e973c5388a596066dceaa2c",
         "product-manager.challenger.md": "115da8c06822a6faa588371c146b78f4690fe02520a0e45ea1c22c2221291ce4",
         "intent-decider.md": "285cafb81f3d1d36e81c06cc3c52a0da8898ce4d2c7d500f9906efe402a3d857",
+        # The delivery coordinator 0.1.0, approved by KD 5 Dec 2026.
+        "delivery-coordinator.md": (
+            "95c7348928766b7aeca95fd0defe3aa367b172666fb336b544b8f6e7240c7189"
+        ),
     }
     files = {path.name: path.read_text(encoding="utf-8") for path in _PERSONAS.glob("*.md")}
     personas = load_personas(files, _ROLES)
@@ -98,6 +102,7 @@ def test_the_reviewed_persona_files_are_unchanged() -> None:
         "product-manager.builder.md": "0.2.0",  # owns the PM decisions, approved by KD 4 Dec
         "product-manager.challenger.md": "0.2.0",  # the owner answers its questions, KD 4 Dec
         "intent-decider.md": "0.1.0",
+        "delivery-coordinator.md": "0.1.0",
     }
     challenger = next(p for p in personas if p.file_name == "product-manager.challenger.md")
     assert (
@@ -107,6 +112,6 @@ def test_the_reviewed_persona_files_are_unchanged() -> None:
     assert "\u2014" not in challenger.content
     shared = (_PERSONAS / "shared" / "team-practice.md").read_text(encoding="utf-8")
     assert hashlib.sha256(shared.encode()).hexdigest() == (
-        "1a6ace6ead40355f3985969f631d807174de75f7e387a19801fb3adb5d131c5e"
-    )  # team-practice 0.1.0, approved by KD 4 Dec 2026
+        "9b4eeb43d227708bec7b5d1e1ba801bbb4b1b19bea5cad74990f36029b5c1fe7"
+    )  # team-practice 0.2.0, approved by KD 5 Dec 2026
     assert "\u2014" not in shared

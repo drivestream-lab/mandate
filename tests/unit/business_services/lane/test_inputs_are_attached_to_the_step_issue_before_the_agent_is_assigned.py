@@ -78,11 +78,27 @@ class _Wiring:
     stamp = None
 
 
+class _Board:
+    """The board calls a recovery makes: what was cleared and reset, in order."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def agent_status(self, agent_id: str) -> str:
+        return "error"
+
+    async def clear_error(self, agent_id: str) -> None:
+        self.calls.append("clear-error")
+
+    async def reset_session(self, agent_id: str, task_key: str) -> None:
+        self.calls.append(f"reset-session:{task_key}")
+
+
 async def test_every_input_is_attached_under_its_input_key_before_the_assignment() -> None:
     paperclip = _Paperclip()
     service = StepService(
         cast(Any, paperclip), cast(Any, _Ledger()), cast(Any, _Roles()), cast(Any, _Outputs()),
-        cast(Any, _Wiring()), LaneSettings(),
+        cast(Any, _Wiring()), cast(Any, _Board()), LaneSettings(),
     )  # fmt: skip
     inputs = {
         "docs/outline/ab-12.md": "# outline",
@@ -116,15 +132,19 @@ class _FailingRuns(_Paperclip):
         from src.models.paperclip_models import PaperclipRunRecord
 
         return [
-            PaperclipRunRecord.model_validate({"runId": f"r{i}", "agentId": "a1", "status": status})
+            # Newest first; a run keeps its id as newer runs are added in front of it.
+            PaperclipRunRecord.model_validate(
+                {"runId": f"r{len(self.statuses) - i}", "agentId": "a1", "status": status}
+            )
             for i, status in enumerate(self.statuses)
         ]
 
 
-def _waiting(paperclip: _Paperclip) -> StepService:
+def _waiting(paperclip: _Paperclip, board: "_Board | None" = None) -> StepService:
     return StepService(
         cast(Any, paperclip), cast(Any, _Ledger()), cast(Any, _Roles()), cast(Any, _Outputs()),
-        cast(Any, _Wiring()), LaneSettings(step_timeout_seconds=1, poll_seconds=0.05),
+        cast(Any, _Wiring()), cast(Any, board or _Board()),
+        LaneSettings(step_timeout_seconds=1, poll_seconds=0.05),
     )  # fmt: skip
 
 
@@ -138,10 +158,54 @@ async def test_failed_runs_that_keep_being_restarted_end_the_step_when_its_windo
 async def test_a_step_with_no_failed_run_is_stalled_not_failed() -> None:
     end, _ = await _waiting(_FailingRuns(["running"]))._wait("i1", "a1")
     assert end is StepEndType.STALLED
-    end, _ = await _waiting(_FailingRuns(["failed", "succeeded"]))._wait("i1", "a1")
+    # Paperclip lists runs newest first: the latest run succeeded after an earlier one failed.
+    end, _ = await _waiting(_FailingRuns(["succeeded", "failed"]))._wait("i1", "a1")
     assert end is StepEndType.STALLED  # a run succeeded: the agent just did not finish
 
 
 async def test_runs_that_all_failed_end_the_step_at_once() -> None:
-    end, detail = await _waiting(_FailingRuns(["failed", "timed_out"]))._wait("i1", "a1")
+    # Newest first, as Paperclip lists them: the latest run timed out.
+    end, detail = await _waiting(_FailingRuns(["timed_out", "failed"]))._wait("i1", "a1")
     assert end is StepEndType.RUN_FAILED and detail == "the run ended timed_out"
+
+
+class _CrashingAgent(_FailingRuns):
+    """Every wake gives one more run, and it fails too (a runner that keeps crashing)."""
+
+    def __init__(self) -> None:
+        super().__init__(["failed"])
+        self.notes: list[str] = []
+
+    async def post_comment(self, run: object, work_item_id: str, step: str, issue_id: str,
+                           body: str) -> object:  # fmt: skip
+        self.notes.append(body)
+        self.statuses.insert(0, "failed")  # the newest run first, as Paperclip lists them
+        return object()
+
+    async def reopen_issue(self, *args: object) -> None:
+        return None
+
+
+async def test_a_failed_run_is_woken_again_then_its_session_is_reset_then_the_step_fails() -> None:
+    paperclip, board = _CrashingAgent(), _Board()
+    end, detail = await _waiting(paperclip, board)._wait("i1", "a1", None, "w1", "readiness:1")
+    assert end is StepEndType.RUN_FAILED
+    assert "kept failing after 2 recoveries" in detail
+    assert board.calls == ["clear-error", "clear-error", "reset-session:i1"]
+    assert len(paperclip.notes) == 2
+    assert "session for it has been reset" in paperclip.notes[1]
+
+
+async def test_a_recovered_run_that_succeeds_lets_the_step_go_on() -> None:
+    class _Recovers(_CrashingAgent):
+        async def post_comment(self, run: object, work_item_id: str, step: str, issue_id: str,
+                               body: str) -> object:  # fmt: skip
+            self.notes.append(body)
+            self.statuses.insert(0, "succeeded")
+            return object()
+
+    paperclip = _Recovers()
+    end, _ = await _waiting(paperclip)._wait("i1", "a1", None, "w1", "readiness:1")
+    # Woken once, its next run succeeded; the agent just did not finish in the window.
+    assert end is StepEndType.STALLED
+    assert len(paperclip.notes) == 1

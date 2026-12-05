@@ -12,7 +12,7 @@ from collections.abc import Mapping
 import yaml
 from pydantic import ValidationError
 
-from src.models.persona_models import Persona, PersonaFrontmatter
+from src.models.persona_models import COORDINATOR_ROLE, Persona, PersonaFrontmatter
 from src.models.role_models import ContractRoles
 
 _FENCE = "---"
@@ -32,7 +32,7 @@ def content_hash(content: str) -> str:
 def parse_persona(file_name: str, content: str, roles: ContractRoles) -> Persona:
     """Read one persona file: frontmatter checked, body untouched."""
     frontmatter = _frontmatter(file_name, content)
-    if frontmatter.role not in roles.names:
+    if frontmatter.role not in roles.names and frontmatter.role != COORDINATOR_ROLE:
         raise PersonaRefusedError(
             f"{file_name}: role {frontmatter.role} is not a role in the delivery contract"
         )

@@ -102,6 +102,9 @@ class TeammateAnswer(BaseModel):
     text: str = ""
     agrees_with_recommendation: bool | None = None
     why_not: dict[str, str] = {}
+    for_person: bool = False
+    """The teammate judged this a person's decision: `option` is its recommendation, not a
+    choice, and Mandate takes the question to a person."""
 
 
 def parse_answer(raw: str | None) -> TeammateAnswer | str:

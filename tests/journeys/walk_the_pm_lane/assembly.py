@@ -30,6 +30,7 @@ from src.infra_services.activity_heartbeat import with_heartbeat
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
@@ -79,6 +80,7 @@ def assemble(
     agents: dict[tuple[str, str], str],
     settings: LaneSettings,
     holders: frozenset[str],
+    board: PaperclipProvisioningService,
 ) -> tuple[LaneService, StepService, Services]:
     services = Services(postgres)
     wiring = AssignmentWatchWiring(stamp=STAMP, holders=holders)
@@ -93,6 +95,7 @@ def assemble(
         role_service(services),
         AgentOutputService(paperclip, None),
         wiring,
+        board,
         settings,
     )
     forge = ForgeService(forge_github)

@@ -153,6 +153,7 @@ class PaperclipRunRecord(_PaperclipRecord):
     agent_id: str
     status: RunStatusType
     started_at: datetime | None = None
+    created_at: datetime | None = None
 
 
 class PaperclipActivity(_PaperclipRecord):
@@ -212,6 +213,7 @@ class QuestionAnswer(_PaperclipRecord):
 
     question_id: str
     option_ids: tuple[str, ...]
+    other_text: str | None = None
 
 
 class QuestionResult(_PaperclipRecord):
@@ -309,12 +311,16 @@ class PaperclipProject(_PaperclipRecord):
 
 
 class QuestionOption(BaseModel):
-    """One option of a question."""
+    """One option of a question. A free-text option shows a text box; what the person types comes
+    back as the answer's `otherText`."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, frozen=True, extra="forbid"
+    )
 
     id: str = Field(min_length=1)
     label: str = Field(min_length=1)
+    free_text: bool | None = None
 
 
 class NewIssue(BaseModel):

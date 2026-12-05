@@ -15,7 +15,10 @@ from src.business_services.base_business_service import BaseBusinessService
 from src.engine.lane.lane_rules import (
     AgentFixableRefusalError,
     LaneRefusedError,
+    allowed_paths,
+    commit_policy,
     drop_paths,
+    node_of,
     pin_forge_problems,
     workspace_commit_plan,
 )
@@ -80,6 +83,44 @@ class ForgeService(BaseBusinessService):
                 message=f"{node_id}: {initiative}",
                 files=files,
                 deletes=deletes,
+            ),
+        )
+
+    async def commit_checkpoint(
+        self,
+        pin: PinnedContract,
+        repo: str,
+        branch: str,
+        base: str,
+        work_item: str,
+        initiative: str,
+        node_id: str,
+        visit: int,
+        turn: int,
+        desk_files: Mapping[str, str],
+        also: tuple[str, ...] = (),
+    ) -> ForgeCommitResult | None:
+        """Commit what a step has written so far, between its turns, so no work lives only in an
+        agent's session: only the paths the node may write, never the handoff. Its own trailer
+        (the node, the turn) keeps the step's final commit from being taken for a replay of it.
+        None when the node commits nothing or nothing it may write is there."""
+        node = node_of(pin.workflow, node_id)
+        if commit_policy(node) == "disabled":
+            return None
+        allowed = allowed_paths(pin.contract, node, initiative, also)
+        files = {p: t for p, t in desk_files.items() if p in allowed}
+        if not files:
+            return None
+        return await self._github.commit_files(
+            repo,
+            branch,
+            base,
+            ForgeCommitRequest(
+                work_item=work_item,
+                node=f"{node_id} checkpoint {turn}",
+                visit=visit,
+                message=f"{node_id}: checkpoint {turn} of visit {visit}, {initiative}",
+                files=files,
             ),
         )
 

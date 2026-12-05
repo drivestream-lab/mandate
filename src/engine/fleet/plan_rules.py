@@ -15,6 +15,7 @@ from src.engine.personas.persona_rules import content_hash, PersonaRefusedError,
 from src.models.fleet_models import (
     Catalogue,
     CatalogueRole,
+    CatalogueStance,
     FleetPlan,
     FleetRefusalType,
     FleetRefusedError,
@@ -23,13 +24,17 @@ from src.models.fleet_models import (
     PlannedAgent,
 )
 from src.models.gate_models import GateClassType
+from src.models.persona_models import COORDINATOR_ROLE as COORDINATOR_AGENT_ROLE
 from src.models.persona_models import PersonaStanceType
 from src.models.provisioning_models import CompanySkill
 from src.models.role_models import ContractRoles, RoleBudget, RoleCard
 
 _NAMESPACE = uuid.UUID("6f1d3f0e-5b7a-4c1e-9a52-0d9c2a7b1e11")
 COORDINATOR_ROLE = "delivery-coordinator"
-"""Mandate's own agent. It is not a role of the contract."""
+"""Mandate's relay agent's setup key (unchanged, so the relay keeps its id, key and rights). It is
+not a role of the contract."""
+RELAY_NAME = "mandate-relay"
+"""The relay's name in Paperclip: it carries and records for Mandate, and judges nothing."""
 
 
 def catalogue_digest(text: str) -> str:
@@ -125,12 +130,39 @@ def plan_fleet(
                 FleetRefusalType.ROLE_SKILL_UNASSIGNED,
                 f"{skill} is a skill of {role} on the lane and no stance holds it",
             )
+    if catalogue.coordinator is not None:
+        # The delivery coordinator: planned like a role agent with no skill, so it is hired,
+        # given its persona (with the shared one) and found by the roster like any other.
+        spec = catalogue.coordinator
+        entry = CatalogueRole(
+            paperclip_role=spec.paperclip_role,
+            runtime=spec.runtime,
+            model=spec.model,
+            adapter_config=spec.adapter_config,
+            stances={
+                PersonaStanceType.COORDINATOR: CatalogueStance(
+                    persona=spec.persona, skills_from_role=()
+                )
+            },
+            card=spec.card,
+        )
+        cards[COORDINATOR_AGENT_ROLE] = _checked_card(COORDINATOR_AGENT_ROLE, entry, lane)
+        agents.append(
+            _with_shared(
+                _planned(
+                    programme, company_id, COORDINATOR_AGENT_ROLE, entry,
+                    PersonaStanceType.COORDINATOR, cards[COORDINATOR_AGENT_ROLE],
+                    persona_texts, roles,
+                ),
+                shared,
+            )
+        )  # fmt: skip
     return FleetPlan(
         catalogue_version=catalogue.version,
         catalogue_digest=catalogue_text_digest,
         agents=tuple(agents),
         cards=cards,
-        coordinator_name=f"{programme} {COORDINATOR_ROLE}",
+        coordinator_name=f"{programme} {RELAY_NAME}",
         coordinator_setup_id=setup_id(company_id, programme, COORDINATOR_ROLE),
     )
 

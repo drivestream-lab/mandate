@@ -35,5 +35,8 @@ class LaneSettings(BaseSettings):
     forge_policy_file: Path = Field(
         default=Path(__file__).resolve().parents[2] / "policy" / "forge.yaml"
     )
+    authority_policy_file: Path = Field(
+        default=Path(__file__).resolve().parents[2] / "policy" / "delivery-authority.yaml"
+    )
     stamp_profile: str = Field(default="mandate", min_length=1)
     stamp_models: tuple[str, ...] = Field(default=("claude-haiku-5-5",), min_length=1)

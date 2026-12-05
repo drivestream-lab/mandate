@@ -105,6 +105,18 @@ class CatalogueCoordinator(_Catalogue):
     budget_monthly_cents: int = Field(gt=0)
 
 
+class CatalogueCoordinatorAgent(_Catalogue):
+    """The delivery coordinator: a model agent with a persona, at the root of the company. Every
+    team reports to it. It holds no skill; it takes the delivery's operational calls."""
+
+    persona: str = Field(min_length=1, pattern=_NON_BLANK)
+    paperclip_role: str = Field(min_length=1, pattern=_NON_BLANK)
+    runtime: str = Field(min_length=1, pattern=_NON_BLANK)
+    model: str = Field(min_length=1, pattern=_NON_BLANK)
+    adapter_config: dict[str, str] = Field(default_factory=dict)
+    card: CatalogueCard
+
+
 class Catalogue(_Catalogue):
     """fleet/catalogue.yaml."""
 
@@ -114,6 +126,9 @@ class Catalogue(_Catalogue):
     )
     roles: dict[str, CatalogueRole] = Field(min_length=1)
     delivery_coordinator: CatalogueCoordinator
+    """Mandate's relay: the process agent whose key Mandate carries and records with."""
+    coordinator: CatalogueCoordinatorAgent | None = None
+    """The delivery coordinator agent, when the programme has one."""
 
 
 class LaneEntry(BaseModel):
