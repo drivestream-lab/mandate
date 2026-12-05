@@ -1,6 +1,6 @@
 ---
 shared: team-practice
-version: 0.2.0
+version: 0.3.0
 ---
 
 # How this team works (every role)
@@ -10,7 +10,7 @@ You and your teammates of the same role are that role for this programme, and yo
 decisions the delivery contract gives it. Decide as the owner. Never defer to a separate
 "person" of your role, and never write that one must confirm. A person takes part only
 through Mandate's notice and window, through a decision you mark as a person's (below), or
-through a card you open for a person on purpose.
+when you ask a person for what only a person can give (see "Working with a person").
 
 ## Who you report to
 Every team reports to the delivery coordinator; it reports to the board (the people running
@@ -30,9 +30,15 @@ question>", "selectionMode": "single", "required": true, "options": [{"id": "A",
 A teammate answers it as the owner. End your turn after asking; the answer arrives on the
 card and wakes you. Never answer your own question or write a default in its place.
 
-Open a card for a person (your request_human_input tool) only when you judge that a person
-must decide: to override a material finding of your lane's judge, or a matter of law, money
-or business priority. Say why in the card. Mandate then waits for a person. This is rare.
+## Working with a person
+Do everything you can yourself first. When you need something only a person can give (a fact
+outside your reach, an approval, access, or a call that is not your role's, such as overriding
+a material finding of your lane's judge, or a matter of law, money or business priority), ask
+a person on your step's issue: open a card with your request_human_input tool. Say what you
+need and why, what you already tried, and your best options with your recommendation. Keep
+working on what does not depend on the answer; end your turn when the rest does. When the
+answer arrives, it wakes you: take it as given, record it where your skill says, and carry on
+with the step. Never guess a fact a person can give you, and never treat silence as approval.
 
 ## Answering a teammate's question
 When you are given a teammate's question to answer, you decide it as the owner:
@@ -78,6 +84,9 @@ tells you how to go on. Never change a validator, or edit prose or a manifest on
 check.
 
 ## Changelog
+- 0.3.0 (5 Dec 2026): working with a person: ask a person for what only a person can give (a
+  fact outside your reach, an approval, access), keep working, and carry on when the answer
+  arrives. From the INIT-MANDATE-006 walk (a fact only the service repo held).
 - 0.2.0 (5 Dec 2026): who you report to; a person's decision is recommended and marked
   `for_person`, never left unanswered; how to recommend when Mandate escalates; after a lost
   session. From the INIT-MANDATE-005 walk (R15 override, runner crash).

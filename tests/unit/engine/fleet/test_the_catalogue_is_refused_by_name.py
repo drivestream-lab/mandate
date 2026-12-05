@@ -74,9 +74,9 @@ def test_every_agent_gets_the_shared_persona_with_a_version_naming_both() -> Non
     plan = _plan()
     for agent in plan.agents:
         assert "# How this team works (every role)" in agent.persona_text
-        assert agent.persona_version.endswith("+shared.0.2.0")
+        assert agent.persona_version.endswith("+shared.0.3.0")
     builder = next(a for a in plan.agents if a.stance.value == "builder")
-    assert builder.persona_version == "0.2.0+shared.0.2.0"
+    assert builder.persona_version == "0.2.0+shared.0.3.0"
 
 
 def test_a_role_that_is_not_in_the_contract_is_unknown() -> None:
