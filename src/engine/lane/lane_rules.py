@@ -196,6 +196,16 @@ def handoff_problems(
         problems.append(f"the handoff stage is {handoff.stage}, not {node_id}")
     if handoff.outcome not in node.outcomes:
         problems.append(f"{handoff.outcome} is not an outcome of {node_id}")
+    target_id = node.outcomes.get(handoff.outcome)
+    target = workflow.nodes.get(target_id) if target_id else None
+    if not problems and target is not None and target.type is WorkflowNodeType.EXTERNAL_ACTION:
+        slots = handoff.forge
+        if slots is None or not slots.title or not (slots.body_from or slots.body_path):
+            # The next node opens the pull request from these slots; without them it cannot.
+            problems.append(
+                f"your handoff leads to {target_id}, which opens the pull request: give "
+                "`forge.title` and `forge.body-from` as your skill's forge baton says"
+            )
     return tuple(problems)
 
 

@@ -110,7 +110,12 @@ from src.infra_services.paperclip_service import (
 )
 from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
-from src.models.contract_models import PinnedContract, WorkflowNode, WorkflowNodeType
+from src.models.contract_models import (
+    PinnedContract,
+    WorkflowDefinition,
+    WorkflowNode,
+    WorkflowNodeType,
+)
 from src.models.fleet_models import Catalogue
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import PullRequestRef, UntrustedItem, UntrustedSourceType
@@ -617,9 +622,24 @@ class LaneService(BaseBusinessService):
         title = state.carried_forge.get("title")
         body_from = state.carried_forge.get("body_from")
         if not title or not body_from:
-            return await self._wait(
-                state, "the handoff gave no title or body-from for the pull request"
+            # The step that handed off left out the pull request's slots: it is run again with
+            # the reason, rather than a person being asked for what the skill should give.
+            back = _sole_step_into(pin.workflow, state.node)
+            problem = (
+                f"your handoff leads to {state.node}, which opens the pull request: give "
+                "`forge.title` and `forge.body-from` as your skill's forge baton says"
             )
+            if back is None:
+                return await self._wait(state, problem)
+            moved = state.model_copy(
+                update={
+                    "node": back,
+                    "phase": "start",
+                    "problems": {**state.problems, back: problem},
+                }
+            )
+            await self._transition(moved, state.node, back, "back: the handoff gave no PR slots")
+            return await self._save(_note(moved, f"back to {back}: no pull request slots"))
         if body_from not in artifact_of_paths(pin.contract, state.initiative_id, [body_from]):
             return await self._wait(
                 state, f"the handoff's body-from {body_from} is not a file of this item's artifacts"
@@ -1654,6 +1674,17 @@ def _fit(text: str, limit: int) -> str:
     """The text cut to the limit with a visible mark, never silently."""
     mark = "\n\n[cut to fit the card; the full recommendations are on the recommend issues]"
     return text if len(text) <= limit else text[: limit - len(mark)] + mark
+
+
+def _sole_step_into(workflow: WorkflowDefinition, node_id: str) -> str | None:
+    """The one skill node whose outcome leads into this node, or None when there is not exactly
+    one (then a person is asked)."""
+    sources = {
+        source
+        for source, node in workflow.nodes.items()
+        if node.type is WorkflowNodeType.SKILL and node_id in node.outcomes.values()
+    }
+    return next(iter(sources)) if len(sources) == 1 else None
 
 
 def _chosen(state: LaneState, choice: EscalationChoice) -> LaneState:
