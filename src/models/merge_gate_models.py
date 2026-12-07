@@ -154,6 +154,8 @@ class GateDecisionFacts(BaseModel):
     reviewers: ReviewersAtBase
     changed: ChangedFiles
     drop: tuple[DropEntry, ...]
+    adr_dir: str | None
+    """The service repo's ADR directory from its profile layout (spec_lint.py:253), if any."""
     labels: tuple[str, ...]
     upstream: SpecUpstream | None
 

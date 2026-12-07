@@ -33,9 +33,12 @@ REVIEWERS = ReviewersAtBase(
 
 
 def record(
-    gate: str = "prd", role: str = "intent-decider", model: str = "m", digest: str = "d" * 64
+    gate: str = "prd",
+    role: str = "intent-decider",
+    model: str = "m",
+    digest: str = "d" * 64,
+    paths: tuple[str, ...] = (f"docs/prd/{ITEM}.md",),
 ) -> AttestRecord:
-    path = f"docs/prd/{ITEM}.md"
     return AttestRecord.model_validate(
         {
             "initiative": ITEM,
@@ -44,8 +47,8 @@ def record(
             "pull-request": 5,
             "head": H_PRIME,
             "facts-head": H,
-            "artifact-paths": [path],
-            "digests": {path: digest},
+            "artifact-paths": list(paths),
+            "digests": {path: digest for path in paths},
             "upstream-heads": [],
             "stamp": AttestStamp.model_validate(
                 {
@@ -122,6 +125,7 @@ def facts(**changes: object) -> GateDecisionFacts:
         reviewers=REVIEWERS,
         changed=ChangedFiles(paths=(f"docs/prd/{ITEM}.md",), complete=True),
         drop=(DropEntry(path=READINESS, is_symlink=False),),
+        adr_dir=None,
         labels=(),
         upstream=None,
     )

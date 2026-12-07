@@ -158,3 +158,61 @@ def test_the_spec_gates_upstream_is_the_merged_prd_at_its_attested_head() -> Non
     ):
         assert GateConditionType.UPSTREAM in failed(spec_facts(bad))
     assert GateConditionType.UPSTREAM in failed(spec_facts(good, named="drivestream-lab/other"))
+
+
+EVIL = "src/evil.py"
+SPEC = f"docs/spec/{ITEM}/spec.md"
+ADR = "docs/adr/adr-0001-use-postgres.md"
+
+
+def scope_failures(given: GateDecisionFacts) -> list[str]:
+    verdict = gate_decision_verdict(PIN, given)
+    return [f.reason for f in verdict.failures if f.condition is GateConditionType.DIFF_SCOPE]
+
+
+def test_an_attested_path_outside_the_prd_gates_artifacts_fails_by_name() -> None:
+    paths = (f"docs/prd/{ITEM}.md", EVIL)
+    signed = record(paths=paths)
+    widened = facts(
+        reviews=(approve(signed),),
+        re_attest=signed,
+        changed=ChangedFiles(paths=(f"docs/prd/{ITEM}.md", EVIL), complete=True),
+    )
+    assert f"attested path {EVIL} is outside the gate's artifacts" in scope_failures(widened)
+
+
+def spec_gate(paths: tuple[str, ...], changed: tuple[str, ...]) -> GateDecisionFacts:
+    signed = record(gate="spec", role="design-decider", paths=paths)
+    return facts(
+        gate="spec",
+        reviews=(approve(signed),),
+        re_attest=signed,
+        facts_check=check(node="spec", drop=()),
+        drop=(),
+        adr_dir="docs/adr",
+        reviewers=facts().reviewers.model_copy(update={"repo_role": "service"}),
+        changed=ChangedFiles(paths=changed, complete=True),
+    )
+
+
+def test_at_spec_only_adrs_under_the_declared_directory_join_the_scope() -> None:
+    assert scope_failures(spec_gate((SPEC, ADR), (SPEC, ADR))) == []
+    widened = scope_failures(spec_gate((SPEC, ADR, EVIL), (SPEC, ADR, EVIL)))
+    assert f"attested path {EVIL} is outside the gate's artifacts" in widened
+    elsewhere = "docs/other/adr-0002-x.md"
+    assert scope_failures(spec_gate((SPEC, elsewhere), (SPEC, elsewhere)))
+    no_dir = spec_gate((SPEC, ADR), (SPEC, ADR)).model_copy(update={"adr_dir": None})
+    assert scope_failures(no_dir)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [f"docs/migration/{ITEM}.md", f"docs/incident/{ITEM}.md", f"tests/acceptance/{ITEM}/t.py"],
+)
+def test_the_spec_scope_is_the_gates_artifacts_not_every_service_paper(path: str) -> None:
+    assert scope_failures(spec_gate((SPEC,), (SPEC, path)))
+
+
+def test_the_prd_scope_leaves_out_a_spike_finding() -> None:
+    spike = ChangedFiles(paths=(f"docs/prd/{ITEM}.md", f"docs/spike/{ITEM}.md"), complete=True)
+    assert scope_failures(facts(changed=spike))

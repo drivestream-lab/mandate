@@ -409,13 +409,63 @@ def _reviewers_problems(
     ]
 
 
+def gate_artifacts(pin: PinnedContract, gate: str, source_role: str) -> tuple[str, ...]:
+    """The artifacts a gate's pull request carries: what the steps leading to the gate produce
+    (workflow.yaml `produces`), walking back over `outcomes` and stopping at another gate, kept
+    to the repo role the gate merges from. prd: the outline, candidates, PRD and readiness papers;
+    spec: grounding, spec, work-manifest, questions, ADRs, test cases and review."""
+    nodes = pin.workflow.nodes
+    seen: set[str] = set()
+    todo = [gate]
+    while todo:
+        current = todo.pop()
+        for name, node in nodes.items():
+            if name in seen or current not in node.outcomes.values():
+                continue
+            seen.add(name)
+            if name not in pin.contract.merge_gates:
+                todo.append(name)
+    produced = {artifact for name in seen for artifact in nodes[name].produces}
+    return tuple(
+        name
+        for name, artifact in pin.contract.artifacts.items()
+        if name in produced and artifact.role == source_role
+    )
+
+
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
+_FORMS = {"nnnn": "[0-9]{4}", "n": "[0-9]+", "slug": "[a-z0-9]+(?:-[a-z0-9]+)*"}
+"""The pin's path-template placeholders that stand for a generated name (contract.yaml:374, 422)."""
+
+
+def _template_match(template: str, item_id: str, adr_dir: str | None, path: str) -> bool:
+    """True when the path is the template filled in for this item, with the declared ADR
+    directory (`{adr_dir}`, the repo profile's layout) and generated names only."""
+    parts: list[str] = []
+    last = 0
+    for found in _PLACEHOLDER.finditer(template):
+        parts.append(re.escape(template[last : found.start()]))
+        key = found.group(1)
+        if key == "id":
+            parts.append(re.escape(item_id))
+        elif key == "adr_dir" and adr_dir is not None and _path_problem(adr_dir) is None:
+            parts.append(re.escape(adr_dir.removesuffix("/")))
+        elif key in _FORMS:
+            parts.append(_FORMS[key])
+        else:
+            return False
+        last = found.end()
+    parts.append(re.escape(template[last:]))
+    return re.fullmatch("".join(parts), path) is not None
+
+
 def _scope_problems(
     pin: PinnedContract, facts: GateDecisionFacts, roles: tuple[str, str] | None
 ) -> list[str]:
-    """The whole diff stays within the gate's paths: the item's artifacts of the repo role the
-    gate merges from (contract.yaml:358-480, rendered for the item), the paths attest.py's re-run
-    keeps (ADRs at spec, attest.py:56-58), and a drop that is check.py's own and passes
-    `drop_refusals`. Nothing the caller names is trusted as scope."""
+    """The whole diff stays within the gate's artifacts rendered for the item (`gate_artifacts`),
+    the paths attest.py's re-run keeps when each is one of them (ADRs at spec under the declared
+    directory, attest.py:56-58), and a drop that is check.py's own and passes `drop_refusals`.
+    Nothing the caller or the author names is trusted as scope."""
     if not facts.changed.complete:
         return ["the pull request's file list is incomplete"]
     printed = facts.facts_check.drop if facts.facts_check is not None else None
@@ -425,19 +475,23 @@ def _scope_problems(
     out = list(drop_refusals(pin, facts.gate, scope, facts.drop, facts.reviewers))
     if roles is None or out:
         return out or ["the gate's includable paths cannot be told"]
-    found = (
-        _root(artifact.path, facts.item_id)
-        for artifact in pin.contract.artifacts.values()
-        if artifact.role == roles[0]
-    )
-    paths = [root for root in found if root is not None]
-    paths += facts.re_attest.artifact_paths if facts.re_attest is not None else []
-    paths += [entry.path for entry in facts.drop]
-    return [
+    templates = [
+        pin.contract.artifacts[name].path for name in gate_artifacts(pin, facts.gate, roles[0])
+    ]
+    roots = [root for root in (_root(t, facts.item_id) for t in templates) if root is not None]
+    attested = facts.re_attest.artifact_paths if facts.re_attest is not None else []
+    for path in attested:
+        if not any(_covers(root, path) for root in roots) and not any(
+            _template_match(t, facts.item_id, facts.adr_dir, path) for t in templates
+        ):
+            out.append(f"attested path {path} is outside the gate's artifacts")
+    paths = [*roots, *attested, *(entry.path for entry in facts.drop)]
+    out += [
         f"{path} is outside the gate's includable and drop paths"
         for path in facts.changed.paths
         if not any(_covers(entry, path) for entry in paths)
     ]
+    return out
 
 
 def merge_roles(contract: DeliveryContract, gate: str) -> tuple[str, str] | None:
