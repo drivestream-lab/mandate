@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -378,6 +379,11 @@ class IssueRequest(PaperclipRequest):
     idempotency_key: str
     project_id: str | None = None
     parent_id: str | None = None
+    allow_duplicate: Literal[True] = True
+    """Always sent. Without it the pinned Paperclip returns an existing open issue of the same
+    title and parent made in the last 48 hours instead of filing this one (`recent_open_title`),
+    so another item's issue would silently become this item's. A replay is matched by the
+    idempotency key, which Paperclip honours either way."""
 
 
 class DocumentRequest(PaperclipRequest):
