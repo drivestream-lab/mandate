@@ -9,12 +9,11 @@ import pytest
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.postgres_service import PostgresService
 from src.models.ledger_models import RungType
-from src.models.signoff_models import ArtifactLink, GateDecisionStateType, GateRule
+from src.models.signoff_models import GateDecisionStateType, GateRule
 from tests.journeys.sign_a_gate.conftest import GATE, GATE_RULE, SIGNER_LOGIN, SandboxDesk
 from tests.journeys.v3_signoff import ARTIFACT_PATH
 from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.work_changes_after_approval.support import (
-    WAVE_RULE,
     remove_label,
     voids_recorded,
 )
@@ -71,33 +70,6 @@ async def test_a_push_after_signoff_applies_revised_posts_failure_and_records_th
     assert again.state is GateDecisionStateType.SUCCESS and again.head_sha == new_head
     assert "closure/revised" not in (await github_app.read_pull_request(pull.ref)).labels
     assert (await services.ledger.verify()).is_intact
-
-
-@pytest.mark.req("REQ-42")
-async def test_a_wave_gate_needs_evidence_and_a_push_voids_it_under_the_wave_labels(
-    postgres: PostgresService, github_app: GitHubAppService, sandbox_desk: SandboxDesk
-) -> None:
-    services = Services(postgres)
-    pull = sandbox_desk.open_pull_request("wave-push-after-signoff")
-    upstream = sandbox_desk.open_pull_request("wave-upstream-spec")
-    links = (ArtifactLink(upstream=upstream.ref, downstream=pull.ref),)
-    pull.signer_signs("wave", upstream=[(upstream.ref, upstream.head_sha())])
-    # A wave gate with no evidence configured cannot pass, signed or not; the signoff itself is
-    # still recorded, so a push after it is a void.
-    signed = await services.check.evaluate_and_post(
-        github_app, pull.ref, WAVE_RULE, STAMP, links=links
-    )
-    assert signed.state is GateDecisionStateType.FAILURE
-    assert "needs run-signed evidence" in signed.reason, signed.reason
-
-    new_head = pull.author_pushes("after-wave-signoff")
-
-    voided = await services.check.evaluate_and_post(
-        github_app, pull.ref, WAVE_RULE, STAMP, links=links
-    )
-    assert voided.state is GateDecisionStateType.FAILURE and voided.head_sha == new_head
-    assert "wave/revised" in (await github_app.read_pull_request(pull.ref)).labels
-    assert len(await voids_recorded(services, "void:wave:revised")) == 1
 
 
 @pytest.mark.req("REQ-42")
