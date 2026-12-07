@@ -18,10 +18,11 @@ from src.engine.fleet.desk_rules import (
     DeskKindType,
     DeskRefusalType,
     DeskRefusedError,
+    upstream_artifact_paths,
     work_branch,
 )
 from src.engine.lane.pin_script_rules import trusted_check
-from src.infra_services.desk_service import DeskService, NodeDesk
+from src.infra_services.desk_service import MAX_READ_BYTES, DeskService, NodeDesk
 from src.infra_services.pin_scripts_service import SubprocessPinScripts
 from src.models.contract_models import DeliveryContract, WorkflowDefinition
 from src.models.pin_script_models import CheckExpectation, CheckVerdictType, PinTree
@@ -201,7 +202,95 @@ def test_a_branch_is_rendered_from_the_contract_and_a_bad_name_is_refused(
 ) -> None:
     contract, _ = pinned
     assert work_branch(contract, "initiative", ITEM) == f"initiative/{ITEM}"
-    for kind, item in (("../x", ITEM), ("initiative", "a b"), ("initiative", "-flag")):
+    bad_ids = ("a b", "-flag", ".x", "a..b", "x.lock", "x.", "a@{b", "a/b", "ab\n", "a\x01b", "")
+    for item in bad_ids:
         with pytest.raises(DeskRefusedError) as raised:
-            work_branch(contract, kind, item)
-        assert raised.value.refusal is DeskRefusalType.BAD_BRANCH
+            work_branch(contract, "initiative", item)
+        assert raised.value.refusal is DeskRefusalType.BAD_BRANCH, item
+    with pytest.raises(DeskRefusedError) as unknown:
+        work_branch(contract, "../x", ITEM)
+    assert unknown.value.refusal is DeskRefusalType.UNKNOWN_KIND
+
+
+def test_every_branch_name_the_rules_accept_is_one_git_accepts(
+    pinned: tuple[DeliveryContract, WorkflowDefinition],
+) -> None:
+    contract, _ = pinned
+    for item in (ITEM, "a.b", "A-1_2"):
+        branch = work_branch(contract, "initiative", item)
+        subprocess.run(["git", "check-ref-format", "--branch", branch], check=True)
+
+
+async def test_a_meta_profile_no_node_uses_is_refused_not_read_as_every_node_an_app_desk(
+    tmp_path: Path, pinned: tuple[DeliveryContract, WorkflowDefinition]
+) -> None:
+    with pytest.raises(DeskRefusedError) as raised:
+        await _prepare(_service(tmp_path, meta_profile="no-such-profile"), pinned, "write-prd")
+    assert raised.value.refusal is DeskRefusalType.UNKNOWN_META_PROFILE
+
+
+def test_a_root_gate_whose_artifact_the_contract_lacks_is_refused_not_skipped(
+    pinned: tuple[DeliveryContract, WorkflowDefinition],
+) -> None:
+    contract, _ = pinned
+    assert upstream_artifact_paths(contract, ITEM) == (f"docs/prd/{ITEM}.md",)
+    lacking = contract.model_copy(
+        update={"artifacts": {k: v for k, v in contract.artifacts.items() if k != "prd"}}
+    )
+    with pytest.raises(DeskRefusedError) as raised:
+        upstream_artifact_paths(lacking, ITEM)
+    assert raised.value.refusal is DeskRefusalType.PRD_NOT_ON_META
+
+
+async def test_a_prd_over_the_read_limit_is_still_on_meta(
+    tmp_path: Path, pinned: tuple[DeliveryContract, WorkflowDefinition]
+) -> None:
+    big = {f"docs/prd/{ITEM}.md": "x" * (MAX_READ_BYTES + 1), "README.md": "meta\n"}
+    _origin(tmp_path, "meta", big)
+    _svc(tmp_path, None)
+    desk = await _prepare(_service(tmp_path), pinned, "ground-prd")
+    assert desk.meta_path is not None and desk.meta_path.is_dir()
+
+
+async def _busy_meta(tmp_path: Path, pinned: tuple[DeliveryContract, WorkflowDefinition]) -> Path:
+    """A pm step's meta desk on the item's branch, then a service desk wanted for another item."""
+    _origin(tmp_path, "meta", FIXTURES / "desk-good")
+    _svc(tmp_path, _prd())
+    desk = await _prepare(_service(tmp_path), pinned, "write-prd")
+    return desk.path
+
+
+@pytest.mark.parametrize(
+    "what", ["uncommitted changes", "untracked files", "commits not on origin"]
+)
+async def test_a_service_desk_never_resets_a_meta_desk_that_holds_a_steps_unsaved_work(
+    tmp_path: Path, pinned: tuple[DeliveryContract, WorkflowDefinition], what: str
+) -> None:
+    meta = await _busy_meta(tmp_path, pinned)
+    work = meta / "work.md"
+    if what == "uncommitted changes":
+        (meta / f"docs/prd/{ITEM}.md").write_text("edited\n")
+        kept = meta / f"docs/prd/{ITEM}.md"
+    elif what == "untracked files":
+        work.write_text("draft\n")
+        kept = work
+    else:
+        work.write_text("committed\n")
+        _git(meta, "add", ".")
+        _git(meta, "commit", "-qm", "local")
+        kept = work
+    before = kept.read_text()
+    with pytest.raises(DeskRefusedError) as raised:
+        await _prepare(_service(tmp_path), pinned, "ground-prd", item="INIT-FX-031")
+    assert raised.value.refusal is DeskRefusalType.DESK_BUSY and what in raised.value.detail
+    assert kept.read_text() == before
+    assert _git(meta, "rev-parse", "--abbrev-ref", "HEAD") == f"initiative/{ITEM}"
+
+
+async def test_a_clean_pushed_meta_desk_on_another_branch_is_free_to_prepare(
+    tmp_path: Path, pinned: tuple[DeliveryContract, WorkflowDefinition]
+) -> None:
+    await _busy_meta(tmp_path, pinned)
+    desk = await _prepare(_service(tmp_path), pinned, "ground-prd")
+    assert desk.meta_path is not None
+    assert _git(desk.meta_path, "rev-parse", "--abbrev-ref", "HEAD") == "develop"

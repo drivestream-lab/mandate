@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict
 from src.models.contract_models import DeliveryContract, WorkflowDefinition
 from src.models.provisioning_models import DeskProject
 
-_PLAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 class DeskRefusalType(StrEnum):
@@ -28,6 +28,9 @@ class DeskRefusalType(StrEnum):
     NO_META_PROFILE = "no-meta-profile"
     PRD_NOT_ON_META = "prd-not-on-meta"
     NO_REPO_PROFILE = "no-repo-profile"
+    UNKNOWN_META_PROFILE = "unknown-meta-profile"
+    UNKNOWN_KIND = "unknown-kind"
+    DESK_BUSY = "desk-busy"
 
 
 class DeskRefusedError(Exception):
@@ -129,15 +132,38 @@ def desk_kind(workflow: WorkflowDefinition, node_id: str, meta_profile: str | No
         )
     if not meta_profile:
         raise DeskRefusedError(DeskRefusalType.NO_META_PROFILE, "DESK_META_PROFILE is not set")
+    if meta_profile not in known:
+        raise DeskRefusedError(
+            DeskRefusalType.UNKNOWN_META_PROFILE,
+            f"DESK_META_PROFILE {meta_profile} is a profile no node of this workflow uses",
+        )
     return DeskKindType.META if profile == meta_profile else DeskKindType.APP
+
+
+def _git_safe_name(name: str) -> bool:
+    """A plain name that git also accepts inside a branch name: no `..`, `@{`, trailing dot or
+    `.lock`, no component starting with a dot or dash (the first character is checked by the
+    plain pattern, the rest cannot contain `/`)."""
+    return bool(
+        _PLAIN.fullmatch(name)
+        and ".." not in name
+        and "@{" not in name
+        and not name.endswith((".", ".lock"))
+    )
 
 
 def work_branch(contract: DeliveryContract, kind: str, item_id: str) -> str:
     """The item's work branch from `branches.work` (`{kind}/{id}`, the only shape the contract
-    rules accept); a kind or id that is not a plain name, or a template left unfilled, is refused.
-    """
-    if not _PLAIN.match(kind) or not _PLAIN.match(item_id):
-        raise DeskRefusedError(DeskRefusalType.BAD_BRANCH, "kind and id must be plain names")
+    rules accept). The kind must be one of the contract's kinds; kind and id must be names git
+    accepts in a branch, and a template left unfilled is refused."""
+    if kind not in contract.kinds:
+        raise DeskRefusedError(
+            DeskRefusalType.UNKNOWN_KIND, f"{kind} is not a kind of the contract"
+        )
+    if not _git_safe_name(kind) or not _git_safe_name(item_id):
+        raise DeskRefusedError(
+            DeskRefusalType.BAD_BRANCH, "kind and id must be names git accepts in a branch"
+        )
     branch = contract.branches.work.replace("{kind}", kind).replace("{id}", item_id)
     if "{" in branch or "}" in branch:
         raise DeskRefusedError(DeskRefusalType.BAD_BRANCH, "the work branch template is not filled")
@@ -147,16 +173,18 @@ def work_branch(contract: DeliveryContract, kind: str, item_id: str) -> str:
 def upstream_artifact_paths(contract: DeliveryContract, item_id: str) -> tuple[str, ...]:
     """Where the meta repo holds the paper a service repo's first gate reads from upstream: the
     artifact of each gate that another gate names as its `upstream` and that has none itself (the
-    PRD, the root of the chain), with the item's id filled in."""
+    PRD, the root of the chain), with the item's id filled in. A root gate whose artifact the
+    contract lacks is refused, not skipped."""
     names = sorted(
         {g.upstream for g in contract.merge_gates.values() if g.upstream}
         & {name for name, g in contract.merge_gates.items() if not g.upstream}
     )
-    return tuple(
-        contract.artifacts[name].path.replace("{id}", item_id)
-        for name in names
-        if name in contract.artifacts
-    )
+    missing = [name for name in names if name not in contract.artifacts]
+    if missing:
+        raise DeskRefusedError(
+            DeskRefusalType.PRD_NOT_ON_META, f"the contract has no artifact {', '.join(missing)}"
+        )
+    return tuple(contract.artifacts[name].path.replace("{id}", item_id) for name in names)
 
 
 def profile_names_a_profile(text: str) -> bool:

@@ -138,6 +138,9 @@ class DeskService(BaseInfraService):
         `.harness/profile.yaml`. Anything missing is refused by name; nothing is written for it."""
         desk_type = desk_kind(workflow, node, self._settings.meta_profile)
         branch = work_branch(contract, kind, item_id)
+        await self._refuse_if_busy(
+            programme, meta_repo, branch if desk_type is DeskKindType.META else base
+        )
         if desk_type is DeskKindType.META:
             head = await self.prepare(programme, owner, meta_repo, base, branch, token)
             return NodeDesk(desk_type, self.path(programme, meta_repo), branch, head, None)
@@ -148,10 +151,11 @@ class DeskService(BaseInfraService):
                 DeskRefusalType.PRD_NOT_ON_META, "the contract names no upstream paper on meta"
             )
         for rel in wanted:
-            if self.read_file(programme, meta_repo, rel) is None:
+            if not self.has_file(programme, meta_repo, rel):
                 raise DeskRefusedError(
                     DeskRefusalType.PRD_NOT_ON_META, f"{rel} is not on {meta_repo} {base}"
                 )
+        await self._refuse_if_busy(programme, repo, branch)
         head = await self.prepare(programme, owner, repo, base, branch, token)
         profile = self.read_file(programme, repo, ".harness/profile.yaml")
         if profile is None or not profile_names_a_profile(profile):
@@ -215,6 +219,38 @@ class DeskService(BaseInfraService):
         if target.stat().st_size > MAX_READ_BYTES:
             return None
         return target.read_text("utf-8", errors="replace")
+
+    def has_file(self, programme: str, repo: str, path: str) -> bool:
+        """Whether a file is on the desk, however large (`read_file` gives None over the limit)."""
+        desk = self.path(programme, repo).resolve()
+        target = (desk / path).resolve()
+        return desk in target.parents and target.is_file()
+
+    async def _refuse_if_busy(self, programme: str, repo: str, branch: str) -> None:
+        """Preparing resets the desk, so an existing desk that holds work another step has not
+        committed and pushed is refused, not reset: uncommitted changes, untracked files or
+        commits not on origin, on any branch but the one being prepared (whose leftovers the
+        next prepare is meant to discard). Nothing is lost; the caller retries when it is free."""
+        desk = self.path(programme, repo)
+        if not (desk / ".git").exists():
+            return
+        current = (await self._git(desk, None, "rev-parse", "--abbrev-ref", "HEAD")).strip()
+        if current == branch:
+            return
+        found: list[str] = []
+        status = await self._git(desk, None, "status", "--porcelain=v1", "--untracked-files=all")
+        lines = status.splitlines()
+        if any(not line.startswith("??") for line in lines):
+            found.append("uncommitted changes")
+        if any(line.startswith("??") for line in lines):
+            found.append("untracked files")
+        unpushed = await self._git(desk, None, "log", "--oneline", "HEAD", "--not", "--remotes")
+        if unpushed.strip():
+            found.append("commits not on origin")
+        if found:
+            raise DeskRefusedError(
+                DeskRefusalType.DESK_BUSY, f"{repo} on {current} has {', '.join(found)}"
+            )
 
     async def _has_remote_branch(self, desk: Path, token: str | None, branch: str) -> bool:
         out = await self._git(desk, token, "branch", "--remotes", "--list", f"origin/{branch}")
