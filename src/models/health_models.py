@@ -27,7 +27,7 @@ class HealthSimpleResponse(BaseModel):
 
 
 class ServiceHealthDetailModel(BaseModel):
-    """One dependency (Postgres, Redis, …) in detailed health."""
+    """One dependency (Postgres) in detailed health."""
 
     status: HealthStatusType = Field(..., description="up or down")
     details: dict[str, bool] = Field(default_factory=dict, description="Diagnostic flags")

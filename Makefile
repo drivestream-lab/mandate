@@ -37,8 +37,7 @@ journeys:
 run:
 	.venv/bin/python -m src.main
 
-# make deploy: build this branch in Docker and run it with its .env (on its own Postgres
-# and Redis). make verify: every journey against what deploy started, or against
+# make deploy: build this branch in Docker and run it with its .env (on its own Postgres). make verify: every journey against what deploy started, or against
 # MANDATE_SERVICE_URL when it is set (after a merge, the runner points it at the lab).
 # DEPLOY_PROJECT and MANDATE_DEPLOY_PORT let several branches run side by side (the
 # swarm's verifier deploys each PR in its own worktree).

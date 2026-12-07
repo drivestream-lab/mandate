@@ -1,4 +1,4 @@
-# Live verify: health with real postgres + redis
+# Live verify: health with real postgres
 
 ## Prerequisites
 
@@ -10,5 +10,5 @@
 
 1. Simple liveness: `curl -s http://localhost:8000/health` → `{"status":"ok"}`
 2. Detailed health: `curl -s 'http://localhost:8000/health?detailed=true'`
-   - Expect `postgres` and `redis` both `UP`
+   - Expect `postgres` `UP`
 3. Protected route: `curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/` → `401`

@@ -20,17 +20,13 @@ asyncpg = "^0.29.0"
 alembic = "^1.15.2"
 greenlet = "^3.1.1"
 psycopg2-binary = "^2.9.10"
-redis = "^5.2.0"
 python-jose = {extras = ["cryptography"], version = "^3.3.0"}
 opentelemetry-sdk = "^1.42.0"
 opentelemetry-exporter-otlp-proto-http = "^1.42.0"
 opentelemetry-instrumentation-fastapi = "^0.63b0"
 opentelemetry-instrumentation-httpx = "^0.63b0"
 opentelemetry-instrumentation-sqlalchemy = "^0.63b0"
-opentelemetry-instrumentation-redis = "^0.63b0"
 temporalio = "^1.8.0"
-sigstore = "4.6.0"
-mcp = "1.10.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.5"

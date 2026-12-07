@@ -14,8 +14,6 @@ from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExp
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
-from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
@@ -122,7 +120,6 @@ class TelemetryService(BaseInfraService):
         metrics.set_meter_provider(meter_provider)
 
         HTTPXClientInstrumentor().instrument()
-        BaseInstrumentor.instrument(RedisInstrumentor())
         self._instrument_sqlalchemy_engine()
 
         self._tracer_provider = tracer_provider
@@ -142,7 +139,6 @@ class TelemetryService(BaseInfraService):
         if self._app_instrumented and self._instrumented_app is not None:
             FastAPIInstrumentor().uninstrument_app(self._instrumented_app)
         SQLAlchemyInstrumentor().uninstrument()
-        RedisInstrumentor().uninstrument()
         HTTPXClientInstrumentor().uninstrument()
 
         if self._meter_provider is not None:
