@@ -1,191 +1,255 @@
 # Design note: the agent delivery org on rc.7 (W2)
 
-Status: draft for one challenger review, then KD. No code before it is cleared.
+Status: revised after one challenger review (21 findings) and KD's decisions, 7 Dec 2026. For KD.
 Initiative INIT-MANDATE-001, wave W2. Pin: prayog-skills `v3.0.0-rc.7` (`7a1dd09`), launchpad `v0.5.40-rc.7`.
-Replaces the rc.7 drafts for T3, T4/T6 and T5. Decisions: KD, 7 Dec 2026, unless marked.
+Pin paths below are relative to the pinned prayog-skills tree.
 
 ## 1. Goal
 
-Mandate replaces a human delivery team with agent team members, hired per programme. Each member works as a person in that job would: it knows its job, uses the pinned skills, talks to its teammates on the work, decides what it owns, and escalates what it cannot settle to its superior, until the org's ceiling is reached and a person is brought in. The org grows by hiring, not by code.
+Mandate replaces a human delivery team with agent team members, hired per programme. Each member works as a person in that job would: it knows its job, uses the pinned skills, talks to teammates on the work, decides what it owns, and escalates what it cannot settle to its superior, until the org's ceiling brings in a person. The org grows by hiring, not by code.
 
-W2 proves the walk is possible and interactive on rc.7: a brief in Paperclip becomes an outline, a PRD merged into `mandate-sandbox-meta` develop, and a spec merged into `mandate-sandbox-svc` develop, with members asking and answering each other on Paperclip issues. Quality of the papers, prompts and model choice are polish for later (KD).
+W2 proves the walk is possible and interactive: a brief in Paperclip becomes an outline, a PRD merged into `mandate-sandbox-meta` develop, and a spec merged into `mandate-sandbox-svc` develop, with members asking and answering each other on Paperclip issues. Paper quality, prompts and models are polish for later (KD).
 
 ## 2. How Mandate reads the pin
 
-1. **The "person walking" in the skills is us.** A skill written for a person in Cursor is walked by our members; where the pin stops for a person (`dispatch: manual`, 12 of 15 dispatch points; `prd-pr-action` `authorization: explicit`), our policy (`policy/delivery-authority.yaml`) says who in the org takes the call.
-2. **Skills are used, not obeyed blindly.** Members follow `SKILL.md` as the procedure ("Agents: read this file and follow it", every skill, line 12 to 16) and may override as a person would; the pin's scripts still judge the result.
-3. **Mandate judges nothing itself.** Steps and gates are judged by the pin's scripts only: `check.py`, `attest.py`, `ask.py`. A pin gap is raised upstream as an issue (prayog-skills #143 to #146, launchpad #140); Mandate only refuses where a skill rule has no script.
-4. **No pin value in `src/`.** Nodes, kinds, gates, roles, paths and outcomes are read from `delivery-contract.yaml` and `workflow.yaml`; the baseline stays at zero.
+1. **The "person walking" in the skills is us.** Where the pin stops for a person (`dispatch: manual` on 12 of 15 dispatch points; `authorization: explicit` on `prd-pr-action`), `policy/delivery-authority.yaml` says which member takes the call.
+2. **Skills are used, not obeyed blindly.** Members follow `SKILL.md` ("Agents: read this file and follow it", every skill, lines 12 to 16). Where Mandate departs from a skill on purpose, it is a **declared override** in the policy file, recorded in the ledger each time it applies, and listed in section 7.
+3. **Mandate judges nothing itself.** Steps and gates are judged by the pin's scripts (`check.py`, `attest.py`), run with `python3 -I` in the desk. Mandate only refuses where a skill rule has no script. Pin gaps go upstream as issues.
+4. **No pin value in `src/`.** Nodes, kinds, gates, roles, paths, labels, outcomes and protected paths are read from `delivery-contract.yaml` and `workflow.yaml`; the baseline stays at zero.
 
 ## 3. The org
 
 ### 3.1 The persona is the agent
 
-A member is defined by its persona file, like a job description plus how the job is done. Mandate reads only the frontmatter; the prose is for the agent.
+A member is its persona file: a job description plus how the job is done. Mandate reads only the frontmatter; the prose is for the agent.
 
 ```yaml
 ---
 title: Senior Product Manager
 discipline: product
 level: senior
-role: product-manager        # contract role: lane, skills, decision kinds (contract roles, lanes, decision_kinds)
+role: product-manager        # contract role: lanes, decision kinds
 stance: owner                # builder | judge | owner | decider | coordinator
 reports_to: delivery-coordinator
-model: claude-opus-5-5       # Haiku, Sonnet or Opus allowed (KD, 7 Dec 2026)
+model: claude-opus-5-5       # Haiku, Sonnet or Opus (KD, 7 Dec 2026)
 version: 0.1.0
 ---
 ## Who you are / Your work / What to do / How to do it / Decisions you own /
 ## Working with others / When you are stuck / When a person steps in / Never / Changelog
 ```
 
-`personas/shared/team-practice.md` stays appended to every member (asking, answering, reporting, honouring a person). The catalogue becomes a hiring list: which personas this programme hires, for which repo. Role cards are derived from the persona frontmatter plus the contract.
-
-Stance rules, each from the pin:
+`personas/shared/team-practice.md` is appended to every member. The catalogue becomes a hiring list (which personas, which repo). Role cards are derived from frontmatter plus the contract.
 
 | Stance | Does | Source |
 |---|---|---|
 | builder | runs the lane's writing skills | `lanes.<lane>.skills` |
-| judge | runs the lane's judge skill in a fresh context; never judges its own work | `lanes.<lane>.judge`; review-spec line 18 "a tech lead who did not write this spec" |
+| judge | runs the lane's judge skill in a fresh context, never on its own work | `lanes.<lane>.judge`; review-spec line 18 |
 | owner | answers the decision kinds its role owns | `decision_kinds.<kind>.owner` |
-| decider | runs `sign-gate` for its gate; never the author | `merge_gates.<gate>.decider`; sign-gate NON-NEGOTIABLE 3 and 8 |
-| coordinator | assigns work, operational calls on failed runs | policy `coordinator` (not a contract role) |
+| decider | signs its gate; never the author | `merge_gates.<gate>.decider`; sign-gate NON-NEGOTIABLE 3, 8 |
+| coordinator | assigns work, operational calls on failed runs | policy `coordinator` |
 
-### 3.2 W2 hires (ten, KD agreed)
+### 3.2 W2 hires (ten)
 
-| Member | Role, stance | Skills | Owns | Reports to | Model |
+| Member | Role, stance | Skills | Owns, asks | Reports to | Model |
 |---|---|---|---|---|---|
-| Delivery Coordinator | none, coordinator | none (Mandate's forge acts for it) | operational calls (`coordinator.decides`) | board | Haiku (relay runs no model) |
-| Head of Product | intent-decider, decider | `sign-gate` | outline record, prd gate | DC | Haiku |
-| Senior PM | product-manager, owner | none | pm kinds: `shape`, `exposure`, `data-flow`, `adjacent-change`, `success`, `promote`, `red-team-skip`, `prd-escalation`; `user-visible`, `scope` on-fail | DC | Opus |
-| Product Manager | product-manager, builder | `write-outline`, `write-prd` | none; asks | Senior PM | Sonnet |
-| Product Reviewer | product-manager, judge | `run-readiness` | none; asks | Senior PM | Opus |
-| Architect | design-decider, decider | `sign-gate` | spec gate | DC | Haiku |
-| Tech Lead | tech-lead, owner | none | spec kinds: `adr`, `spec-escalation`; `interface`, `data-model`, `module-boundary`, `test-policy`, `wave-split` on-fail | DC | Opus |
-| Engineer | tech-lead, builder | `ground-prd`, `write-spec` | none; asks | Tech Lead | Sonnet |
+| Delivery Coordinator | coordinator | none | `coordinator.decides` | board | Haiku |
+| Head of Product | intent-decider | `sign-gate` | outline decision, prd gate | DC | Haiku |
+| Senior PM | product-manager, owner | none | pm kinds (contract.yaml:179-190); authorises `prd-pr-action` | DC | Opus |
+| Product Manager | product-manager, builder | `write-outline`, `write-prd` | asks the Senior PM | Senior PM | Sonnet |
+| Product Reviewer | product-manager, judge | `run-readiness` | asks the Senior PM | Senior PM | Opus |
+| Architect | design-decider | `sign-gate` | spec gate | DC | Haiku |
+| Tech Lead | tech-lead, owner | none | spec kinds (contract.yaml:189-197) | DC | Opus |
+| Engineer | tech-lead, builder | `ground-prd`, `write-spec` | asks the Tech Lead, and the Senior PM for product items (ground-prd steps 6 to 8) | Tech Lead | Sonnet |
 | Quality Engineer | quality-engineer, builder | `write-tests` | none in the spec lane | Tech Lead | Sonnet |
-| Spec Reviewer | tech-lead, judge | `review-spec` | none; asks | Tech Lead | Opus |
+| Spec Reviewer | tech-lead, judge | `review-spec` | asks the Tech Lead | Tech Lead | Opus |
 
-The persona library also gets, unhired in W2: Software Engineer, Code Reviewer, Platform Engineer, SRE, Security Engineer, Release Manager (release-decider), Housekeeping decider. They are hired when the pin can check their lanes (rc.8 to rc.10).
+Ground-prd `route: domain` items (contract.yaml:249) need a business owner no W2 hire is: they go to a person (person floor).
+
+The persona library also holds, unhired in W2: Software Engineer, Code Reviewer, Platform Engineer, SRE, Security Engineer, Release Manager, Housekeeping decider. They are hired when the pin can check their lanes.
 
 ### 3.3 Escalation ladder and the org ceiling
 
 1. The member tries, within its skill and policy.
-2. A question it does not own goes to the owner of its kind, on the issue thread.
-3. Review rounds run to the node's `loop.max-rounds` (5 on `run-readiness` and `review-spec`) plus one extension; at the cap the judge asks the loop's owner the escalation question (`references/escalation.md` "The cap and the way out": accept, extend once, upstream, stop; the recommendation comes from facts). The owner here is the Senior PM or Tech Lead agent. "Never answered by policy" (`question-message.md:134`) rules out a recorded auto-answer, not the owner.
-4. The DC takes operational calls on failed runs (`coordinator.decides: [rerun, back]`, `max_calls_per_item: 3`).
-5. **The ceiling (KD agreed): a person is brought in only when** an owner chooses `stop` at an escalation; a loop reaches its cap again after its one extension; the DC has used `max_calls_per_item` on the item; or a `person_floor` item comes up. The person answers on the issue, and the walk goes on.
+2. A question it does not own goes to the owner of its kind, on the issue thread (5.2).
+3. Review rounds run to the node's `loop.max-rounds` (5 on `run-readiness` and `review-spec`, workflow.yaml:542, 633) plus one extension. At the cap the judge asks the loop's owner the escalation question (`references/escalation.md`: accept, extend once, upstream, stop; recommendation from facts). **Declared override (KD decision 1):** the pin says a capped loop "waits for its owner in person" (`question-message.md:134-136`); Mandate's owner agent (Senior PM, Tech Lead) answers it instead, recorded as an override, and raised upstream.
+4. `upstream` restarts the round count (escalation.md:37), so each loop gets one upstream; a second counts against the DC's `max_calls_per_item`.
+5. The DC takes operational calls on failed runs (`coordinator.decides: [rerun, back]`, `max_calls_per_item: 3`).
+6. **Ceiling: a person is brought in only when** an owner chooses `stop`; a loop reaches its cap again after its extension; the upstream budget and the DC's calls are used up; a `route: domain` item comes up; or a `person_floor` item comes up.
 
-A person may step in anywhere (comment, answer, `hold`, tell the DC to push the branch so they can check it out, push a fix from Cursor); members honour it at once (AGENTS.md and team-practice), and Mandate re-checks the result with the same scripts.
+A person may step in anywhere (comment, answer, `hold`, ask the DC to push the branch, push a fix from Cursor). Members honour it at once, and Mandate re-checks with the same scripts.
 
 ## 4. The walk on rc.7
 
-Branch per item `{kind}/{id}` (`branches.work`). Desk per repo: the node's `profile` picks it (`meta-pm` for the pm lane, `app` for the spec lane).
+Branch `{kind}/{id}` (`branches.work`). Desks: the node's `profile` picks the desk (`meta-pm` for the pm lane, `app` for the spec lane). The svc desk has a meta clone beside it on develop at or after the merged PRD, and `.harness/profile.yaml`, because `spec_gate.py:56-64` and `tree_at` (`prayog_manifest.py:542-564`) read `../<meta>/docs/prd/{id}.md`, and `ground_lint` reads the profile.
 
-| # | Who | What | Judged by |
-|---|---|---|---|
-| 1 | DC | opens the initiative issue, assigns `write-outline` | none |
-| 2 | Product Manager | runs `/write-outline`; asks the Senior PM its questions | `check.py write-outline` |
-| 3 | Head of Product | records the outline decision (`intent-decider`, workflow `write-outline.decider`) | per skill |
-| 4 | Product Manager | `/write-prd` draft | `check.py write-prd` |
-| 5 | Product Reviewer | `/run-readiness`; asks the Senior PM; rounds to the cap, then the escalation question | `check.py run-readiness` |
-| 6 | Product Manager | revise or promote, per `readiness_lint`'s next step | `check.py write-prd` |
-| 7 | Mandate forge | open the ready PR from the baton (`handoff.forge`) | open-pr NON-NEGOTIABLE 1 to 4 |
-| 8 | Head of Product, Mandate | prd gate: drop, then sign (section 5.4) | `check.py prd`, `attest.py prd` |
-| 9 | Engineer | `/ground-prd`, `/write-spec` in the svc desk; asks the Tech Lead | `check.py ground-prd`, `write-spec` |
-| 10 | Quality Engineer | `/write-tests` | `check.py write-tests` |
-| 11 | Spec Reviewer | `/review-spec`; asks the Tech Lead; cap as in 5 | `check.py review-spec` |
-| 12 | Architect, Mandate | spec gate with `--upstream` the prd PR | `check.py spec`, `attest.py spec` |
+| # | Node | Who | Judged by | Routes |
+|---|---|---|---|---|
+| 1 | (initiative) | DC opens the initiative issue, assigns | none | |
+| 2 | `write-outline` | Product Manager; asks the Senior PM | `check.py write-outline` | pass, needs-input and failed stop |
+| 3 | `outline` (advisory gate) | Head of Product reviews on the thread | Mandate's outline decision (5.6) | pass or skipped to write-prd |
+| 4 | `write-prd` | Product Manager | `check.py write-prd` | pass to run-readiness, findings to itself, promoted to prd-pr-action |
+| 5 | `run-readiness` | Product Reviewer; asks the Senior PM (promote, red-team-skip and the escalation questions too) | `check.py run-readiness` | needs-input, reshape (to write-outline), findings, pass (incl. draft-rival) per workflow.yaml:543-548 |
+| 6 | `prd-pr-action` | Senior PM authorises on the thread (KD decision 2); forge App opens the ready PR | open-pr NN1 to 5 | pass to prd |
+| 7 | `prd` | Head of Product decides; Mandate drops, attests, merges | `check.py prd`, `attest.py prd` (5.4) | pass to ground-prd |
+| 8 | `ground-prd` | Engineer; asks the Tech Lead and Senior PM | `check.py ground-prd` | out to stop, findings to write-prd (stop, see below), needs-input loops |
+| 9 | `write-spec` | Engineer; asks the Tech Lead | `check.py write-spec` | |
+| 10 | `write-tests` | Quality Engineer | `check.py write-tests` | |
+| 11 | `review-spec` | Spec Reviewer; asks the Tech Lead; cap as in 3.3 | `check.py review-spec` | findings to write-spec, product to write-prd (stop), pass |
+| 12 | `spec-pr-action` | forge App opens the ready PR, comment from `review.md` (`authorization: automated`) | open-pr | pass to spec |
+| 13 | `spec` | Architect decides; Mandate drops, attests with `--upstream`, merges | `check.py spec`, `attest.py spec` | pass ends W2 |
 
-Wave, release, rollout and closure gates have no validator in rc.7 (`attest.py` `KEEP` has only prd and spec). W2 ends at step 12; nothing is built for later gates.
+The likely W2 PM path: one candidate, readiness, red team skipped, promote question, promote.
+
+**Stops with a person in W2:** any route back into `write-prd` after the prd gate merged (ground-prd `findings`, review-spec `product`, revise-live). The prd gate would refuse it (readiness was dropped) and its PR would be a non-gate PR into develop (launchpad #140).
+
+Wave, release, rollout and closure have no validator in rc.7 (`attest.py` `KEEP` has only prd and spec). W2 ends at step 13.
 
 ## 5. Mechanisms
 
-### 5.1 Step check (was T3)
+### 5.1 Step runner
 
-After a member's turn ends and the forge commits the desk (head H, `forge.commit_workspace`), Mandate runs `python3 -I <pin>/scripts/check.py <node> <id> --repo <desk> --ref H --json`.
+When a member's turn ends, Mandate first classifies it:
 
-- The step's outcome is `check.py`'s `outcome`, trusted only when `verdict` is PASS and the exit code is 0; FAIL must come with exit 1. Any other pairing, exit 2, non-JSON, `schema_version` not 1, or `node`, `id`, `kind` or `validator` not what the node declares: stop (ER-09).
-- `outcome` must be a key of the node's `outcomes`; `handoff.artifact` must be what `handoff_from` names for it.
-- On FAIL the findings go back to the member as untrusted text (each message capped, quoted as data) on the same step, within its attempt limit.
-- A skill step with no `validator:` is refused, not guessed.
+- **Question turn:** the last comment carries a `**Decision:**` line and a `Q{n} of {total}` heading. Skills forbid writing the artifact in a question turn (`question-message.md:69-70`), so no check runs and no attempt is counted. It goes to the question router (5.2).
+- **Step end:** the forge stages and commits (5.3), giving head H, then runs `check.py <node> <id> --repo <desk> --ref H --json`.
 
-### 5.2 Questions (was T5)
+Rules on `check.py`'s result: `outcome` is trusted only when `verdict` is PASS with exit 0; FAIL must come with exit 1. Any other pairing, exit 2, non-JSON, `schema_version` not 1, or `node`, `id`, `kind` or `validator` not what the node declares: stop (ER-09). `outcome` must be a key of the node's `outcomes`. On FAIL the findings go back to the member as untrusted text (capped, quoted as data) within the step's attempt limit. A step with no `validator:` is refused.
 
-The pin's question protocol is a conversation (run-readiness steps 4 and 5; the same in write-outline, ground-prd, write-spec): the asker writes the full question body as its reply and ends its turn; the answer comes "in chat"; one question per turn; no question tool. In Paperclip:
+### 5.2 Questions
 
-1. The asker's turn posts the question as an issue comment and ends. Mandate reads its `**Decision:** {kind}` line; an unknown kind or the wrong owner role sends it back to the asker.
-2. Mandate wakes the owner member for that kind (the hire holding `decision_kinds[kind].owner` with stance owner) on the same thread. It answers with reasons, the skill's recommendation as input. The policy window still lets a person answer first.
-3. The answer comment wakes the asker, which **records it itself** with `ask.py record` (skill step 5: "On each answer: recap it ... pipe ... to `ask.py record`"). Mandate does not run `ask.py` (this reverses the earlier challenger proposal: it departed from the skill). Mandate checks the question log with `check.py` at the step's end.
-4. A person's answer always wins and is recorded the same way.
+The pin's question protocol is a conversation (`question-message.md` § Asking): the full body in the reply, then end the turn; one question per turn; the answer comes back in chat.
+
+1. The asker's turn posts the question as an issue comment. Mandate reads the `**Decision:** {kind}` line; an unknown kind, or an owner role the contract does not give that kind (downstream lanes may ask pm kinds, `prayog_manifest.py:567-575`), sends it back.
+2. Mandate wakes the owner member for the kind on the same thread. It answers with reasons, the skill's recommendation as input. The question window (policy, separate from the merge window) lets a person answer first.
+3. The answer wakes the asker, which records it itself, as the skill says: it writes the meta block (`raiser`, `blocks`, `round`, `applies-to`, `answer`) and pipes it to `ask.py record <log>` (stdin, `ask.py:11-23`). Logs: `docs/readiness/{id}/questions.md` (run-readiness), `docs/grounding/{id}/questions.md` (ground-prd), `docs/spec/{id}/questions.md` (write-spec). write-outline has no `ask.py`: its answers go into the outline manifest's `questions[]` once all are answered. Escalation answers are recorded the same way (`check_escalation`, `prayog_manifest.py:217-218`).
+4. A person's answer always wins and is recorded the same way. Mandate does not write question logs; `check.py` at the step end checks them.
 
 ### 5.3 Forge
 
-Mandate's forge is the pin's orchestrator path: the forge skills call themselves the "Human-walker equivalent of Gateflow `ForgeClient`" (commit-workspace line 15, open-pr line 14). Rules kept from open-pr: a complete `handoff.forge` baton or block; pin wins on labels; never a draft; never `*-lgtm`. Commits and PRs are made by the forge App `mandate-test-2`; gate decisions, labels and merges by the gate App `mandate-test`. Members hold no credentials. When a person asks the DC to push the branch, the forge pushes the desk as is.
+The forge skills are the "human-walker equivalent of Gateflow `ForgeClient`" (commit-workspace line 15, open-pr line 14): Mandate's forge is the orchestrator's path.
 
-App permissions needed (checked live by the first journey, which stops naming the missing one):
+- **Commit:** stage only `handoff.forge.includable`, else the stage's contract artifact paths; never `git add -A` (commit-workspace NN9).
+- **Baton:** read `handoff.forge` (`title`, `body-from`, `comment-from`, `includable`) from the manifest at `check.py`'s `handoff.path`, at H only. Baton in the manifest, never printed as a block.
+- **Open PR:** ready, never draft; pin wins on labels; never `*-lgtm`; `*/revised` only when the PR already exists (open-pr NN1 to 5).
+- **Identities:** commits and PRs by the forge App `mandate-test-2`; decisions, labels and merges by the gate App `mandate-test`. Members hold no credentials. A person's "push the branch" makes the forge push the desk as is.
+
+App permissions (R3 checks them live and names any missing):
 
 | App | Permissions |
 |---|---|
-| forge `mandate-test-2` | Contents rw, Pull requests rw, Issues rw (`{gate}/revised` labels), Metadata r |
-| gate `mandate-test` | Pull requests rw, Contents rw, Commit statuses rw, Issues rw (`{gate}/approved`, remove revised/stale), Organization projects rw (`sync_board`), Members r |
+| forge `mandate-test-2` | Contents rw, Pull requests rw, Issues rw, Metadata r |
+| gate `mandate-test` | Pull requests rw, Contents rw, Commit statuses rw, Issues rw, Organization projects rw, Members r |
 
-### 5.4 Merge gate (was T4)
+### 5.4 Merge gate (prd and spec)
 
-One service for the gates `attest.py` supports, nothing named in code. Ledger entry per step, so a restart resumes idempotently from the last recorded H and H′:
+Every step is a ledger entry, so a restart resumes from the recorded H and H′.
 
-1. **Facts at H:** `check.py <gate> <id> --ref H --json` (rules of 5.1). FAIL ends the gate with no drop. Drop paths are validated against the contract's artifact paths for the gate: no `..`, no absolute paths, no symlinks (mode 120000), nothing under `.github/`, `REVIEWERS` or `CODEOWNERS`.
-2. **Decision:** the decider member reads the facts and every `accepted_risks` entry (sign-gate rule 11) and signs or refuses on the PR thread.
-3. **Refusals before signing** (skill rules without a script, upstream #145): a draft PR, or the decider among the change's authors (rule 3, at App and member level), or a `hold` label.
-4. **Drop:** the forge commits exactly the drop list as one commit: H′. Mandate requires the PR head to be H′, `parent(H′) == H`, and the H..H′ diff to be exactly the drop list.
+1. **Facts at H:** `check.py <gate> <id> --ref H --json` (5.1 rules). FAIL ends the gate with no drop.
+2. **Drop allow-list:** every `drop` entry must resolve under the paths of the contract's `close.drop` artifacts for this gate and for `promote` (prd gate: readiness-report, question-log, superseded-prd, plus leftover outline and prd-candidate; contract.yaml:495-509). No `..`, no absolute path, no symlink, nothing under a path `github.reviewers` protects. An empty drop is allowed (H′ = H).
+3. **Decision:** the decider member reads the facts and quotes every `accepted_risks` line verbatim in its decision comment (sign-gate rule 11). Refused before signing: a draft PR, the decider among the change's authors (rule 3), a `hold` label.
+4. **Drop:** the forge commits the drop as one commit, H′. The PR head must be H′, `parent(H′) = H`, and the H..H′ diff only deletions, every deleted file under a drop entry.
 5. **Re-check:** `check.py <gate> <id> --ref H` again; same verdict and findings.
-6. **Attest:** from a clean checkout of H′, `python3 -I attest.py <gate> <id> --pr N --facts-ref H --profile mandate [--upstream o/n#PR@SHA]`. Mandate checks the printed record against what it knows (head, facts-head, repo, PR, gate, initiative, `stamp.role` is the decider) and the stamp's fields against the contract's stamp list; the placeholder model is replaced by the decider's recorded model, never left.
-7. **Sign and label:** the gate App posts the Approve with the attestation, then rule 13 labels. Nothing is pushed after this.
-8. **Merge:** per `merges` policy, after `mandate/gate-decision` on H′, sha pinned to H′. `sync_board` per rule 14.
+6. **Attest:** from a clean checkout of H′, `python3 -I attest.py <gate> <id> --pr N --facts-ref H --profile mandate`, with `gh` authenticated as the gate App; for spec, `--upstream <meta>#<prd PR>@<prd attestation head H′>`. Mandate checks the record against what it knows and replaces the placeholder model with the decider's model.
+7. **Sign:** the gate App posts the Approve with the attestation, then rule 13 labels (`{gate}/approved`, remove revised and stale). Nothing is pushed after this.
+8. **Merge:** `merges.approval: window` (KD decision 3): after the merge window (policy `merges.window_seconds`, 6 in the sandbox) with no `hold` or person comment, and `mandate/gate-decision` green on H′, merge with the sha pinned to H′. Then `sync_board` (5.5).
 
-### 5.5 Gate-decision check (was T6)
+A push after the Approve dismisses it; the gate restarts at step 1.
 
-Reads from the pin: gates from `merge_gates`, governed branches from `branches.roles`, attestation fields from `records.attestation.fields`, REVIEWERS lines met per `github.reviewer_met_by.mandate` (`decider-attestation`). Digests are recomputed from git blobs at H′ for `artifact-paths` (mode 120000 refused); facts re-read with `check.py --ref <facts-head>` must PASS; `parent(head) == facts-head`. Non-gate PRs into a governed branch (pin moves) cannot pass: that is launchpad #140, and journeys no longer open cleanup PRs into develop.
+### 5.5 Gate-decision check and the board
+
+`mandate/gate-decision` on head H′ passes only when all hold:
+
+- an Approve from the gate App, not dismissed, on H′, carrying an attestation;
+- re-running `attest.py <gate> <id> --facts-ref <facts-head> --profile mandate` on a clean checkout of H′ gives the same record byte for byte, except `stamp.model` (pins `artifact-paths` and digests to the pin's `KEEP`, not to the attestation's own list);
+- `parent(H′) = facts-head`; `check.py <gate> --ref <facts-head>` passes;
+- REVIEWERS read from the base branch (sign-gate NN2); a blocking line met per `github.reviewer_met_by.mandate` (`decider-attestation`): the decider's attestation posted by the gate App (contract.yaml:615-618);
+- the whole PR diff stays within the gate's includable and drop paths;
+- no `hold` label;
+- spec only: the upstream entry names the meta repo from grounding `prd_source.repo`, that PR is merged into meta develop, and its SHA is the `head` in that PR's latest valid Approve attestation; re-checked at merge time.
+
+Gates come from `merge_gates`, governed branches from `branches.roles`, attestation fields from `records.attestation.fields`, labels from `github.labels`. Non-gate PRs into a governed branch fail (launchpad #140); journeys no longer open cleanup PRs into develop.
+
+**Board:** at `prd` and `spec` (`forge.sync_board: required`), the gate App runs `board_plan.py --reached <gate>` and writes the issues it plans, keyed `<!-- prayog-board: KEY -->`, on the bound Project (sync-board SKILL.md:78-80, 99). Needs Project 8 bound and Issues enabled on the sandbox repos.
+
+### 5.6 The outline decision (Mandate's own, KD decision 5)
+
+The pin has an advisory `outline` gate (workflow.yaml:506-514; `recorded_decisions.outline`, contract.yaml:337) but no record format, and no PR exists at that point. Mandate implements it as its own improvement:
+
+1. When `write-outline` passes, Mandate asks the Head of Product on the initiative issue.
+2. The Head of Product replies: approve, approve with comments, or skip, with reasons, against sign-gate's outline standard (SKILL.md:99).
+3. Mandate records the `outline` decision in the ledger (who, outline commit, outcome) and moves to `write-prd`. Advisory: a refusal becomes a comment for the PM, never a stop.
 
 ## 6. Policy v0.5.0
 
-| Key | Change | Why |
+| Key | Value | Why |
 |---|---|---|
-| `questions.answer_with` | `owner_judgement` | owners answer (KD agreed); the skill recommendation is their input |
-| `questions.window_seconds` | read from policy (6 in the sandbox) | KD |
-| `escalation.on_round_limit` | `owner` | escalation.md: the loop's owner is asked |
-| `ceiling` | new list: `owner_stop`, `cap_after_extension`, `coordinator_calls_used`, `person_floor` | KD agreed |
-| `reports_to` | removed; read from persona frontmatter | persona-first |
+| `questions.answer_with` | `owner_judgement` | owners answer (KD) |
+| `questions.window_seconds` | 6 (sandbox) | a person may answer first; configurable |
+| `escalation.on_round_limit` | `owner` (declared override) | KD decision 1 |
+| `escalation.upstream_per_loop` | 1 | escalation.md:37 restarts the count |
+| `merges.approval` | `window` | KD decision 3 |
+| `merges.window_seconds` | 6 (sandbox) | configurable, separate from questions |
+| `authorizations.prd-pr-action` | the product owner member | KD decision 2 |
+| `ceiling` | `owner_stop`, `cap_after_extension`, `budget_used`, `domain_item`, `person_floor` | 3.3 |
+| `overrides` | list of every declared override, each with the pin rule it departs from | 2.2 |
+| `reports_to` | removed; from persona frontmatter | persona-first |
 
-## 7. Purge (greenfield, KD)
+## 7. Declared overrides and Mandate's own additions
 
-rc.5/rc.6 pin models and fixtures (`tests/fixtures/lane-rc6`), the handoff envelope parser and `.mandate/handoff.yaml`, `PrdGateService`, `readiness_rules`, `readiness_facts_service`, `policy/forge.yaml gates:`, `commit_before_removal`, the W1 gate enum, `ADVISORY_GATE`, `GOVERNED_BRANCHES` and its users, `CONTRACT_VERSION`, `ReadinessRequirement`, `met_by_signing_app`, Mandate-run answer recording, the `**Decision:**` owner check beyond kind and role, wave/release/closure code, old personas (`product-manager.builder`, `.challenger`, `intent-decider`) replaced by the new library, and their tests. `vulture` and the DI-consumer guard prove nothing is left.
+| Item | Pin says | Mandate does |
+|---|---|---|
+| Escalation at the cap | owner "in person" (question-message.md:134) | owner agent answers; ledger marks the override |
+| Manual dispatch, explicit authorisation | a person | the member the policy names |
+| Outline decision | advisory gate, no format | 5.6 |
 
-## 8. Build order (W2-R tasks, each one PR, one challenger)
+## 8. Architecture: keep, adapt, purge
 
-1. **R1 Pin models and purge:** every rc.7 field (stamp, facts-head, `loop`, `escalation_choice`, `validator`, `handoff_from`), the `lane-rc7` fixture from `7a1dd09`, the purge.
-2. **R2 Persona library and catalogue:** frontmatter model, ten W2 personas (KD reviews the text), hiring list, onboarding hires on the probe.
-3. **R3 Step check** (5.1).
-4. **R4 Questions and escalation** (5.2, 3.3), policy v0.5.0.
-5. **R5 Forge** (5.3): `{kind}/{id}`, baton, labels, App permission check.
-6. **R6 Merge gate and gate-decision check** (5.4, 5.5). Trust-critical.
-7. **R7 Spec lane:** svc desk, upstream prd link.
-8. **R8 Journeys and the live walk** on the probe for KD.
+| Verdict | Code |
+|---|---|
+| Keep | ledger, outbox, inbound events, kernel, DB base, auth, logging, telemetry, Paperclip and GitHub clients, Temporal client, assignment watch, programme from meta and readiness, untrusted and outside-content rules, summary and run rules |
+| Adapt | fleet onboarding and plan, persona, reconcile, rights, hire rules (persona-first); pin service and contract rules (rc.7); `LaneWorkflow` (stays generic); `decision_service` (policy engine); forge and desk services; gate-decision check, digest, reviewers, signoff, voiding, merge rules (rewired to the pin) |
+| Rewrite | `lane_service.py` and `lane_rules.py` into step runner, question router, escalation ladder; `turn_rules`, `escalation_rules` |
+| Purge, replaced by the pin | `PrdGateService`, readiness rules, facts and models, handoff envelope and `.mandate/handoff.yaml`, `policy/forge.yaml gates:`, W1 gate enum, `ADVISORY_GATE`, `GOVERNED_BRANCHES`, `CONTRACT_VERSION`, `ReadinessRequirement`, rc.5/rc.6 models and fixtures, Mandate-run answer recording |
+| Purge, model gone | sealed call, gate opening and brief, non-merge decisions, role service and role cards, GitHub issue copies (now `sync_board`), old personas |
+| Purge, no rc.7 gate | release evidence verification, Sigstore attestation service, evidence models and settings |
+| Purge, unused or KD | context level 0 service and `context_main`; unguarded-merge sweep (KD decision 4); Redis if only health uses it |
 
-## 9. Fail-closed cases
+The `met_by_signing_app` class goes, but its rule stays in 5.5 (the decider's attestation counts only when posted by the gate App).
+
+## 9. Build order (W2-R tasks)
+
+Each task is one PR with one challenger; its purge rides in the same PR as its replacement; journeys stay runnable at every merge; `vulture` and the DI guard show nothing dead.
+
+| Task | Delivers | Purges | After |
+|---|---|---|---|
+| R0 Dead code out | | the "model gone", "no rc.7 gate" and "unused or KD" rows | |
+| R1 Pin on rc.7 | every rc.7 field, `lane-rc7` fixture from `7a1dd09`, PinScripts port (`-I`) | rc.5/rc.6 models, fixtures | R0 |
+| R2 The org | persona frontmatter, ten personas (KD reviews text), hiring list, onboarding on the probe | old personas, role cards | R1 |
+| R3 Desks and forge | meta desk, svc desk with meta sibling, includable staging, baton reader, `{kind}/{id}`, open PR, labels, App permission check | handoff envelope, forge.yaml gates | R1 |
+| R4 Step runner | turn classification, `check.py` routing, every pm and spec route, W2 stops | envelope routing, most of `lane_service` | R2, R3 |
+| R5 Conversation | question router, asker records, escalation ladder with override, ceiling, outline decision, policy v0.5.0 | old answer recording, escalation rules | R4 |
+| R6 prd gate | prd-pr-action, merge gate, gate-decision check, labels, board, merge window | `PrdGateService`, readiness, gate enum, `GOVERNED_BRANCHES`, `CONTRACT_VERSION` | R5 |
+| R7 spec gate | spec-pr-action, upstream verification | | R6 |
+| R8 The walk | rc.7 journeys and KD's live walk | old journeys | R7 |
+
+Before R6 (KD or launchpad): sandbox labels from `github.labels`, Project 8 bound with Issues enabled, App permissions.
+
+## 10. Fail-closed cases
 
 | Case | Result |
 |---|---|
-| `check.py` exit 2, non-JSON, schema not 1, node/id/kind/validator mismatch, verdict and exit disagree | stop |
-| `outcome` not in the node's `outcomes`; handoff artifact not `handoff_from`'s | stop |
+| `check.py` exit 2, non-JSON, schema not 1, mismatched node/id/kind/validator, verdict and exit disagree | stop |
+| outcome not in the node's outcomes | stop |
 | question with unknown kind or wrong owner | back to the asker |
-| drop path outside the gate's artifacts, `..`, symlink, protected path | stop |
-| PR head not H′, parent not H, H..H′ not exactly the drop list | stop |
-| `attest.py` non-zero, record disagrees, placeholder model | stop |
+| drop path outside the allow-list, `..`, symlink, protected path | stop |
+| head not H′, parent not H, H..H′ not deletions under drop entries | stop |
+| `attest.py` non-zero, record disagrees | stop |
 | draft PR, decider is an author, `hold` | refuse to sign |
-| push after the Approve | gate restarts at step 1 |
-| a gate with no validator, a skill step with no validator | refused |
-| App lacks a needed permission | journey stops naming it |
+| push after the Approve | restart at step 1 |
+| gate-decision: Approve not from the gate App, re-attest differs, REVIEWERS not met at base, diff outside scope, `hold`, bad upstream | check fails |
+| route back into write-prd after the prd gate | stop with a person |
+| App lacks a permission | stop naming it |
 
-## 10. Verification
+## 11. Verification
 
-Unit tests per fail-closed row as pure rules. Journeys on rc.7: the full walk to a merged spec; a person comment, a `hold`, and a Cursor push each recovered; an escalation answered by the owner agent; the ceiling bringing in a person on `stop`. Then KD walks it live in Paperclip.
+Unit tests per fail-closed row as pure rules. rc.7 journeys: the full walk to a merged spec; a person's comment, a `hold` and a Cursor push each recovered; an escalation answered by the owner agent; the ceiling bringing in a person on `stop`. Then KD walks it live in Paperclip.
