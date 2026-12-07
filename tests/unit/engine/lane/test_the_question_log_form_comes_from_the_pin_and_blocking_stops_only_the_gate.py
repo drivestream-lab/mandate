@@ -28,9 +28,11 @@ def test_a_filled_template_is_a_record_the_reader_accepts() -> None:
         "options:\n  - {id: A, text: t, pros: p, cons: c}\nraiser: challenger\n"
         "blocks: true\nanswer: A, as KD said\nround: 1\n"
     )
-    display = "| question | scenario |\n| Who owns it? | s |\n"
-    read = read_questions(f"{display}\n```yaml\n{record}```\n")
+    read = read_questions(f"# Questions\n\n```yaml\n{record}```\n")
     assert not isinstance(read, str) and read[0].answer == "A, as KD said"
+    # A display table beside the record would not be read, so the record is refused (fail closed).
+    display = "| question | scenario |\n| Who owns it? | s |\n"
+    assert isinstance(read_questions(f"{display}\n```yaml\n{record}```\n"), str)
 
 
 def test_a_display_table_alone_is_refused_with_a_reason_the_agent_can_act_on() -> None:

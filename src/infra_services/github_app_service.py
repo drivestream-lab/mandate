@@ -59,7 +59,6 @@ from src.models.signoff_models import (
 
 logger = get_logger()
 
-_TOKEN_REUSE_SECONDS = 50 * 60
 _TOKEN_REFRESH_MARGIN_SECONDS = 5 * 60
 """A token with less than this left is replaced before use."""
 _STATUS_DESCRIPTION_LIMIT = 140
@@ -83,13 +82,21 @@ class TeamNotReadableError(GitHubError):
     unreadable. Any other fault is a GitHubError and fails the check."""
 
 
+def token_is_fresh(now: float, expires_at: float) -> bool:
+    """A cached installation token is used only until five minutes before it expires, by the wall
+    clock, so a worker whose host slept past the expiry asks for a new one."""
+    return now < expires_at - _TOKEN_REFRESH_MARGIN_SECONDS
+
+
 class _Record(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
 class _Token(_Record):
     token: str
-    expires_at: datetime | None = None
+    expires_at: datetime
+    """GitHub always says when an installation token expires; an answer without it is not one
+    Mandate knows, so it is refused rather than given a guessed lifetime (ER-09)."""
 
     def __repr__(self) -> str:
         return "_Token(<redacted>)"
@@ -1048,10 +1055,7 @@ class GitHubAppService(BaseInfraService):
         )
 
     async def _token_for_calls(self) -> str:
-        if (
-            self._token is not None
-            and time.time() < self._token_expires_at - _TOKEN_REFRESH_MARGIN_SECONDS
-        ):
+        if self._token is not None and token_is_fresh(time.time(), self._token_expires_at):
             return self._token
         client = self._ready()
         app_jwt = self._app_jwt()
@@ -1062,11 +1066,7 @@ class GitHubAppService(BaseInfraService):
         self._raise_for_status(response, "installation token")
         parsed = self._parse(_Token, response)
         self._token = parsed.token
-        self._token_expires_at = (
-            parsed.expires_at.timestamp()
-            if parsed.expires_at is not None
-            else time.time() + _TOKEN_REUSE_SECONDS
-        )
+        self._token_expires_at = parsed.expires_at.timestamp()
         return self._token
 
     def _forget_token(self) -> None:

@@ -199,24 +199,34 @@ def test_only_skill_field_names_appear_in_a_refusal() -> None:
     assert missing == "the question record: row 1 is malformed in raiser"
 
 
-def test_a_record_field_line_outside_the_fences_is_refused_not_ignored() -> None:
+def test_a_blocks_line_or_a_table_outside_the_fences_is_refused_not_ignored() -> None:
     fenced = f"```yaml\n{_QUESTION.format(answer='B')}```\n"
-    for outside in ("blocks: true\nanswer:\n", "- blocks: true\n", "  answer: B\n"):
+    for outside in (
+        "blocks: true\nanswer:\n",
+        "| | Choice | Pros | Cons |\n| **A** | x | y | z |\n",
+        "**Recommendation:** A\n",
+        "- blocks: true\n",
+        "  answer: B\n",
+        "**blocks:** true\n",
+        "Blocks: yes\n",
+        "| blocks | true |\n",
+    ):
         result = read_questions(fenced + "\n" + outside)
         assert result == "the question record has content outside its fenced yaml records", outside
     assert not isinstance(read_questions("# Questions\n\n" + fenced + "\n## More\n"), str)
 
 
-def test_prose_and_display_tables_around_the_fenced_records_are_not_read_and_do_not_count() -> None:
-    fenced = f"```yaml\n{_QUESTION.format(answer='B')}```\n"
-    display = (
-        "| | Choice | Pros | Cons |\n| **A** | x | y | z |\n\n**Recommendation:** A\n"
-        "| answer | A |\n"
+def test_in_the_question_block_form_blocks_outside_its_field_is_refused_not_ignored() -> None:
+    block = (
+        "## Q1 of 1 - Who owns it?\n- question: Who owns it?\n- scenario: s\n- example: e\n"
+        "- recommendation: A\n- options:\n  - A: t. Pros: p. Cons: c\n- raiser: challenger\n"
+        "- blocks: true\n- answer: \n- round: 1\n"
     )
-    read = read_questions(display + "\n" + fenced + "\n" + display)
-    assert not isinstance(read, str) and len(read) == 1 and read[0].answer == "B"
-    # A table of answers alone is not a record: no fenced block means the plain YAML read fails.
-    assert isinstance(read_questions(display), str)
+    for extra in ("**blocks:** false\n", "Blocks: no\n", "| blocks | false |\n"):
+        result = read_questions(block + extra)
+        assert result == "the question record names blocks outside a question's `- blocks:` field"
+    prose = block.replace("- scenario: s", "- scenario: the outage blocks checkout")
+    assert not isinstance(read_questions(prose), str)
 
 
 def test_a_record_longer_than_the_byte_cap_is_refused() -> None:

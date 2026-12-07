@@ -21,13 +21,14 @@ async def programme(
 
 
 async def test_the_v3_pin_loads_ids_gates_labels_and_the_attestation_format_from_the_release(
-    readiness: ProgrammeReadinessService, programme: Programme
+    pinned_release: tuple[str, str, str], readiness: ProgrammeReadinessService, programme: Programme
 ) -> None:
     pinned = await readiness.pinned_contract(programme)
 
     contract = pinned.contract
-    assert (pinned.repo, pinned.ref) == ("drivestream-lab/prayog-skills", "v3.0.0-rc.5")
-    assert pinned.commit == "3a49701611845681cb1aa2f3d7799a368c1da271"
+    repo, ref, commit = pinned_release
+    assert (pinned.repo, pinned.ref) == (repo, ref)
+    assert pinned.commit == commit  # the commit the meta repo's submodule is at
     assert contract.reference == "sdd-delivery/v3"
     assert pinned.workflow.contract == "sdd-delivery/v3"
     assert contract.kinds[0] == "initiative"
@@ -52,6 +53,7 @@ async def test_the_v3_pin_loads_ids_gates_labels_and_the_attestation_format_from
 
 
 async def test_a_meta_repo_pin_that_moved_from_the_programmes_is_refused_with_the_cause(
+    pinned_release: tuple[str, str, str],
     readiness: ProgrammeReadinessService,
     programme: Programme,
     meta_commit_pinning_a_missing_tag: str,
@@ -65,5 +67,5 @@ async def test_a_meta_repo_pin_that_moved_from_the_programmes_is_refused_with_th
     assert failure.check is ReadinessCheckType.WORKFLOW
     assert (
         "the meta repo pins sdd-delivery/v3 from drivestream-lab/prayog-skills at v9.9.9, "
-        "the programme pins sdd-delivery/v3 from drivestream-lab/prayog-skills at v3.0.0-rc.5"
+        f"the programme pins sdd-delivery/v3 from {pinned_release[0]} at {pinned_release[1]}"
     ) in failure.cause

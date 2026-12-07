@@ -22,7 +22,9 @@ from tests.journeys.journey_support import (
     AppCredentials,
     RunNamespace,
     SandboxGitHub,
+    at_sandbox_pin,
     repository_access_as_the_test_app,
+    sandbox_pin,
 )
 
 __all__ = ["mandate_identity", "paperclip"]
@@ -62,6 +64,12 @@ def _commit_on_run_branch(
 
 
 @pytest.fixture(scope="session")
+def pinned_release(test_app_credentials: AppCredentials) -> tuple[str, str, str]:
+    """The skills release the sandbox meta repo pins now: repo, ref and commit."""
+    return sandbox_pin(test_app_credentials.installation_token(SANDBOX_REPOS))
+
+
+@pytest.fixture(scope="session")
 def meta_commit(
     test_app_credentials: AppCredentials,
     run_namespace: RunNamespace,
@@ -71,7 +79,10 @@ def meta_commit(
 
     Depending on sandbox_github means its teardown deletes the branch.
     """
-    content = (_FIXTURE / "sandbox_meta_config" / "programme.yaml").read_bytes()
+    content = at_sandbox_pin(
+        (_FIXTURE / "sandbox_meta_config" / "programme.yaml").read_bytes(),
+        test_app_credentials.installation_token(SANDBOX_REPOS),
+    )
     return _commit_on_run_branch(
         test_app_credentials, run_namespace, "programme-config", "config/programme.yaml", content
     )
@@ -91,7 +102,8 @@ def meta_commit_pinning_a_missing_tag(
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw+json"},
         timeout=30,
     ).raise_for_status()
-    changed = pin.text.replace("ref: v3.0.0-rc.5", "ref: v9.9.9")
+    pinned = sandbox_pin(token)[1]
+    changed = pin.text.replace(f"ref: {pinned}", "ref: v9.9.9")
     assert changed != pin.text
     return _commit_on_run_branch(
         test_app_credentials, run_namespace, "missing-tag", ".harness-pin.yaml", changed.encode()

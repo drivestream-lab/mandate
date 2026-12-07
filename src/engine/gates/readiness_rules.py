@@ -24,10 +24,10 @@ _SUBJECT = "the question record"
 _FENCE = re.compile(r"^```[ \t]*ya?ml[ \t]*\n(.*?)^```[ \t]*$", re.DOTALL | re.MULTILINE)
 MAX_BYTES = 32_768
 """The question record is kept whole in the append-only ledger, so a longer file is refused."""
-_RECORD_KEY_LINE = re.compile(
-    r"^\s*(?:-\s*)?(?:question|scenario|example|recommendation|options|raiser|blocks|answer|round"
-    r"|applies-to)\s*:"
-)
+_OUTSIDE_OK = re.compile(r"^\s*(#.*)?$")
+_BLOCKS_AS_A_FIELD = re.compile(r"^[\s>*_|-]*blocks[\s*_]*[:|]", re.IGNORECASE)
+"""`blocks` written as a field name or a table label, in any shape (`**blocks:**`, `Blocks:`,
+`| blocks |`); a question's prose that merely uses the word is not one."""
 _QUESTION_BLOCK = re.compile(r"^##[ \t]+(Q\d+)\b.*?$(.*?)(?=^##[ \t]+Q\d+\b|\Z)", re.M | re.S)
 """rc.6 run-readiness's literal shape: one `## Q{n} of {total} — title` block per question, the
 same pattern as the pin's own `prayog_manifest.question_blocks`."""
@@ -90,9 +90,11 @@ def read_questions(text: str) -> tuple[ProductQuestion, ...] | str:
     tests/fixtures/records/question.yaml is a YAML mapping). run-readiness: "Each row uses
     `records.question`. Persist in `questions.md`." and, for the chat form, "Persist the same
     fields in `questions.md`". The file is either one plain YAML document (a record or a list of
-    records) or fenced `yaml` blocks (each one record or a list). Prose and the skill's display
-    tables may sit outside the fences and are not read; a line outside a fence that looks like a
-    record field (`blocks:`, `answer:`) would be ignored, so it is refused. A missing field, an unknown key, a
+    records) or fenced `yaml` blocks (each one record or a list) with nothing else but blank lines
+    and markdown headings outside them: anything else, such as a `blocks:` line or a table
+    outside a fence, would be ignored, so it is refused. In rc.6's `## Q{n}` form, a line that
+    names blocks in any other shape than a block's own `- blocks:` field (`**blocks:**`,
+    `Blocks:`, a table row) would be ignored too, so it is refused. A missing field, an unknown key, a
     repeated key, an anchor or tag, a blocks value that is not exactly true or false, an option
     without text, pros or cons, no question, more than the cap of rows, or more than the byte cap
     is refused. Only the skill's field names ever appear in a reason.
@@ -104,10 +106,7 @@ def read_questions(text: str) -> tuple[ProductQuestion, ...] | str:
     blocks = _FENCE.findall(text)
     if blocks:
         outside = _FENCE.sub("", text)
-        # Prose and the skill's display tables may sit around the records; only the fenced ones
-        # count. A line that looks like a record field outside a fence would be ignored, so it is
-        # refused rather than read as if it held an answer.
-        if any(_RECORD_KEY_LINE.match(line) for line in outside.splitlines()):
+        if any(not _OUTSIDE_OK.match(line) for line in outside.splitlines()):
             return f"{_SUBJECT} has content outside its fenced yaml records"
     else:
         blocks = [text]
@@ -138,6 +137,10 @@ def _read_question_blocks(text: str) -> tuple[ProductQuestion, ...] | str:
     """rc.6's `## Q{n}` blocks: `- field: value` lines and `  - A: text. Pros: ... Cons: ...`
     options. Only the skill's field names ever appear in a reason."""
     questions: list[ProductQuestion] = []
+    for line in text.splitlines():
+        field = _BLOCK_FIELD.match(line)
+        if _BLOCKS_AS_A_FIELD.match(line) and (field is None or field.group(1).lower() != "blocks"):
+            return f"{_SUBJECT} names blocks outside a question's `- blocks:` field"
     found = _QUESTION_BLOCK.findall(text)
     if len(found) > MAX_QUESTIONS:
         return f"{_SUBJECT} holds {len(found)} questions; the cap is {MAX_QUESTIONS}"

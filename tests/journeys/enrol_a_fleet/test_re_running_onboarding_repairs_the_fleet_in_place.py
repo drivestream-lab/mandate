@@ -30,6 +30,7 @@ from tests.journeys.enrol_a_fleet.support import (
     ProvisionerDesk,
     META_REPO,
     catalogue_variant,
+    catalogue_version_line,
     enrolment_service,
     fleet_settings,
 )
@@ -169,7 +170,8 @@ async def test_with_no_shared_claude_account_the_run_waits_for_a_person_and_the_
     repository_access: GitHubRepositoryAccessService,
     tmp_path: Path,
 ) -> None:
-    variant = catalogue_variant(tmp_path, "waits", "version: 0.1.0", "version: 0.1.1")
+    line = catalogue_version_line()
+    variant = catalogue_variant(tmp_path, "waits", line, f"{line}-waits")
     company = provisioner_desk.new_company("Mandate waits", "MWS")
     settings = fleet_settings(
         mandate_identity,

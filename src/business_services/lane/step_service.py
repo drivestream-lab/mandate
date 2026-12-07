@@ -39,22 +39,24 @@ from src.models.assignment_watch_models import (
     ISSUE_EVIDENCE,
     AssignmentWatchWiring,
 )
+from src.engine.lane.run_rules import (
+    end_at_window,
+    gave_up_reason,
+    is_active,
+    recovery_for,
+)
 from src.models.lane_models import StepEndType, StepResult
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
 from src.models.paperclip_models import (
     IssueStatusType,
     NewIssue,
     PaperclipIssue,
-    PaperclipRunRecord,
     RunStatusType,
 )
 from src.models.role_models import AgentAction
 from src.models.signoff_models import MANDATE_ACTOR
 
 _ENDED = frozenset({IssueStatusType.DONE, IssueStatusType.CANCELLED})
-_ACTIVE_RUNS = frozenset(
-    {RunStatusType.QUEUED, RunStatusType.RUNNING, RunStatusType.SCHEDULED_RETRY}
-)
 ANSWER_DOCUMENT_KEY = "answer"
 ANSWERED = "answered"
 HANDED_OFF = "handed-off"
@@ -63,18 +65,6 @@ Paperclip lets the issue reach (its done may need a deliverable the agent could 
 """The issue document a teammate leaves its answer in."""
 OnTurn = Callable[[str], Awaitable[str | None]]
 """Reads one ended turn of the step's issue: None to go on waiting, or why the step stops."""
-_FAILED_RUNS = frozenset(
-    {
-        RunStatusType.FAILED,
-        RunStatusType.TIMED_OUT,
-        RunStatusType.CANCELLED,
-        RunStatusType.INTERRUPTED,
-    }
-)
-
-
-RECOVERY_LEVELS = 2
-"""Recoveries of a failed run inside one step: wake again, then a fresh session."""
 _AGENT_ERROR = "error"
 
 
@@ -91,14 +81,6 @@ def recovery_note(level: int, status: str) -> str:
         "reset. Your work so far is in your files on the desk, this issue's thread and its "
         "answered cards. Read them and carry on with the step as the skill says."
     )
-
-
-def _latest(runs: "list[PaperclipRunRecord]") -> "PaperclipRunRecord":
-    """The newest run: by creation time, else Paperclip's own order (it lists newest first)."""
-    made = [r for r in runs if r.created_at is not None]
-    if made:
-        return max(made, key=lambda r: r.created_at or datetime.min.replace(tzinfo=UTC))
-    return runs[0]
 
 
 def _sha(text: str) -> str:
@@ -334,27 +316,21 @@ class StepService(BaseBusinessService):
                 r for r in await self._paperclip.list_issue_runs(issue_id) if r.agent_id == agent_id
             ]
             ended = [r for r in runs if r.status is RunStatusType.SUCCEEDED]
-            active = any(r.status in _ACTIVE_RUNS for r in runs)
-            latest = _latest(runs) if runs else None
-            if latest is not None and not active and latest.status in _FAILED_RUNS:
-                if latest.run_id not in recovered:
-                    recovered.add(latest.run_id)
-                    if not work_item_id:
-                        return StepEndType.RUN_FAILED, f"the run ended {latest.status.value}"
-                    if len(recovered) > RECOVERY_LEVELS:
-                        return (
-                            StepEndType.RUN_FAILED,
-                            f"the agent's runs kept failing after {RECOVERY_LEVELS} recoveries "
-                            f"(last: {latest.status.value})",
-                        )
-                    await self._recover(
-                        work_item_id, step, issue_id, agent_id, len(recovered),
-                        latest.status.value,
-                    )  # fmt: skip
-                    deadline = loop.time() + self._settings.step_timeout_seconds
-                    await asyncio.sleep(self._settings.poll_seconds)
-                    continue
-                # Woken already: wait for its next run; the step window still applies.
+            active = is_active(runs)
+            recovery = recovery_for(runs, frozenset(recovered))
+            if recovery is not None:
+                recovered.add(recovery.run_id)
+                if not work_item_id:
+                    return StepEndType.RUN_FAILED, f"the run ended {recovery.status.value}"
+                if recovery.gives_up:
+                    return StepEndType.RUN_FAILED, gave_up_reason(recovery)
+                await self._recover(
+                    work_item_id, step, issue_id, agent_id, recovery.level, recovery.status.value
+                )
+                deadline = loop.time() + self._settings.step_timeout_seconds
+                await asyncio.sleep(self._settings.poll_seconds)
+                continue
+            # A failed run already recovered: its next run is awaited; the window still applies.
             if on_turn is not None and not active and len(ended) > handled:
                 handled = len(ended)
                 stop = await on_turn(issue_id)
@@ -365,17 +341,7 @@ class StepService(BaseBusinessService):
                 deadline = loop.time() + self._settings.step_timeout_seconds
                 continue
             if loop.time() >= deadline:
-                failed = [r for r in runs if r.status in _FAILED_RUNS]
-                if failed and not any(r.status is RunStatusType.SUCCEEDED for r in runs):
-                    # Paperclip keeps restarting a run that dies (a host that slept, a lost
-                    # process); the step window is how long that is allowed to go on. No run
-                    # succeeded, so the hop is retried (and counted) instead of waiting on.
-                    return (
-                        StepEndType.RUN_FAILED,
-                        f"{len(failed)} run(s) failed and none succeeded in the step window "
-                        f"(last: {failed[-1].status.value})",
-                    )
-                return StepEndType.STALLED, "the agent did not finish in the step window"
+                return end_at_window(runs)
             await asyncio.sleep(self._settings.poll_seconds)
 
 

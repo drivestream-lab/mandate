@@ -8,6 +8,7 @@ that needs input, one that names a rival, the rival, a readiness that passes and
 promote, write-prd promoting, the pull request and the gate.
 """
 
+import re
 from uuid import UUID
 
 import pytest
@@ -85,15 +86,24 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
         if f"Work item: {item}\n" in (i.description or "") and "\nStep: " in (i.description or "")
     ]
     assert filed
+    attached_inputs = 0
     for listed in filed:
         # The issue list returns only the start of a description: each issue is read in full.
         issue = await lane.paperclip.get_issue(listed.id)
         text = issue.description or ""
         assert "run the skill" not in text.lower(), issue.title
+        # The agent cannot see the branch: every file the issue lists as an input is attached to
+        # it as that issue document, so it was there when the agent was woken.
+        listed_inputs = re.findall(r"^- `[^`]+` is the issue document `([^`]+)`", text, re.M)
+        if listed_inputs:
+            keys = {d.key for d in await lane.paperclip.list_documents(issue.id)}
+            assert set(listed_inputs) <= keys, (issue.title, set(listed_inputs) - keys)
+            attached_inputs += len(listed_inputs)
         if issue.title.startswith("Decide "):
             assert "run no skill" in text or "do not run it" in text, issue.title
         else:  # a step starts with the slash invocation and keeps the SKILL.md fallback
             assert text.startswith("/") and "SKILL.md" in text, issue.title
+    assert attached_inputs > 0  # the walk's steps and decisions were given the item's files
 
     # The producers REVIEWERS compares the signer with are the agents of the hops, never the
     # decider: a decision issue is not a hop.

@@ -16,7 +16,7 @@ Two lists keep the test honest:
 import ast
 import re
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import pytest
 import yaml
@@ -57,25 +57,43 @@ ALLOWED: dict[tuple[str, str], str] = {
 BASELINE_FILE = Path(__file__).with_name("pin_values_in_code_baseline.txt")
 
 
+def _at(document: object, *path: str) -> object:
+    """The value at a path of mapping keys, or an empty mapping where the path stops."""
+    value: object = document
+    for key in path:
+        if not isinstance(value, dict):
+            return {}
+        value = cast("dict[object, object]", value).get(key, {})
+    return value
+
+
+def _names(value: object) -> set[str]:
+    """The keys of a mapping, or the items of a list, that are strings."""
+    if isinstance(value, dict):
+        return {k for k in cast("dict[object, object]", value) if isinstance(k, str)}
+    if isinstance(value, list):
+        return {i for i in cast("list[object]", value) if isinstance(i, str)}
+    return set()
+
+
 def _vocabulary() -> set[str]:
-    workflow: dict[str, Any] = yaml.safe_load((_FIXTURE / "workflow.yaml").read_text())
-    contract: dict[str, Any] = yaml.safe_load((_FIXTURE / "delivery-contract.yaml").read_text())
+    workflow: object = yaml.safe_load((_FIXTURE / "workflow.yaml").read_text())
+    contract: object = yaml.safe_load((_FIXTURE / "delivery-contract.yaml").read_text())
     words: set[str] = set()
-    nodes: dict[str, dict[str, Any]] = workflow["nodes"]
-    for node_id, node in nodes.items():
+    for node_id in _names(_at(workflow, "nodes")):
         words.add(node_id)
-        outcomes: dict[str, str] = node.get("outcomes") or {}
-        words.update(outcomes)
-    words.update(contract["artifacts"])
-    for lane_id, lane in contract["lanes"].items():
+        words.update(_names(_at(workflow, "nodes", node_id, "outcomes")))
+    words.update(_names(_at(contract, "artifacts")))
+    for lane_id in _names(_at(contract, "lanes")):
         words.add(lane_id)
-        words.update(lane["personas"])
-    words.update(contract["decision_kinds"])
-    roles = contract["roles"]
-    words.update(roles["core"], roles["deciders"], roles.get("optional", []))
-    words.update(contract["kinds"])
-    words.update(contract["merge_gates"])
-    words.update(contract["manifest"]["vocab"].get("recommend_action", []))
+        words.update(_names(_at(contract, "lanes", lane_id, "personas")))
+    words.update(_names(_at(contract, "decision_kinds")))
+    for group in ("core", "deciders", "optional"):
+        words.update(_names(_at(contract, "roles", group)))
+    words.update(_names(_at(contract, "kinds")))
+    words.update(_names(_at(contract, "merge_gates")))
+    words.update(_names(_at(contract, "manifest", "vocab", "recommend_action")))
+    assert words, "the fixture pin gave no vocabulary"
     return words
 
 
