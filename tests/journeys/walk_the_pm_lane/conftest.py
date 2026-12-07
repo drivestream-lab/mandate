@@ -1,6 +1,7 @@
 """Fixtures for the lane journeys: Mandate's services over the real stack, a Temporal worker that
 runs the production LaneWorkflow, and the scripted agents hired into the roles of the lane."""
 
+import tempfile
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -174,7 +175,16 @@ async def build_lane(
         assert chosen == HIRE_OPTION
         agents[(role, stance)] = agent
     settings = journey_settings(run_namespace.prefix)
-    board = PaperclipProvisioningService(FleetSettings.get_instance())
+    # The stack's Paperclip, with Mandate's own key as the provisioner's (as the fleet journeys
+    # do): recovery reads and resets the step agents' runs through it.
+    board = PaperclipProvisioningService(
+        FleetSettings(
+            paperclip_base_url=mandate_identity.base_url,
+            provisioner_key_file=mandate_identity.token_file,
+            coordinator_keys_dir=Path(tempfile.mkdtemp(prefix="lane-coordinators-")),
+            catalogue_commit="a" * 40,
+        )
+    )
     await board.initialize()  # recovers a failed run: clear its error, reset its session
     service, steps, services = assemble(
         postgres, paperclip, github_app, forge_github, repository_access, agents, settings,

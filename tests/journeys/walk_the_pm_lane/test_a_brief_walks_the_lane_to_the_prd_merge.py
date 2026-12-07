@@ -3,8 +3,9 @@
 Real Paperclip, Temporal, Postgres and the sandbox meta repo; scripted agents (ADR-022) play the
 product manager (builder and challenger) and the intent-decider, each hired into its role. The forge
 is the pool App test-2 and Mandate's own App (mandate-test) signs and merges at L2. The window is 6
-seconds. The cycle is the whole one: a readiness round that needs input, one that names a rival, the
-rival, the decider naming n, the promote, a passing readiness, the pull request and the gate.
+seconds. The cycle is the whole one, routed as the pinned workflow says (rc.6): a readiness round
+that needs input, one that names a rival, the rival, a readiness that passes and recommends the
+promote, write-prd promoting, the pull request and the gate.
 """
 
 from uuid import UUID
@@ -47,8 +48,9 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
     trail = [h for h in done.history if " -> " in h]
     visited = [h.split(" -> ")[0] for h in trail]
     assert visited[:4] == ["write-outline", "outline", "write-prd", "run-readiness"], visited
-    assert visited.count("run-readiness") >= 4 and visited.count("write-prd") >= 3, visited
-    assert visited[-3:] == ["run-readiness", "prd-pr-action", "prd"], visited
+    assert visited.count("run-readiness") >= 3 and visited.count("write-prd") >= 3, visited
+    assert visited[-3:] == ["write-prd", "prd-pr-action", "prd"], visited
+    assert any(h.startswith("write-prd -> prd-pr-action (promoted)") for h in trail), trail
     assert any(h.startswith("prd -> ground-prd") for h in trail), trail
 
     token = test_app_credentials.installation_token((META_REPO,))
@@ -83,7 +85,9 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
         if f"Work item: {item}\n" in (i.description or "") and "\nStep: " in (i.description or "")
     ]
     assert filed
-    for issue in filed:
+    for listed in filed:
+        # The issue list returns only the start of a description: each issue is read in full.
+        issue = await lane.paperclip.get_issue(listed.id)
         text = issue.description or ""
         assert "run the skill" not in text.lower(), issue.title
         if issue.title.startswith("Decide "):

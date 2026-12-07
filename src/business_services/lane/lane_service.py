@@ -92,6 +92,7 @@ from src.engine.lane.summary_rules import (
     issue_status,
     item_summary,
     merged_note,
+    status_to_set,
     with_summary,
 )
 from src.engine.lane.policy_rules import (
@@ -1620,10 +1621,11 @@ class LaneService(BaseBusinessService):
         steps.sort(key=lambda s: s.identifier)
         summary = item_summary(state, self._forge_github.owner, steps, state.decisions)
         text = with_summary(issue.description or "", summary)
-        status = issue_status(state)
-        if text == (issue.description or "") and issue.status is status:
+        status = status_to_set(issue.status, issue_status(state))
+        if text == (issue.description or "") and status is None:
             return
-        key = f"summary-{hashlib.sha256((text + status.value).encode()).hexdigest()[:16]}"
+        mark = text + (status.value if status is not None else "")
+        key = f"summary-{hashlib.sha256(mark.encode()).hexdigest()[:16]}"
         run = await self._paperclip.open_run(state.work_item_id, key)
         try:
             await self._paperclip.update_issue(

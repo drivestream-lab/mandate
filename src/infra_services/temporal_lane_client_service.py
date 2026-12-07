@@ -7,6 +7,7 @@ from enum import StrEnum
 from temporalio.client import Client, RPCError, RPCStatusCode, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.exceptions import FailureError
 
 from src.configs.runner_settings import RunnerSettings
 from src.engine.workflows.lane_workflow import LaneInput, LaneWorkflow
@@ -142,5 +143,10 @@ class TemporalLaneClient(BaseInfraService):
         try:
             await handle.result()
         except WorkflowFailureError as error:
-            return str(error.cause)[:300]
+            # The workflow's failure wraps the activity's, which wraps Mandate's own refusal:
+            # the innermost cause is the reason a person can act on.
+            cause: BaseException | None = error.cause
+            while isinstance(cause, FailureError) and cause.cause is not None:
+                cause = cause.cause
+            return str(cause)[:300]
         return None

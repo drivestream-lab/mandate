@@ -5,6 +5,7 @@ over the same stack and runs until it is killed. It holds the same real clients 
 
 import asyncio
 import json
+import tempfile
 import os
 import sys
 from pathlib import Path
@@ -47,7 +48,15 @@ async def main() -> None:
     )
     await forge.initialize()
     agents = {(k.split("|")[0], k.split("|")[1]): v for k, v in spec["agents"].items()}
-    board = PaperclipProvisioningService(FleetSettings.get_instance())
+    # The stack's Paperclip, with Mandate's own key as the provisioner's (as in the lane fixture).
+    board = PaperclipProvisioningService(
+        FleetSettings(
+            paperclip_base_url=spec["paperclip"]["base_url"],
+            provisioner_key_file=Path(spec["paperclip"]["token_file"]),
+            coordinator_keys_dir=Path(tempfile.mkdtemp(prefix="lane-coordinators-")),
+            catalogue_commit="a" * 40,
+        )
+    )
     await board.initialize()
     service, _, _ = assemble(
         postgres,

@@ -15,6 +15,7 @@ from src.engine.lane.summary_rules import (
     issue_status,
     item_summary,
     merged_note,
+    status_to_set,
     with_summary,
 )
 from src.models.lane_models import LaneState, LaneStatusType
@@ -56,7 +57,9 @@ def test_the_summary_replaces_itself_under_the_brief() -> None:
 def test_the_issue_status_follows_the_item() -> None:
     assert issue_status(_state()) is IssueStatusType.IN_PROGRESS
     waiting = _state(status=LaneStatusType.WAITING_FOR_HUMAN)
-    assert issue_status(waiting) is IssueStatusType.BLOCKED
+    # Waiting is shown in the summary, never as blocked: blocked is a person's hold.
+    assert issue_status(waiting) is IssueStatusType.IN_PROGRESS
+    assert issue_status(_state(status=LaneStatusType.FAILED)) is IssueStatusType.BLOCKED
     assert issue_status(_state(status=LaneStatusType.COMPLETE)) is IssueStatusType.DONE
 
 
@@ -92,3 +95,15 @@ def test_a_merge_by_a_person_is_noted_without_a_head() -> None:
     assert merged_note("a" * 40, "b" * 40) == f"merged {'a' * 40} as {'b' * 40}"
     assert merged_note(None, "b" * 40) == f"merged by a person as {'b' * 40}"
     assert "None" not in merged_note(None, "b" * 40)
+
+
+def test_mandate_never_undoes_a_persons_hold() -> None:
+    blocked, running, done = (
+        IssueStatusType.BLOCKED,
+        IssueStatusType.IN_PROGRESS,
+        IssueStatusType.DONE,
+    )
+    assert status_to_set(blocked, running) is None  # a person's hold stays
+    assert status_to_set(running, running) is None  # nothing to change
+    assert status_to_set(running, done) is done
+    assert status_to_set(IssueStatusType.TODO, running) is running

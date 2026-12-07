@@ -2,7 +2,9 @@
 and a Temporal worker for the production LaneWorkflow. Shared by the fixtures and by the worker
 process the restart journey kills."""
 
+import tempfile
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from temporalio import activity
 from temporalio.client import Client
@@ -60,7 +62,21 @@ class JourneyRoster:
         return self._agents[(role, stance)]
 
 
-def journey_settings(branch_prefix: str) -> LaneSettings:
+_AUTHORITY = Path(__file__).resolve().parents[3] / "policy" / "delivery-authority.yaml"
+
+
+def journey_authority(approval: str = "window") -> Path:
+    """Mandate's delivery-authority policy with only the merge approval changed, so a journey can
+    walk the merge it tests (`window`: Mandate merges after the notice and its window; `person`:
+    the walk waits for a person's merge). Everything else is the real policy."""
+    text = _AUTHORITY.read_text("utf-8")
+    assert "  approval: person\n" in text, "the policy's merge approval line moved"
+    path = Path(tempfile.mkdtemp(prefix="lane-authority-")) / "delivery-authority.yaml"
+    path.write_text(text.replace("  approval: person\n", f"  approval: {approval}\n"), "utf-8")
+    return path
+
+
+def journey_settings(branch_prefix: str, approval: str = "window") -> LaneSettings:
     return LaneSettings(
         human_window_seconds=6,
         answer_timeout_seconds=120,
@@ -68,6 +84,7 @@ def journey_settings(branch_prefix: str) -> LaneSettings:
         poll_seconds=1.0,
         branch_prefix=branch_prefix,
         stamp_models=("scripted",),
+        authority_policy_file=journey_authority(approval),
     )
 
 

@@ -2,10 +2,13 @@
 output). It reads the step issue Mandate filed, does the skill's job in the way the pinned skills
 describe it, and leaves the files and its handoff as issue documents under the keys Mandate named.
 
-It runs write-outline, write-prd (draft, revise or promote) and run-readiness. The readiness rounds
-follow what is on the branch: no questions yet raises a blocking one and asks for input; questions
-answered, a lone candidate gets a rival named; two candidates still produce findings so the
-decider names n; a promoted PRD passes. It calls no model and holds no GitHub identity.
+It runs write-outline, write-prd (draft or promote) and run-readiness, routed as the pinned
+workflow says (rc.6). The readiness rounds follow the item's files Mandate attached to the step
+(the lines `- `<path>` is the issue document `<key>``): no questions yet raises a blocking one
+and asks for input; questions answered and a lone candidate, a rival is named (findings, so
+write-prd drafts n=2); two candidates, readiness passes and recommends promoting n=2, and
+write-prd promotes (outcome promoted, so the pull request opens). It calls no model and holds no
+GitHub identity.
 """
 
 import json
@@ -51,6 +54,11 @@ def _put(issue_id: str, key: str, body: str) -> None:
     )
 
 
+def _document(issue_id: str, key: str) -> str:
+    found = json.loads(call_paperclip("GET", f"/api/issues/{issue_id}/documents/{key}"))
+    return str(found.get("body") or "")
+
+
 def _handoff(
     stage: str, outcome: str, next_nodes: list[str], path: str | None, forge: dict[str, object]
 ) -> str:
@@ -78,17 +86,19 @@ def main() -> int:
     skill = re.match(r"/([a-z-]+) (\S+)\n", text)
     assert skill is not None
     name, ident = skill.group(1), skill.group(2)
-    mode = re.search(r"^Mode: (.+)$", text, re.MULTILINE)
-    inputs = re.search(r"^Inputs on the branch: (.+)$", text, re.MULTILINE)
-    present = re.findall(r"`([^`]+)`", inputs.group(1)) if inputs else []
+    attached = dict(re.findall(r"^- `([^`]+)` is the issue document `([^`]+)`", text, re.M))
+    present = list(attached)
+    candidates = [p for p in present if re.fullmatch(rf"docs/prd/{re.escape(ident)}/\d+\.md", p)]
+    report = f"docs/readiness/{ident}/report.md"
     if name == "write-outline":
         path = f"docs/outline/{ident}.md"
         _put(issue_id, _key(path), f"# Outline {ident}\n\nA scripted outline.\n")
         _put(issue_id, "handoff", _handoff(name, "pass", ["outline"], path, {"includable": [path]}))
     elif name == "write-prd":
-        words = (mode.group(1) if mode else "draft n=1").split()
-        kind, n = words[0], words[1].split("=")[1]
-        if kind == "promote":
+        verdict = _document(issue_id, attached[report]) if report in attached else ""
+        promote = re.search(r"promote n=(\d+)", verdict)
+        if promote:
+            n = promote.group(1)
             path = f"docs/prd/{ident}.md"
             forge: dict[str, object] = {
                 "action": "open_draft_pr",
@@ -98,31 +108,33 @@ def main() -> int:
                 "body-from": path,
                 "includable": [path],
             }
+            outcome, nxt = "promoted", "prd-pr-action"
         else:
+            n = str(len(candidates) + 1)
             path = f"docs/prd/{ident}/{n}.md"
             forge = {"includable": [path]}
+            outcome, nxt = "pass", "run-readiness"
+        kind = "promote" if promote else "draft"
         _put(issue_id, _key(path), f"# PRD {ident} ({kind} n={n})\n\nA scripted PRD.\n")
-        _put(issue_id, "handoff", _handoff(name, "pass", ["run-readiness"], path, forge))
+        _put(issue_id, "handoff", _handoff(name, outcome, [nxt], path, forge))
     elif name == "run-readiness":
         questions = f"docs/readiness/{ident}/questions.md"
-        report = f"docs/readiness/{ident}/report.md"
-        promoted = f"docs/prd/{ident}.md" in present
-        candidates = [
-            p for p in present if re.fullmatch(rf"docs/prd/{re.escape(ident)}/\d+\.md", p)
-        ]
         has_questions = questions in present
-        if os.environ.get("READINESS") == "stuck":
+        if os.environ.get("READINESS") == "stuck" or not has_questions:
             outcome, answer, round_ = "needs-input", "", 1
-        elif promoted:
-            outcome, answer, round_ = "pass", "A", 3
-        elif not has_questions:
-            outcome, answer, round_ = "needs-input", "", 1
-        else:
+        elif len(candidates) < 2:
             outcome, answer, round_ = "findings", "A", 2
+        else:
+            outcome, answer, round_ = "pass", "A", 3
         _put(issue_id, _key(questions), _QUESTION.format(answer=answer, round=round_))
         rival = " red-team: rival shape named" if len(candidates) == 1 else ""
-        _put(issue_id, _key(report), f"# Readiness {ident}\n\nverdict {outcome}.{rival}\n")
-        nxt = {"pass": "prd-pr-action", "findings": "write-prd", "needs-input": "run-readiness"}[
+        promote = f" recommend: promote n={len(candidates)}" if outcome == "pass" else ""
+        _put(
+            issue_id,
+            _key(report),
+            f"# Readiness {ident}\n\nverdict {outcome}.{rival}{promote}\n",
+        )
+        nxt = {"pass": "write-prd", "findings": "write-prd", "needs-input": "run-readiness"}[
             outcome
         ]
         _put(

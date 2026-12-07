@@ -22,13 +22,24 @@ class StepIssue:
 
 
 def issue_status(state: LaneState) -> IssueStatusType:
-    """The initiative issue's status for the item's: in progress while it runs, blocked while a
-    person is waited on, done when the lane is complete, blocked when it failed."""
+    """The initiative issue's status for the item's: done when the lane is complete, blocked when
+    it failed, otherwise in progress. Waiting for a person is shown in the summary, never as
+    `blocked`: a blocked status is a person's hold, which Mandate reads and must not fake."""
     if state.status is LaneStatusType.COMPLETE:
         return IssueStatusType.DONE
-    if state.status in (LaneStatusType.WAITING_FOR_HUMAN, LaneStatusType.FAILED):
+    if state.status is LaneStatusType.FAILED:
         return IssueStatusType.BLOCKED
     return IssueStatusType.IN_PROGRESS
+
+
+def status_to_set(current: IssueStatusType, wanted: IssueStatusType) -> IssueStatusType | None:
+    """The status Mandate sets on the initiative issue, or None to leave it: a status a person
+    set to hold the walk (`blocked`) is never undone by Mandate, except by the item ending."""
+    if current is wanted:
+        return None
+    if current is IssueStatusType.BLOCKED and wanted is IssueStatusType.IN_PROGRESS:
+        return None
+    return wanted
 
 
 def item_summary(
