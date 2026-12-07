@@ -51,6 +51,7 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         assert done.state is OnboardingStateType.READY, (done.reason, done.detail)
         assert set(done.agent_ids) == {
             "delivery-coordinator",
+            "delivery-coordinator.coordinator",
             "product-manager.builder",
             "product-manager.challenger",
             "intent-decider.decider",
