@@ -119,6 +119,7 @@ from src.models.kernel_models import VersionStamp
 from src.models.persona_models import COORDINATOR_ROLE as COORDINATOR_AGENT_ROLE
 from src.models.persona_models import PersonaStanceType
 from src.models.provisioning_models import (
+    BudgetPolicyRequest,
     CreateDeskProjectRequest,
     DeskWorkspaceRequest,
     UpdateAgentRequest,
@@ -696,6 +697,16 @@ class FleetOnboardingService(BaseBusinessService):
             },
         )
         agent, existed = await self._ensure_agent(job, str(plan.coordinator_setup_id), body)
+        # Set on every run, so a policy changed by hand is put back like any other drift.
+        await self._beat(job)
+        await self._paperclip.set_budget_policy(
+            record.company_id,
+            BudgetPolicyRequest(
+                scope_id=agent.id,
+                amount=coordinator.budget_monthly_cents,
+                unpriced_usage_policy=coordinator.unpriced_usage,
+            ),
+        )
         key_file = (
             Path(self._settings.coordinator_keys_dir).expanduser()
             / record.company_id

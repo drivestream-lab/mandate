@@ -75,3 +75,6 @@ delivery_coordinator:
   adapter_config:
     command: "true"
   budget_monthly_cents: 100
+  # It calls no model, so Paperclip can price none of its runs; under Paperclip's default `block`
+  # the first unpriced run trips its hard stop and Mandate can write nothing more.
+  unpriced_usage: allow

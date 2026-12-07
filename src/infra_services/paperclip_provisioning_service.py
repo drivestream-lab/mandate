@@ -24,6 +24,7 @@ from src.infra_services.paperclip_service import PaperclipError, check_release
 from src.logging import get_logger
 from src.models.paperclip_models import PaperclipHealth, SkillPolicy
 from src.models.provisioning_models import (
+    BudgetPolicyRequest,
     CreateDeskProjectRequest,
     DeskProject,
     DeskWorkspaceRequest,
@@ -146,6 +147,11 @@ class PaperclipProvisioningService(BaseInfraService):
         except ValidationError as error:
             raise ProvisioningError(200, path, "the rules are not readable") from error
         return self._validate(SkillPolicy, raw, path), rules
+
+    async def set_budget_policy(self, company_id: str, request: BudgetPolicyRequest) -> None:
+        await self._send(
+            "POST", f"/api/companies/{company_id}/budgets/policies", content=request.to_json()
+        )
 
     async def put_skill_policy(self, company_id: str, request: SkillPolicyRequest) -> None:
         await self._send(

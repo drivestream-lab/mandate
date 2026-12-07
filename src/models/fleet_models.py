@@ -96,6 +96,14 @@ class CatalogueRole(_Catalogue):
     card: CatalogueCard
 
 
+class UnpricedUsageType(StrEnum):
+    """Paperclip's budget rule for usage it cannot price (`unpricedUsagePolicy`): with `block`
+    such usage trips the agent's hard stop, whatever it cost."""
+
+    BLOCK = "block"
+    ALLOW = "allow"
+
+
 class CatalogueCoordinator(_Catalogue):
     """Mandate's own agent. It is not a contract role and holds no skill."""
 
@@ -103,6 +111,10 @@ class CatalogueCoordinator(_Catalogue):
     runtime: str = Field(min_length=1, pattern=_NON_BLANK)
     adapter_config: dict[str, str] = Field(description="Runtime settings; no model is called")
     budget_monthly_cents: int = Field(gt=0)
+    unpriced_usage: UnpricedUsageType = Field(
+        description="Stated, never defaulted: the relay calls no model, so none of its runs has a "
+        "price, and under Paperclip's default `block` its first run stops it for good"
+    )
 
 
 class CatalogueCoordinatorAgent(_Catalogue):
