@@ -111,7 +111,7 @@ class RepoLayout(_Pinned):
 class ContractRoles(_Pinned):
     core: _Words
     deciders: _Words
-    optional: _Words = ()
+    optional: _Words
 
 
 class Lane(_Pinned):
@@ -339,11 +339,17 @@ class ContractRecords(_Pinned):
     online_signal: FieldsRecord = Field(alias="online-signal")
 
 
+class OnExhaustedType(StrEnum):
+    """What happens when a step's attempts or a loop's rounds run out (rc.7 has only escalate)."""
+
+    ESCALATE = "escalate"
+
+
 class StepDefaults(_Pinned):
     """How often a failing step is retried and what happens then (`defaults`, in both files)."""
 
     max_attempts: int = Field(alias="max-attempts", ge=1)
-    on_exhausted: str = Field(alias="on-exhausted", min_length=1)
+    on_exhausted: OnExhaustedType = Field(alias="on-exhausted")
 
 
 class GithubLabel(_Pinned):
@@ -533,7 +539,7 @@ class NodeLoop(_Pinned):
     """An author-judge loop on a node: its round cap and what happens when it is reached."""
 
     max_rounds: int = Field(alias="max-rounds", ge=1)
-    on_exhausted: str = Field(alias="on-exhausted", min_length=1)
+    on_exhausted: OnExhaustedType = Field(alias="on-exhausted")
 
 
 class WorkflowNode(_Pinned):

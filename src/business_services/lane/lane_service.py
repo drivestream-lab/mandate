@@ -55,6 +55,7 @@ from src.engine.lane.lane_rules import (
     handoff_discrepancies,
     handoff_problems,
     initiative_id_problem,
+    round_cap,
     next_node_id,
     handoff_guide,
     parse_handoff,
@@ -531,7 +532,7 @@ class LaneService(BaseBusinessService):
         edge = f"{state.node}>{outcome_name}"
         taken = state.edges.get(edge, 0) + 1
         state = state.model_copy(update={"edges": {**state.edges, edge: taken}})
-        loop = pin.workflow.nodes[state.node].loop
+        loop = round_cap(pin.workflow, state.node)
         if loop is not None and taken > loop.max_rounds:
             return await self._exhausted(pin, state, target, edge, taken, loop)
         if pin.workflow.nodes[target].type is WorkflowNodeType.STOP:

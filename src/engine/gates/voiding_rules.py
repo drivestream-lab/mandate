@@ -284,10 +284,6 @@ def stale_failure_reason(label: str) -> str:
     return f"{label}: an upstream change voided this signoff; sign it again against the new head"
 
 
-def void_failure_reason(label: str) -> str:
-    return f"{label}: the Approve on this head was voided; the holder must approve it again"
-
-
 def signoff_is_voided(review_id: int, voided: frozenset[int]) -> bool:
     """True when the Approve behind the signoff is one a void on this head names."""
     return review_id in voided

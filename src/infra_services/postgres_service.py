@@ -1,14 +1,13 @@
 """PostgreSQL database service for Parichay."""
 
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator, cast
+from typing import AsyncGenerator
 
 from injector import inject
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database.postgres.connection_manager import PostgresConnectionManager
-from src.di.qualified_types import PostgresSessionFactory
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 
@@ -47,12 +46,6 @@ class PostgresService(BaseInfraService):
             raise RuntimeError("PostgreSQL service has not been initialized")
         async with self._require_connection_manager().get_session() as session:
             yield session
-
-    def get_session_factory(self) -> PostgresSessionFactory:
-        """Get the session factory for repositories."""
-        if not self._initialized:
-            raise RuntimeError("PostgreSQL service has not been initialized")
-        return cast(PostgresSessionFactory, self._require_connection_manager().get_session)
 
     @asynccontextmanager
     async def transaction(self) -> AsyncGenerator[AsyncSession, None]:

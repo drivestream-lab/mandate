@@ -1,46 +1,28 @@
-"""What vulture reports and is not dead, or is dead and owned by a later task (make deadcode).
+"""What vulture reports that stays (make deadcode), each with its true reason and its owner.
 
-Each line names one finding and why it stays. Remove a line when its reason goes; a new finding
-is fixed, or added here with a reason a reviewer can check. src/models, src/configs and the
-Postgres schemas are not scanned (pyproject [tool.vulture]): their fields mirror external formats
-(the pin's YAML, Paperclip and GitHub payloads, settings, tables) and are read by Pydantic or
-SQLAlchemy, which vulture cannot see.
+"in use" means something outside vulture's sight calls or reads it; the owner is then the code
+that reads it. A name with no caller stays only when a named later W2-R task owns its file
+(docs/design/w2-rc7-agent-org.md sections 8 and 9). Model fields read only by Pydantic or
+SQLAlchemy are in vulture_fields.py. A new finding is fixed, or added here with both.
 """
 
 from vulture.whitelist_utils import Whitelist
 
 _ = Whitelist()
 
-# Called by a framework or protocol, not by name in this repo.
-_.construct_mapping  # yaml.BaseLoader override (plain_yaml)
-_.middleware_stack  # Starlette attribute rebuilt after OTEL instrumentation
-_.handlers  # stdlib logging root logger, cleared before loguru takes over
-_.get_application  # uvicorn factory entry point (src.main:get_application)
-_.exc_type  # __exit__ protocol arguments (logging_context)
-_.exc_val  # __exit__ protocol arguments
-_.exc_tb  # __exit__ protocol arguments
-_.signum  # signal handler protocol argument (journeys conftest)
-_.CreateModelType  # TypeVar of the generic repository base
-_.UpdateModelType  # TypeVar of the generic repository base
-_.worker_settings  # pytest fixture requested by parameter name
-_.get_session_factory  # PostgresService API; the unit conftest mocks it
-_.too_large  # DeskChanges field read by callers through the dataclass
-_.ON_EXHAUSTED  # StrEnum value written to the ledger as a refusal reason
-_.UnauthorizedError  # HTTP error class of the API's exception map
-_.ServiceUnavailableError  # HTTP error class of the API's exception map
-_.handle_api_errors  # route decorator kept for the API layer
-_.BasePostgresRepository  # generic repository base of the repository pattern
-_.list_all  # generic repository base method
-_._identity  # journey support keeps the identity it was built with
+# In use, called or read by a framework or protocol.
+_.construct_mapping  # in use: yaml.BaseLoader calls it while loading (plain_yaml)
+_.middleware_stack  # in use: Starlette reads it on each request (telemetry_service)
+_.handlers  # in use: the stdlib logging root logger (logging_setup)
+_.get_application  # in use: uvicorn factory "src.main:get_application" (src/main.py)
+_.exc_type  # in use: __exit__ protocol parameters (logging_context)
+_.exc_val  # in use: __exit__ protocol parameters
+_.exc_tb  # in use: __exit__ protocol parameters
+_.signum  # in use: signal handler protocol parameter (journeys conftest)
+_.worker_settings  # in use: pytest fixture requested by parameter name
+_.RewritePermitSchema  # in use: table on the ORM metadata Alembic loads (postgres_migrations/env.py)
+_.AiAccountWire  # in use: named in a string annotation of AiAccountList (provisioning_models)
+_.TEST_4  # in use: chosen by value from MANDATE_JOURNEY_TEST_APP (journey_support)
 
-# Dead today; the W2-R task that rewrites its code removes it (docs/design/w2-rc7-agent-org.md 8, 9).
-_._github_owner  # prd_gate_service: purged with PrdGateService (R6)
-_.answer_question  # readiness_rules: purged with the readiness rules (R6)
-_.void_failure_reason  # voiding_rules: rewired to the pin (R6)
-_.append_correction_in  # ledger_append_service: kept ledger API (correction inside a session)
-_.latest_choices  # ledger_append_service: kept ledger API
-_.read_role_logins  # programme_from_meta_service: role logins move to persona hiring (R2)
-_.finished  # step_service: no caller (its name was only matched by code R0b removed); step runner rewritten in R4
-_.set_status  # journey board helper for the rc.7 walk journeys (R8)
-_.TEST_4  # journey App slot kept with its siblings
-_.GATE_LABEL  # sign_a_gate journey support, rewired in R6
+# No caller today; owned by a later task that owns the file.
+_.too_large  # desk_service DeskChanges: no reader; owner W2-R3 (desks and forge rewrite)

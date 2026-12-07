@@ -288,6 +288,3 @@ class PrdGateService(BaseBusinessService):
             ctx, notice, github_labels=snapshot.labels
         )
         return HOLD_REASON if state.human_commented or state.held else None
-
-    def _github_owner(self) -> str:
-        return self._github.owner

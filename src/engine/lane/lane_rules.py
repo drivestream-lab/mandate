@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from src.models.contract_models import (
     DeliveryContract,
     NodeForge,
+    NodeLoop,
     WorkflowDefinition,
     WorkflowNode,
     WorkflowNodeType,
@@ -309,6 +310,12 @@ def initiative_id_problem(contract: DeliveryContract, initiative: str) -> str | 
     if re.fullmatch(rule.pattern, initiative) is None:
         return f"the id does not match {rule.pattern}"
     return None
+
+
+def round_cap(workflow: WorkflowDefinition, node_id: str) -> NodeLoop | None:
+    """The round cap on the edges out of a node: only a node with its own `loop` (an author-judge
+    loop) has one. Every other edge is bounded only by visit_cap and max-attempts."""
+    return node_of(workflow, node_id).loop
 
 
 def visit_cap(contract: DeliveryContract, workflow: WorkflowDefinition, lane_size: int) -> int:

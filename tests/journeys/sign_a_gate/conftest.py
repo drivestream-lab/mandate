@@ -49,7 +49,6 @@ __all__ = [
 OWNER = "drivestream-lab"
 REPO = SANDBOX_REPOS[1]
 GATE = GateIdType.CLOSURE
-GATE_LABEL = f"{GATE.value}/approved"
 SIGNER_LOGIN = "mandate-challenger[bot]"
 GATE_RULE = GateRule(
     gate=GATE,

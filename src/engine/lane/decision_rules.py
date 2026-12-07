@@ -26,7 +26,6 @@ class RefusalType(StrEnum):
     """Why Mandate refused to act on a call; each one stops the item for a human."""
 
     NOT_OFFERED = "call-not-offered"
-    ON_EXHAUSTED = "on-exhausted"
     VISIT_CAP = "visit-cap-reached"
     DECIDER_UNSURE = "decider-unsure"
     CALL_INVALID = "call-invalid"

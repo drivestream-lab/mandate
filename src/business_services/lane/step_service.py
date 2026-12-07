@@ -267,11 +267,6 @@ class StepService(BaseBusinessService):
         """True when this visit's step issue was already filed (a walk that restarted after it)."""
         return await self._find(work_item_id, node, visit) is not None
 
-    async def finished(self, work_item_id: str, node: str, visit: int) -> bool:
-        """True when this visit's step issue exists and is done (a walk that restarted after it)."""
-        issue = await self._find(work_item_id, node, visit)
-        return issue is not None and issue.status is IssueStatusType.DONE
-
     async def _recover(
         self, work_item_id: str, step: str, issue_id: str, agent_id: str, level: int, status: str
     ) -> None:

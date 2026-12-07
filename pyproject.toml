@@ -64,12 +64,15 @@ target-version = "py312"
 "scripts/*.py" = ["E402"]
 
 [tool.vulture]
-# make deadcode (KD chose vulture for dead code). Findings that stay are in vulture_whitelist.py,
-# each with its reason. Models, settings and table schemas mirror external formats and are read
-# by Pydantic and SQLAlchemy, which vulture cannot see, so they are not scanned.
-paths = ["src", "tests", "scripts", "vulture_whitelist.py"]
-exclude = ["src/models/", "src/configs/", "src/database/postgres/schema/"]
-ignore_names = ["model_config", "pytestmark", "pytest_*"]
+# make deadcode (KD chose vulture for dead code). Everything is scanned. Findings that stay are in
+# vulture_whitelist.py (reason and owner each); fields only Pydantic or SQLAlchemy read are in
+# vulture_fields.py.
+paths = ["src", "tests", "scripts", "postgres_migrations", "vulture_whitelist.py", "vulture_fields.py"]
+ignore_names = [
+  "model_config", "pytestmark", "pytest_*",
+  # Alembic reads these from every revision file.
+  "upgrade", "downgrade", "down_revision", "branch_labels", "depends_on",
+]
 ignore_decorators = [
   "@*.get", "@*.post", "@*.put", "@*.patch", "@*.delete", "@*.exception_handler", "@app.*",
   "@provider", "@singleton", "@multiprovider", "@field_validator", "@model_validator",

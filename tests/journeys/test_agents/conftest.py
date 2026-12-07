@@ -169,9 +169,6 @@ class AgentDesk:
         """Put these company labels on an issue, as a person at the board would."""
         self._http.patch(f"/api/issues/{issue_id}", json={"labelIds": label_ids}).raise_for_status()
 
-    def set_status(self, issue_id: str, status: str) -> None:
-        self._http.patch(f"/api/issues/{issue_id}", json={"status": status}).raise_for_status()
-
     def stop_waking(self, agent_id: str) -> None:
         """Tell Paperclip not to wake the agent on demand, so an issue assigned to it is not started."""
         body = {"runtimeConfig": {"heartbeat": {"wakeOnDemand": False}}}
