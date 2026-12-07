@@ -24,7 +24,26 @@ from src.models.paperclip_models import (
 _STEP_LINES = re.compile(
     r"^Work item: (?P<item>[0-9a-f-]{36})\nStep: (?P<node>\S+) visit (?P<visit>\d+) ", re.MULTILINE
 )
+LISTED_DESCRIPTION_CHARS = 1200
+"""How much of an issue's description the pinned Paperclip's company issue list returns (seen on
+the probe, 7 Dec 2026: every listed description stops at 1200 characters). The step lines must
+fall inside it, or a listed step issue cannot be told apart from any other."""
 _ENDED = frozenset({IssueStatusType.DONE, IssueStatusType.CANCELLED})
+
+
+def step_lines(work_item_id: str, node: str, visit: int, role: str) -> str:
+    """The two lines that say which step an issue is (what `step_of` reads)."""
+    return f"Work item: {work_item_id}\nStep: {node} visit {visit} (role {role})\n"
+
+
+def step_description(instructions: str, work_item_id: str, node: str, visit: int, role: str) -> str:
+    """A step issue's description: the task's first line (the invocation), then the step lines, so
+    they stay inside what the issue list returns, then the rest of the instructions."""
+    first, _, rest = instructions.partition("\n")
+    head = f"{first}\n\n{step_lines(work_item_id, node, visit, role)}"
+    return f"{head}\n---\n{rest.strip()}\n" if rest.strip() else head
+
+
 _ASSIGNING_ACTIONS = frozenset({"issue.created", "issue.updated"})
 
 

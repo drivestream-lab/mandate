@@ -14,6 +14,7 @@ from src.engine.lane.summary_rules import (
     StepIssue,
     issue_status,
     item_summary,
+    merged_note,
     with_summary,
 )
 from src.models.lane_models import LaneState, LaneStatusType
@@ -85,3 +86,9 @@ def test_a_handoff_into_a_pull_request_action_must_carry_its_slots() -> None:
     assert not isinstance(bare, str)
     problems = handoff_problems(bare, "write-prd", workflow, "sdd-delivery/v3")
     assert problems and "forge.title" in problems[0]
+
+
+def test_a_merge_by_a_person_is_noted_without_a_head() -> None:
+    assert merged_note("a" * 40, "b" * 40) == f"merged {'a' * 40} as {'b' * 40}"
+    assert merged_note(None, "b" * 40) == f"merged by a person as {'b' * 40}"
+    assert "None" not in merged_note(None, "b" * 40)

@@ -30,7 +30,7 @@ from src.engine.lane.lane_rules import (
     document_key,
     input_key,
 )
-from src.engine.workflows.assignment_rules import step_of
+from src.engine.workflows.assignment_rules import step_description, step_of
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.assignment_watch_models import (
@@ -161,12 +161,8 @@ class StepService(BaseBusinessService):
                 NewIssue(
                     title=f"{node} visit {visit} for work item {work_item_id}"[:240],
                     # The invocation is the first line of the task; the lines that say which step
-                    # this is (the assignment watch reads them) follow the instructions.
-                    description=(
-                        f"{instructions}\n\n---\n"
-                        f"Work item: {work_item_id}\n"
-                        f"Step: {node} visit {visit} (role {role})\n"
-                    ),
+                    # this is follow it, inside what Paperclip's issue list returns.
+                    description=step_description(instructions, work_item_id, node, visit, role),
                     project_id=project_id,
                     parent_id=parent_id,
                 ),
@@ -257,10 +253,7 @@ class StepService(BaseBusinessService):
                 run, work_item_id, key,
                 NewIssue(
                     title=f"{title} for work item {work_item_id}"[:240],
-                    description=(
-                        f"{instructions}\n\n---\nWork item: {work_item_id}\n"
-                        f"Step: {key} visit 1 (role {role})\n"
-                    ),
+                    description=step_description(instructions, work_item_id, key, 1, role),
                     project_id=project_id,
                     parent_id=parent_id,
                 ),

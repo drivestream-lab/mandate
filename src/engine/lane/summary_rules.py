@@ -67,6 +67,14 @@ def item_summary(
     return "\n".join(lines)
 
 
+def merged_note(head: str | None, merge_commit: str | None) -> str:
+    """The move a merged gate leaves: the signed head when Mandate merged it; only the merge
+    commit when a person merged the pull request (Mandate did not read its head then)."""
+    if head:
+        return f"merged {head} as {merge_commit}"
+    return f"merged by a person as {merge_commit}"
+
+
 def with_summary(description: str, summary: str) -> str:
     """The issue's description with its summary section replaced (or added under the rest)."""
     head = description.split(SUMMARY_MARKER, 1)[0].rstrip()

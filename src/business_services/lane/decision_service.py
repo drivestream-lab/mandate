@@ -33,7 +33,7 @@ from src.engine.lane.decision_rules import (
     human_intervened,
     stamp_problem,
 )
-from src.engine.workflows.assignment_rules import step_of
+from src.engine.workflows.assignment_rules import step_lines, step_of
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.assignment_watch_models import (
     ASSIGN_OPTION,
@@ -435,8 +435,7 @@ class DecisionService(BaseBusinessService):
     ) -> str:
         options = json.dumps([o.option_id for o in brief.options])
         return (
-            f"Work item: {ctx.work_item_id}\n"
-            f"Step: {node} visit {ctx.visit} (role {ctx.decider_role}) \n\n"
+            f"{step_lines(ctx.work_item_id, node, ctx.visit, ctx.decider_role)}\n"
             f"{render_role_brief(brief)}\n"
             f"### Facts Mandate computed\n```json\n{facts.model_dump_json(indent=1)}\n```\n\n"
             f"### How to answer\nComment on this issue with one JSON object in a fenced block, "

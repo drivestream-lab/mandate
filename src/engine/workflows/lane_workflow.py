@@ -34,6 +34,8 @@ _SHORT = timedelta(minutes=5)
 _STEP = timedelta(hours=3)
 _HOLD_POLL = timedelta(seconds=5)
 _HOLD_POLL_MAX = timedelta(seconds=60)
+_MERGE_POLL_MAX = timedelta(seconds=15)
+"""A pull request left to a person is read more often: the walk goes on soon after the merge."""
 _WAITS_BEFORE_NEW_RUN = 120
 """A long wait for a person starts a new run now and then, so its history stays small."""
 _HEARTBEAT = timedelta(seconds=45)
@@ -146,13 +148,14 @@ class LaneWorkflow:
             or state.awaiting_merge
         )
         interval = _HOLD_POLL
+        ceiling = _MERGE_POLL_MAX if state.awaiting_merge else _HOLD_POLL_MAX
         for _ in range(_WAITS_BEFORE_NEW_RUN):
             if self._resume:
                 break
             try:
                 await workflow.wait_condition(lambda: self._resume, timeout=interval)
             except TimeoutError:
-                interval = min(interval * 2, _HOLD_POLL_MAX)
+                interval = min(interval * 2, ceiling)
                 if (
                     held
                     and (

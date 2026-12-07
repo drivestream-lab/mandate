@@ -91,6 +91,7 @@ from src.engine.lane.summary_rules import (
     StepIssue,
     issue_status,
     item_summary,
+    merged_note,
     with_summary,
 )
 from src.engine.lane.policy_rules import (
@@ -576,7 +577,7 @@ class LaneService(BaseBusinessService):
             )
             merged = self._forge_policy(pin).outcomes.merge_on
             return await self._advance(
-                _note(state, f"merged {result.head} as {result.merge_commit}"),
+                _note(state, merged_note(result.head, result.merge_commit)),
                 next_node_id(pin.workflow, state.node, merged),
                 merged,
             )
@@ -1089,7 +1090,10 @@ class LaneService(BaseBusinessService):
         reply on the issue) unless a person stepped in first."""
         summary = answer_summary(by, answer)
         await self._record_answer(state, step, asked_ref, agent, role, others, answer)
-        self._decided(state, f"{state.node} question {number}: `{answer.option}` ({source})")
+        visit = state.visits.get(state.node, 0) + 1
+        self._decided(
+            state, f"{state.node} visit {visit}, question {number}: `{answer.option}` ({source})"
+        )
         # Policy v0: a notice on the item, the window, then Mandate answers unless a person
         # stepped in or answered the card first.
         run = await self._paperclip.open_run(state.work_item_id, f"{step}:notice{number}")

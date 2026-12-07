@@ -9,7 +9,9 @@ from pydantic import ValidationError
 from src.engine.workflows.assignment_rules import (
     assignment_changes,
     current_assignee_cause,
+    LISTED_DESCRIPTION_CHARS,
     is_stalled,
+    step_description,
     step_of,
     unexplained_cause,
 )
@@ -142,3 +144,14 @@ def test_an_assignee_the_last_assigning_entry_did_not_set_is_not_explained() -> 
     assert current_assignee_cause(_issue(), [_change("a")]) is None
     assert "last assigning entry" in str(current_assignee_cause(_issue(), [_change("b")]))
     assert "no entry that assigned" in str(current_assignee_cause(_issue(), []))
+
+
+def test_a_listed_step_issue_is_found_though_the_list_cuts_its_description() -> None:
+    # Paperclip's issue list returns only the first LISTED_DESCRIPTION_CHARS of a description; a
+    # step's instructions run to thousands of characters, so the step lines must come first.
+    instructions = "/write-prd INIT-X-001\n\n" + "Read the brief and the outline. " * 300
+    text = step_description(instructions, str(ITEM), "write-spec", 1, "tech-lead")
+    assert text.startswith("/write-prd INIT-X-001\n")
+    assert len(text) > LISTED_DESCRIPTION_CHARS
+    assert step_of(_issue(description=text[:LISTED_DESCRIPTION_CHARS])) == STEP
+    assert "Read the brief and the outline." in text
