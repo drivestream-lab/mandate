@@ -29,11 +29,33 @@ class HandoffForge(BaseModel):
 
     action: str | None = None
     draft: bool | None = None
-    apply_labels: tuple[str, ...] = ()
-    remove_labels: tuple[str, ...] = ()
     title: str | None = None
     body_from: str | None = Field(default=None, validation_alias="body-from")
     body_path: str | None = None
+    includable: tuple[str, ...] = ()
+
+    def baton(self) -> "ForgeBaton":
+        """The slots the forge reads; the pin's labels and actions are never taken from here."""
+        return ForgeBaton(
+            title=self.title,
+            body_from=self.body_from or self.body_path,
+            includable=self.includable,
+        )
+
+
+class ForgeBaton(BaseModel):
+    """`handoff.forge` of the manifest the pin's validator accepted (check.py's `handoff.path`):
+    the instance slots the skill fills, read at the head H only and never printed as a block
+    (open-pr SKILL.md, Inputs 1; next-step.md rule 3). The pin owns action, draft and labels
+    (open-pr NN2, `bad-forge`), so a key that is not a slot below, those included, is refused."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
+
+    title: str | None = None
+    body_from: str | None = Field(default=None, validation_alias="body-from")
+    comment_from: str | None = Field(default=None, validation_alias="comment-from")
+    head_ref: str | None = None
+    base_ref: str | None = None
     includable: tuple[str, ...] = ()
 
 
@@ -95,7 +117,8 @@ class ForgePullRequestRequest(_Frozen):
     work_item: _Text
     title: _Text
     body: str
-    labels: tuple[str, ...]
+    revise_labels: tuple[str, ...]
+    """The pin's `revise_labels`: put on a pull request that already exists, never on a new one."""
     head: _Text
     base: _Text = "develop"
 

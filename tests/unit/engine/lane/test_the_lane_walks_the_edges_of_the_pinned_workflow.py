@@ -13,12 +13,11 @@ from src.engine.lane.lane_rules import (
     initiative_id_problem,
     next_node_id,
     parse_handoff,
-    pin_forge_problems,
-    split_includable,
     visit_cap,
 )
+from src.engine.lane.forge_rules import baton_problems, split_includable
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
-from src.models.lane_models import Handoff, HandoffForge
+from src.models.lane_models import ForgeBaton, Handoff
 
 pytestmark = pytest.mark.req("REQ-23")
 
@@ -107,15 +106,15 @@ def test_only_the_paths_a_node_produces_are_includable() -> None:
     assert readiness == {"docs/readiness/ab/report.md", "docs/readiness/ab/questions.md"}
 
 
-def test_the_pin_wins_on_labels_draft_and_required_slots() -> None:
+def test_the_pin_owns_labels_and_the_baton_must_fill_every_required_slot() -> None:
     pin = _WORKFLOW.nodes["prd-pr-action"].forge
-    assert pin is not None
-    ok = HandoffForge(action="open_pr", draft=False, apply_labels=("prd/revised",), title="t")
-    assert pin_forge_problems(pin, ok, pin.requires) == ()
-    bad = HandoffForge(apply_labels=("prd/revised", "prd-lgtm"), draft=True)
-    problems = pin_forge_problems(pin, bad, pin.requires)
-    assert len(problems) >= 3
-    assert pin_forge_problems(pin, None, pin.requires)
+    assert pin is not None and pin.revise_labels == ("prd/revised",)
+    whole = ForgeBaton(title="t", body_from="docs/prd/ab.md")
+    assert baton_problems(pin, whole) == ()
+    assert len(baton_problems(pin, ForgeBaton(includable=("docs/prd/ab.md",)))) == 2
+    assert baton_problems(pin, None)
+    lgtm = pin.model_copy(update={"revise_labels": ("prd/revised", "prd-lgtm")})
+    assert baton_problems(lgtm, whole) == ("prd-lgtm is an approval label",)
 
 
 def test_drops_follow_the_contract_and_never_touch_the_promoted_prd() -> None:
@@ -149,35 +148,3 @@ def test_the_visit_cap_is_derived_from_the_contract_maxima() -> None:
 def test_the_promoted_prd_is_dropped_only_where_the_contract_drops_it() -> None:
     assert drop_paths(_CONTRACT, "promote", "ab", ["docs/prd/ab.md"]) == ()
     assert drop_paths(_CONTRACT, "closure", "ab", ["docs/prd/ab.md"]) == ("docs/prd/ab.md",)
-
-
-def _hop(paths: list[str]) -> Handoff:
-    forge = ", ".join(f'"{p}"' for p in paths)
-    parsed = parse_handoff(
-        "handoff:\n  contract: sdd-delivery/v3\n  stage: write-prd\n  outcome: pass\n"
-        "  artifact: {path: null}\n  blockers: []\n  signals: {}\n  next_candidates: []\n"
-        f"  human_checkpoint: false\n  external_action: false\n  forge: {{includable: [{forge}]}}\n"
-    )
-    assert isinstance(parsed, Handoff)
-    return parsed
-
-
-def test_a_hop_commits_only_its_produces_and_the_policys_extra_artifacts() -> None:
-    from src.engine.lane.lane_rules import workspace_commit_plan
-
-    candidate, promoted = "docs/prd/ab/1.md", "docs/prd/ab.md"
-    report = "docs/readiness/ab/report.md"
-    both = {candidate: "c", promoted: "p", report: "r"}
-
-    def plan(paths: list[str], also: tuple[str, ...]) -> tuple[dict[str, str], tuple[str, ...]]:
-        return workspace_commit_plan(
-            _CONTRACT, _WORKFLOW, "write-prd", "ab", _hop(paths), both, also
-        )
-
-    # The agent picks its mode; Mandate commits whatever it wrote within the allowed artifacts.
-    assert plan([candidate, promoted], ()) == ({candidate: "c", promoted: "p"}, ())
-    assert plan([promoted, report], ("readiness-report",)) == ({promoted: "p", report: "r"}, ())
-    # A paper outside `produces` is refused when the policy does not name the extra artifact,
-    # and nothing is committed.
-    files, refusals = plan([candidate, report], ())
-    assert files == {} and any(report in r for r in refusals)

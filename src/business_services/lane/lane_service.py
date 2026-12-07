@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import UUID
 
 import yaml
@@ -18,7 +19,7 @@ from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.lane.decision_service import DecisionService
-from src.business_services.lane.forge_service import ForgeService
+from src.business_services.lane.forge_service import ForgeService, StagedFromType
 from src.business_services.lane.pin_service import LanePinService
 from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.roster import AgentRoster
@@ -131,8 +132,7 @@ from src.models.lane_models import (
     DecisionOutcomeType,
     DecisionPointType,
     Handoff,
-    HandoffArtifact,
-    HandoffForge,
+    ForgeBaton,
     HumanState,
     LaneState,
     LaneStatusType,
@@ -503,8 +503,10 @@ class LaneService(BaseBusinessService):
         try:
             await self._forge.commit_workspace(
                 pin, state.meta_repo, state.branch, self._settings.base_branch,
-                state.work_item_id, state.initiative_id, state.node, visit, handoff, files,
+                state.work_item_id, state.initiative_id, state.node, visit,
+                handoff.forge.baton() if handoff.forge else None, files,
                 drops=hop_drops(policy, state.node, files, index), also=also,
+                desk=Path(desk) if desk else StagedFromType.ISSUE_DOCUMENTS,
             )  # fmt: skip
         except AgentFixableRefusalError as error:
             return await self._failed(pin, state, str(error), echo=str(error))
@@ -652,20 +654,11 @@ class LaneService(BaseBusinessService):
         forge = node.forge
         if forge is None:
             return await self._wait(state, f"{state.node} has no forge policy")
-        slots = HandoffForge(
-            action=forge.action,
-            draft=forge.draft,
-            apply_labels=forge.revise_labels,
-            title=title,
-            body_from=body_from,
-        )
-        handoff = _synthetic_handoff(
-            pin, state, slots, self._forge_policy(pin).outcomes.action_done
-        )
+        baton = ForgeBaton(title=title, body_from=body_from)
         try:
             pull = await self._forge.open_pull_request(
                 pin, state.meta_repo, state.branch, self._settings.base_branch,
-                state.work_item_id, state.node, handoff, body, carried_title=title,
+                state.work_item_id, state.node, baton, body, carried_title=title,
             )  # fmt: skip
         except LaneRefusedError as error:
             return await self._failed(pin, state, str(error))
@@ -1767,25 +1760,6 @@ def _decider_gate(pin: PinnedContract, node_id: str) -> WorkflowNode:
             return node
         frontier.extend(node.outcomes.values())
     raise LaneRefusedError(f"no gate follows {node_id}, so no decider is named")
-
-
-def _synthetic_handoff(
-    pin: PinnedContract, state: LaneState, slots: HandoffForge, outcome: str
-) -> Handoff:
-    """The envelope the forge reads for an external action: the slots the content hop carried
-    forward, under the action node. It authorises nothing; the pin's policy is checked on it."""
-    return Handoff(
-        contract=pin.contract.reference,
-        stage=state.node,
-        outcome=outcome,
-        artifact=HandoffArtifact(path=None),
-        blockers=(),
-        signals={},
-        next_candidates=(),
-        human_checkpoint=False,
-        external_action=False,
-        forge=slots,
-    )
 
 
 def _item_issue(initiative: str, programme: str, work_item_id: str, brief: str) -> NewIssue:
