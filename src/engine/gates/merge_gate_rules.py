@@ -57,41 +57,68 @@ def gate_drop_points(pin: PinnedContract, gate: str) -> tuple[str, ...]:
 
 
 def _root(template: str, item_id: str) -> str | None:
-    """An artifact path for one item; a template with another placeholder (`{n}`) stops at the
-    folder before it. None when nothing fixed is left."""
+    """The item's own path: the template rendered for it, or, for a template with another
+    placeholder (`docs/prd/{id}/{n}.md`), the item's own folder. None for a template without
+    `{id}` or whose fixed part is a folder other items share."""
+    if "{id}" not in template:
+        return None
     path = template.replace("{id}", item_id)
     if "{" not in path:
         return path
     head = path.split("{", 1)[0]
-    return head[: head.rfind("/") + 1] or None
+    head = head[: head.rfind("/") + 1]
+    return head if head.endswith(f"/{item_id}/") else None
+
+
+def _own_folder(template: str, item_id: str) -> str | None:
+    """The folder that is the item's own (`docs/readiness/{id}/`), or None."""
+    if "/{id}/" not in template:
+        return None
+    return template.split("/{id}/", 1)[0] + f"/{item_id}/"
 
 
 def _covers(root: str, path: str) -> bool:
     return path == root or (root.endswith("/") and path.startswith(root))
 
 
-def _roots(
-    contract: DeliveryContract, names: Iterable[str], scope: DropScope
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """(the roots the names resolve to, the names nothing resolves). A name that is not an
-    artifact is the PRD the live PRD supersedes (`superseded-prd`, contract.yaml:370-371, 505;
-    sign-gate:130): it resolves through the artifacts that carry a `supersedes-field`."""
-    roots: list[str] = []
-    unknown: list[str] = []
-    for name in names:
-        artifact = contract.artifacts.get(name)
-        if artifact is not None:
-            if artifact.lifecycle is not ArtifactLifecycleType.EVIDENCE_OFF_TREE:
-                root = _root(artifact.path, scope.item_id)
-                roots += [root] if root is not None else []
-            continue
+def _overlap(left: str, right: str) -> bool:
+    return _covers(left, right) or _covers(right, left)
+
+
+class _Resolved:
+    """What a list of `close.drop` names resolves to for one item."""
+
+    def __init__(self, contract: DeliveryContract, names: Sequence[str], scope: DropScope) -> None:
+        self.roots: list[str] = []
+        self.folders: list[str] = []
+        self.unknown: list[str] = []
         superseding = [a for a in contract.artifacts.values() if a.supersedes_field]
-        if not superseding:
-            unknown.append(name)
-        elif scope.superseded_id is not None:
-            found = (_root(a.path, scope.superseded_id) for a in superseding)
-            roots += [root for root in found if root is not None]
-    return tuple(roots), tuple(unknown)
+        for name in names:
+            artifact = contract.artifacts.get(name)
+            if artifact is not None:
+                if artifact.lifecycle is not ArtifactLifecycleType.EVIDENCE_OFF_TREE:
+                    self._add(artifact.path, scope.item_id)
+            elif not superseding:
+                self.unknown.append(name)
+            elif scope.superseded_id is not None:
+                for each in superseding:
+                    self._add(each.path, scope.superseded_id)
+
+    def _add(self, template: str, item_id: str) -> None:
+        root, folder = _root(template, item_id), _own_folder(template, item_id)
+        self.roots += [root] if root is not None else []
+        self.folders += [folder] if folder is not None else []
+
+
+def kept_roots(contract: DeliveryContract, names: Iterable[str], item_id: str) -> tuple[str, ...]:
+    """This item's paths of every artifact the names do not drop: what the drop must not reach."""
+    dropped = set(names)
+    found = (
+        _root(artifact.path, item_id)
+        for name, artifact in contract.artifacts.items()
+        if name not in dropped and artifact.lifecycle is not ArtifactLifecycleType.EVIDENCE_OFF_TREE
+    )
+    return tuple(root for root in found if root is not None)
 
 
 def _path_problem(path: str) -> str | None:
@@ -107,12 +134,12 @@ def _path_problem(path: str) -> str | None:
 def line_decider(contract: DeliveryContract, repo_role: str, entry: ReviewerEntry) -> str | None:
     """The decider the contract binds to a REVIEWERS line's path for this repo role
     (contract.yaml:623-634), or None when the contract does not name exactly one."""
-    found = {
+    found = [
         line.decider
         for line in contract.github.reviewers.get(repo_role, ())
         if line.path == entry.path
-    }
-    return next(iter(found)) if len(found) == 1 else None
+    ]
+    return found[0] if len(found) == 1 else None
 
 
 def _protecting_line(
@@ -155,17 +182,25 @@ def drop_refusals(
             out.append(f"{item!r} is not an item id the contract allows")
     if out:
         return tuple(out)
+    if scope.superseded_id == scope.item_id:
+        return (f"{scope.item_id} cannot supersede itself",)
     names = [n for point in gate_drop_points(pin, gate) for n in contract.close.drop.get(point, ())]
-    allowed, unknown = _roots(contract, names, scope)
-    out += [f"close.drop names {name}, which no artifact resolves" for name in unknown]
-    every, _ = _roots(contract, contract.artifacts, scope)
-    others = [root for root in every if not any(_covers(a, root) for a in allowed)]
+    resolved = _Resolved(contract, names, scope)
+    out += [f"close.drop names {name}, which no artifact resolves" for name in resolved.unknown]
+    kept = kept_roots(contract, names, scope.item_id)
+    out += [
+        f"the drop would reach {root}, which this item keeps"
+        for root in resolved.roots
+        if any(_overlap(root, k) for k in kept)
+    ]
+    if out:
+        return tuple(out)
     for entry in drop:
         problem = _path_problem(entry.path)
         if problem is None and entry.is_symlink:
             problem = f"{entry.path} is a symlink"
-        if problem is None and not _allowed(entry.path, allowed, others):
-            problem = f"{entry.path} is not under an artifact the {gate} gate drops"
+        if problem is None and not _allowed(entry.path, resolved, kept):
+            problem = f"{entry.path} is not this item's paper that the {gate} gate drops"
         if problem is None:
             problem = _protecting_line(contract, reviewers, merge_gate.decider, entry.path)
         if problem is not None:
@@ -173,16 +208,12 @@ def drop_refusals(
     return tuple(out)
 
 
-def _allowed(path: str, allowed: Sequence[str], others: Sequence[str]) -> bool:
-    """Under an allowed root, or a folder (prd_gate.py prints `docs/readiness/{id}/`) that holds
-    an allowed root and no artifact root the gate does not drop."""
-    if any(_covers(root, path) for root in allowed):
+def _allowed(path: str, resolved: _Resolved, kept: Sequence[str]) -> bool:
+    """Under one of the item's dropped paths, or the item's own folder of a dropped artifact
+    (prd_gate.py prints `docs/readiness/{id}/`) when it holds nothing the item keeps."""
+    if any(_covers(root, path) for root in resolved.roots):
         return True
-    return (
-        path.endswith("/")
-        and any(root.startswith(path) for root in allowed)
-        and not any(root.startswith(path) for root in others)
-    )
+    return path in resolved.folders and not any(_covers(path, k) for k in kept)
 
 
 def drop_commit_refusals(commit: DropCommit, drop: Sequence[str]) -> tuple[str, ...]:
@@ -192,6 +223,8 @@ def drop_commit_refusals(commit: DropCommit, drop: Sequence[str]) -> tuple[str, 
     out: list[str] = []
     if commit.pull_head != commit.drop_head:
         out.append("the pull request's head is not the drop commit H'")
+    if not commit.complete:
+        out.append("the H..H' listing is incomplete")
     if not drop:
         if commit.drop_head != commit.facts_head or commit.changes:
             out.append("an empty drop must leave H' = H")
@@ -215,7 +248,9 @@ def sign_refusals(contract: DeliveryContract, candidate: SignCandidate) -> tuple
     out: list[str] = []
     if candidate.is_draft:
         out.append("the pull request is a draft")
-    if candidate.decider in candidate.authors:
+    if not candidate.authors:
+        out.append("the change's authors are unknown")
+    if candidate.decider.casefold() in {author.casefold() for author in candidate.authors}:
         out.append(f"author-is-decider: {candidate.decider} made this change")
     if contract.derived_labels.hold in candidate.labels:
         out.append(f"the pull request carries {contract.derived_labels.hold}")
@@ -272,9 +307,24 @@ def gate_decision_verdict(pin: PinnedContract, facts: GateDecisionFacts) -> Gate
     if merge_gate is None:
         return _verdict([(GateConditionType.UNKNOWN_GATE, f"{facts.gate} is not a merge gate")])
     failed: list[tuple[GateConditionType, str]] = []
-    governed = {role.default for role in contract.branches.roles.values()}
-    if facts.base_ref not in governed:
-        failed.append((GateConditionType.UNGOVERNED_BRANCH, f"{facts.base_ref} is not governed"))
+    roles = merge_roles(contract, facts.gate)
+    if roles is None:
+        failed.append(
+            (GateConditionType.WRONG_BRANCH, f"{facts.gate} merges from no one repo role")
+        )
+    else:
+        source, target = roles
+        if facts.base_ref != contract.branches.roles[target].default:
+            failed.append(
+                (
+                    GateConditionType.WRONG_BRANCH,
+                    f"{facts.gate} does not merge into {facts.base_ref}",
+                )
+            )
+        if facts.reviewers.repo_role != source:
+            failed.append(
+                (GateConditionType.WRONG_BRANCH, f"{facts.gate} merges from {source} repos")
+            )
     approve = _gate_approve(facts)
     record = approve if isinstance(approve, AttestRecord) else None
     if record is None:
@@ -291,7 +341,7 @@ def gate_decision_verdict(pin: PinnedContract, facts: GateDecisionFacts) -> Gate
     failed += [(GateConditionType.RE_ATTEST, r) for r in _re_attest_problems(facts, record)]
     failed += [(GateConditionType.FACTS_HEAD, r) for r in _facts_problems(facts, record)]
     failed += [(GateConditionType.REVIEWERS, r) for r in _reviewers_problems(pin, facts, record)]
-    failed += [(GateConditionType.DIFF_SCOPE, r) for r in _scope_problems(facts)]
+    failed += [(GateConditionType.DIFF_SCOPE, r) for r in _scope_problems(pin, facts, roles)]
     if contract.derived_labels.hold in facts.labels:
         failed.append(
             (GateConditionType.HOLD, f"the pull request carries {contract.derived_labels.hold}")
@@ -306,9 +356,9 @@ def _verdict(failed: Sequence[tuple[GateConditionType, str]]) -> GateVerdict:
 
 
 def _record_mismatch(facts: GateDecisionFacts, record: AttestRecord) -> list[str]:
-    asked = (facts.gate, facts.repo, facts.pull_request, facts.head)
-    if (record.gate, record.repo, record.pull_request, record.head) != asked:
-        return ["the attestation is for another gate, repository, pull request or head"]
+    asked = (facts.gate, facts.item_id, facts.repo, facts.pull_request, facts.head)
+    if (record.gate, record.initiative, record.repo, record.pull_request, record.head) != asked:
+        return ["the attestation is for another gate, item, repository, pull request or head"]
     return []
 
 
@@ -330,7 +380,7 @@ def _facts_problems(facts: GateDecisionFacts, record: AttestRecord | None) -> li
     if facts.head_parent != record.facts_head:
         out.append("parent(H') is not the attested facts-head")
     check = facts.facts_check
-    if check is None or (check.node, check.id) != (facts.gate, record.initiative):
+    if check is None or (check.node, check.id) != (facts.gate, facts.item_id):
         out.append("check.py was not run for this gate and item at the facts-head")
     elif check.verdict is not CheckVerdictType.PASS:
         out.append("check.py does not pass at the facts-head")
@@ -345,6 +395,8 @@ def _reviewers_problems(
     from the base branch (sign-gate NN2, 163)."""
     if facts.reviewers.read_from != facts.base_ref:
         return [f"REVIEWERS was read from {facts.reviewers.read_from}, not the base branch"]
+    if not facts.reviewers.entries:
+        return ["REVIEWERS has no lines"]
     try:
         lines = required_lines(facts.reviewers.entries, facts.changed)
     except ReviewersRefusal as refusal:
@@ -357,15 +409,48 @@ def _reviewers_problems(
     ]
 
 
-def _scope_problems(facts: GateDecisionFacts) -> list[str]:
+def _scope_problems(
+    pin: PinnedContract, facts: GateDecisionFacts, roles: tuple[str, str] | None
+) -> list[str]:
+    """The whole diff stays within the gate's paths: the item's artifacts of the repo role the
+    gate merges from (contract.yaml:358-480, rendered for the item), the paths attest.py's re-run
+    keeps (ADRs at spec, attest.py:56-58), and a drop that is check.py's own and passes
+    `drop_refusals`. Nothing the caller names is trusted as scope."""
     if not facts.changed.complete:
         return ["the pull request's file list is incomplete"]
-    scope = (*facts.includable, *facts.drop)
+    printed = facts.facts_check.drop if facts.facts_check is not None else None
+    if printed is None or [entry.path for entry in facts.drop] != printed:
+        return ["the drop is not the one check.py printed at the facts-head"]
+    scope = DropScope(item_id=facts.item_id, superseded_id=facts.superseded_id)
+    out = list(drop_refusals(pin, facts.gate, scope, facts.drop, facts.reviewers))
+    if roles is None or out:
+        return out or ["the gate's includable paths cannot be told"]
+    found = (
+        _root(artifact.path, facts.item_id)
+        for artifact in pin.contract.artifacts.values()
+        if artifact.role == roles[0]
+    )
+    paths = [root for root in found if root is not None]
+    paths += facts.re_attest.artifact_paths if facts.re_attest is not None else []
+    paths += [entry.path for entry in facts.drop]
     return [
         f"{path} is outside the gate's includable and drop paths"
         for path in facts.changed.paths
-        if not any(_covers(entry, path) for entry in scope)
+        if not any(_covers(entry, path) for entry in paths)
     ]
+
+
+def merge_roles(contract: DeliveryContract, gate: str) -> tuple[str, str] | None:
+    """(the repo role a gate merges from, the branch role it merges into), read from its
+    `merge` (`meta-into-integration`, contract.yaml:299-330), or None when either is not one the
+    contract defines (`any-into-release`)."""
+    merge_gate = contract.merge_gates.get(gate)
+    if merge_gate is None:
+        return None
+    source, into, target = merge_gate.merge.partition("-into-")
+    if not into or source not in contract.repo_roles or target not in contract.branches.roles:
+        return None
+    return source, target
 
 
 def _upstream_problems(facts: GateDecisionFacts, record: AttestRecord | None) -> list[str]:
@@ -376,6 +461,8 @@ def _upstream_problems(facts: GateDecisionFacts, record: AttestRecord | None) ->
         return ["the attestation does not name exactly one upstream head"]
     named = record.upstream_heads[0]
     out: list[str] = []
+    if named.pull_request != upstream.pull_request:
+        out.append("the upstream facts are about another pull request than the one attested")
     if named.repo != upstream.prd_source_repo:
         out.append("the upstream is not the meta repo grounding names")
     if not upstream.merged:

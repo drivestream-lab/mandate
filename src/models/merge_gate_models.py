@@ -29,7 +29,7 @@ class GateConditionType(StrEnum):
     """Each condition of mandate/gate-decision (design 5.5) and the pin-shape checks before it."""
 
     UNKNOWN_GATE = "unknown-gate"
-    UNGOVERNED_BRANCH = "ungoverned-branch"
+    WRONG_BRANCH = "wrong-branch"
     GATE_APPROVE = "gate-approve"
     ATTESTATION_FIELDS = "attestation-fields"
     RE_ATTEST = "re-attest"
@@ -94,6 +94,8 @@ class DropCommit(BaseModel):
     drop_parent: str = Field(pattern=_SHA)
     facts_head: str = Field(pattern=_SHA)
     changes: tuple[DiffEntry, ...]
+    complete: bool
+    """False unless the listing reached the count GitHub reports for H..H'."""
 
 
 class SignCandidate(BaseModel):
@@ -127,6 +129,7 @@ class SpecUpstream(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     prd_source_repo: str = Field(min_length=1)
+    pull_request: int = Field(gt=0, description="The PRD pull request `merged` is about")
     merged: bool
     latest_attested_head: str | None
 
@@ -137,6 +140,8 @@ class GateDecisionFacts(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     gate: str
+    item_id: str = Field(min_length=1)
+    superseded_id: str | None
     repo: str
     pull_request: int = Field(gt=0)
     base_ref: str
@@ -148,8 +153,7 @@ class GateDecisionFacts(BaseModel):
     facts_check: CheckResult | None
     reviewers: ReviewersAtBase
     changed: ChangedFiles
-    includable: tuple[str, ...]
-    drop: tuple[str, ...]
+    drop: tuple[DropEntry, ...]
     labels: tuple[str, ...]
     upstream: SpecUpstream | None
 

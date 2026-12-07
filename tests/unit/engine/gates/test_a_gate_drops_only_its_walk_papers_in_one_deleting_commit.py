@@ -49,6 +49,9 @@ def test_what_prd_gate_py_prints_is_allowed_and_an_empty_drop_too() -> None:
         f"docs/prd/{ITEM}.md",  # the live PRD stays until closure
         "docs/prd/INIT-4.md",  # not the superseded one
         "docs/prd/",
+        "docs/readiness/",  # every initiative's readiness papers
+        "docs/outline/",
+        "docs/readiness/INIT-9/report.md",  # another item's
         f"docs/grounding/{ITEM}/report.md",  # the spec gate's, not this one's
         "README.md",
     ],
@@ -91,15 +94,41 @@ def test_a_path_a_blocking_line_of_another_decider_protects_is_refused() -> None
     assert refused("prd", "REVIEWERS") != ()
 
 
+def test_an_item_superseding_itself_is_refused() -> None:
+    itself = DropScope(item_id=ITEM, superseded_id=ITEM)
+    entries = [DropEntry(path=f"docs/prd/{ITEM}.md", is_symlink=False)]
+    assert drop_refusals(PIN, "prd", itself, entries, REVIEWERS) != ()
+    assert drop_refusals(PIN, "prd", itself, [], REVIEWERS) != ()
+
+
+def test_a_line_counts_as_the_gates_own_only_when_one_decider_is_bound_to_it() -> None:
+    meta = PIN.contract.github.reviewers["meta"]
+    doubled = (*meta, meta[1].model_copy(update={"decider": "release-decider"}))
+    github = PIN.contract.github.model_copy(
+        update={"reviewers": {**PIN.contract.github.reviewers, "meta": doubled}}
+    )
+    pin = PIN.model_copy(update={"contract": PIN.contract.model_copy(update={"github": github})})
+    entries = [DropEntry(path=f"docs/prd/{ITEM}/2.md", is_symlink=False)]
+    assert drop_refusals(PIN, "prd", SCOPE, entries, REVIEWERS) == ()
+    assert drop_refusals(pin, "prd", SCOPE, entries, REVIEWERS) != ()
+
+
 def test_an_unknown_gate_or_an_item_id_the_contract_refuses_is_refused() -> None:
     assert refused("outline", f"docs/outline/{ITEM}.md") != ()
     bad = DropScope(item_id="../x")
     assert drop_refusals(PIN, "prd", bad, [], REVIEWERS) != ()
 
 
-def commit(*changes: DiffEntry, pull: str = H_PRIME, parent: str = H) -> DropCommit:
+def commit(
+    *changes: DiffEntry, pull: str = H_PRIME, parent: str = H, complete: bool = True
+) -> DropCommit:
     return DropCommit(
-        pull_head=pull, drop_head=H_PRIME, drop_parent=parent, facts_head=H, changes=changes
+        pull_head=pull,
+        drop_head=H_PRIME,
+        drop_parent=parent,
+        facts_head=H,
+        changes=changes,
+        complete=complete,
     )
 
 
@@ -117,6 +146,7 @@ def test_one_deleting_commit_on_h_under_the_drop_entries_is_the_drop() -> None:
         commit(GONE, pull=OTHER),  # head is not H'
         commit(GONE, parent=OTHER),  # parent is not H
         commit(),  # deletes nothing
+        commit(GONE, complete=False),  # the listing is incomplete
         commit(DiffEntry(path=f"docs/outline/{ITEM}.md", status=DiffStatusType.MODIFIED)),
         commit(DiffEntry(path=f"docs/outline/{ITEM}.md", status=DiffStatusType.ADDED)),
         commit(DiffEntry(path=f"docs/outline/{ITEM}.md", status=DiffStatusType.RENAMED)),
@@ -128,6 +158,8 @@ def test_any_other_shape_is_refused(shape: DropCommit) -> None:
 
 
 def test_an_empty_drop_leaves_h_prime_equal_to_h() -> None:
-    same = DropCommit(pull_head=H, drop_head=H, drop_parent=OTHER, facts_head=H, changes=())
+    same = DropCommit(
+        pull_head=H, drop_head=H, drop_parent=OTHER, facts_head=H, changes=(), complete=True
+    )
     assert drop_commit_refusals(same, ()) == ()
     assert drop_commit_refusals(commit(GONE), ()) != ()

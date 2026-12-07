@@ -28,6 +28,8 @@ def test_a_ready_pull_request_by_others_without_hold_may_be_signed() -> None:
     [
         {"is_draft": True},
         {"authors": frozenset({"pm-agent", "hop"})},
+        {"authors": frozenset({"pm-agent", "HoP"})},
+        {"authors": frozenset[str]()},
         {"labels": ("hold",)},
     ],
 )

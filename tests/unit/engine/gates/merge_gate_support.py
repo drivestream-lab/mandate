@@ -3,7 +3,7 @@
 from src.engine.gates.reviewers_rules import parse_reviewers
 from src.engine.workflows.contract_rules import parse_workflow
 from src.models.contract_models import PinnedContract
-from src.models.merge_gate_models import GateDecisionFacts, GateReview, ReviewersAtBase
+from src.models.merge_gate_models import DropEntry, GateDecisionFacts, GateReview, ReviewersAtBase
 from src.models.pin_script_models import (
     AttestRecord,
     AttestStamp,
@@ -80,7 +80,14 @@ def approve(
     )
 
 
-def check(verdict: CheckVerdictType = CheckVerdictType.PASS, node: str = "prd") -> CheckResult:
+READINESS = f"docs/readiness/{ITEM}/"
+
+
+def check(
+    verdict: CheckVerdictType = CheckVerdictType.PASS,
+    node: str = "prd",
+    drop: tuple[str, ...] = (READINESS,),
+) -> CheckResult:
     return CheckResult(
         schema_version=1,
         node=node,
@@ -92,7 +99,7 @@ def check(verdict: CheckVerdictType = CheckVerdictType.PASS, node: str = "prd") 
         outcome=None,
         handoff=None,
         next=[],
-        drop=[],
+        drop=list(drop),
         accepted_risks=[],
     )
 
@@ -101,6 +108,8 @@ def facts(**changes: object) -> GateDecisionFacts:
     """A prd gate that passes every condition; each test changes one thing."""
     base = GateDecisionFacts(
         gate="prd",
+        item_id=ITEM,
+        superseded_id=None,
         repo=REPO,
         pull_request=5,
         base_ref="develop",
@@ -112,8 +121,7 @@ def facts(**changes: object) -> GateDecisionFacts:
         facts_check=check(),
         reviewers=REVIEWERS,
         changed=ChangedFiles(paths=(f"docs/prd/{ITEM}.md",), complete=True),
-        includable=(f"docs/prd/{ITEM}.md",),
-        drop=(f"docs/readiness/{ITEM}/",),
+        drop=(DropEntry(path=READINESS, is_symlink=False),),
         labels=(),
         upstream=None,
     )

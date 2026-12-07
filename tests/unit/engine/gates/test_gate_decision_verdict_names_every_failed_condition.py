@@ -5,6 +5,7 @@ import pytest
 from src.engine.gates.merge_gate_rules import gate_decision_verdict
 from src.models.merge_gate_models import (
     GateConditionType,
+    DropEntry,
     GateDecisionFacts,
     SpecUpstream,
 )
@@ -44,21 +45,21 @@ def test_the_hold_label_fails_the_check() -> None:
 
 @pytest.mark.req("REQ-121")
 def test_a_blocking_path_needs_its_own_deciders_attestation() -> None:
-    # The REVIEWERS journeys' case: a closure gate signed by its housekeeping decider does not
-    # meet docs/spec/'s blocking line (design-decider), nor does a gate nobody signed.
-    closure = facts(
-        gate="closure",
-        reviews=(approve(record(gate="closure", role="housekeeping-decider")),),
-        re_attest=record(gate="closure", role="housekeeping-decider"),
-        facts_check=check(node="closure"),
-        reviewers=facts().reviewers.model_copy(update={"repo_role": "service"}),
-        changed=ChangedFiles(paths=("docs/spec/reviewers-hold",), complete=True),
-        includable=("docs/spec/",),
+    # The REVIEWERS journeys' case: a prd gate signed by its intent decider does not meet the
+    # blocking .github/workflows/ line (release-decider), and a gate nobody signed meets none.
+    workflows = ChangedFiles(
+        paths=(f"docs/prd/{ITEM}.md", ".github/workflows/ci.yml"), complete=True
     )
-    verdict = gate_decision_verdict(PIN, closure)
-    assert [f.condition for f in verdict.failures] == [GateConditionType.REVIEWERS]
-    assert "docs/spec/" in verdict.failures[0].reason
-    assert GateConditionType.REVIEWERS in failed(closure.model_copy(update={"reviews": ()}))
+    verdict = gate_decision_verdict(PIN, facts(changed=workflows))
+    reviewers = [f.reason for f in verdict.failures if f.condition is GateConditionType.REVIEWERS]
+    assert len(reviewers) == 1 and ".github/workflows/" in reviewers[0]
+    unsigned = [f.reason for f in gate_decision_verdict(PIN, facts(reviews=())).failures]
+    assert any("docs/prd/" in reason for reason in unsigned)
+
+
+def test_empty_reviewers_fails() -> None:
+    empty = facts().reviewers.model_copy(update={"entries": ()})
+    assert GateConditionType.REVIEWERS in failed(facts(reviewers=empty))
 
 
 @pytest.mark.parametrize(
@@ -101,15 +102,30 @@ def test_reviewers_must_be_read_from_the_base_branch() -> None:
     assert GateConditionType.REVIEWERS in failed(facts(reviewers=from_head))
 
 
-def test_a_path_outside_includable_and_drop_or_an_incomplete_list_fails() -> None:
+def test_a_path_outside_the_pins_paths_or_an_incomplete_list_fails() -> None:
     wider = ChangedFiles(paths=(f"docs/prd/{ITEM}.md", "src/app.py"), complete=True)
     assert GateConditionType.DIFF_SCOPE in failed(facts(changed=wider))
     partial = ChangedFiles(paths=(f"docs/prd/{ITEM}.md",), complete=False)
     assert GateConditionType.DIFF_SCOPE in failed(facts(changed=partial))
 
 
-def test_an_ungoverned_base_or_unknown_gate_fails() -> None:
-    assert GateConditionType.UNGOVERNED_BRANCH in failed(facts(base_ref="feature/x"))
+def test_a_drop_the_caller_widens_does_not_widen_the_scope() -> None:
+    src = ChangedFiles(paths=("src/x.py",), complete=True)
+    widened = facts(drop=(DropEntry(path="src/", is_symlink=False),), changed=src)
+    assert GateConditionType.DIFF_SCOPE in failed(widened)
+    printed = widened.model_copy(update={"facts_check": check(drop=("src/",))})
+    assert GateConditionType.DIFF_SCOPE in failed(printed)
+
+
+def test_the_base_and_repo_role_are_the_gates_merge_roles() -> None:
+    assert GateConditionType.WRONG_BRANCH in failed(facts(base_ref="main"))
+    assert GateConditionType.WRONG_BRANCH in failed(facts(base_ref="feature/x"))
+    service = facts().reviewers.model_copy(update={"repo_role": "service"})
+    assert GateConditionType.WRONG_BRANCH in failed(facts(reviewers=service))
+    assert GateConditionType.WRONG_BRANCH in failed(facts(gate="release"))
+
+
+def test_an_unknown_gate_fails() -> None:
     assert failed(facts(gate="outline")) == {GateConditionType.UNKNOWN_GATE}
 
 
@@ -129,11 +145,14 @@ def spec_facts(upstream: SpecUpstream | None, named: str = META) -> GateDecision
 
 
 def test_the_spec_gates_upstream_is_the_merged_prd_at_its_attested_head() -> None:
-    good = SpecUpstream(prd_source_repo=META, merged=True, latest_attested_head=PRD_HEAD)
+    good = SpecUpstream(
+        prd_source_repo=META, pull_request=4, merged=True, latest_attested_head=PRD_HEAD
+    )
     assert GateConditionType.UPSTREAM not in failed(spec_facts(good))
     for bad in (
         None,
         good.model_copy(update={"merged": False}),
+        good.model_copy(update={"pull_request": 9}),
         good.model_copy(update={"latest_attested_head": OTHER}),
         good.model_copy(update={"latest_attested_head": None}),
     ):
