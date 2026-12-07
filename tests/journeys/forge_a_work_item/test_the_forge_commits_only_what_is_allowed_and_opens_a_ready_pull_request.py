@@ -15,8 +15,10 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from src.business_services.lane.forge_service import ForgeService
+from src.business_services.lane.forge_service import ForgeService, StagedFromType
+from src.engine.fleet.desk_rules import work_branch
 from src.configs.github_app_settings import GitHubAppSettings
+from src.engine.lane.forge_rules import GATE_APP_PERMISSIONS
 from src.engine.lane.lane_rules import LaneRefusedError
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
 from src.infra_services.github_app_service import GitHubAppService
@@ -106,12 +108,14 @@ async def test_a_hop_is_committed_once_with_deletes_and_only_allowed_paths(
         _PIN, _REPO, branch, "develop", item, "forge-ab", "write-outline", 1,
         _handoff("write-outline", "pass", ["docs/outline/forge-ab.md"]),
         {"docs/outline/forge-ab.md": outline},
+        desk=StagedFromType.ISSUE_DOCUMENTS,
     )  # fmt: skip
     assert first is not None and first.created
     replay = await service.commit_workspace(
         _PIN, _REPO, branch, "develop", item, "forge-ab", "write-outline", 1,
         _handoff("write-outline", "pass", ["docs/outline/forge-ab.md"]),
         {"docs/outline/forge-ab.md": outline},
+        desk=StagedFromType.ISSUE_DOCUMENTS,
     )  # fmt: skip
     assert replay is not None and replay.sha == first.sha and not replay.created
 
@@ -120,7 +124,7 @@ async def test_a_hop_is_committed_once_with_deletes_and_only_allowed_paths(
         _PIN, _REPO, branch, "develop", item, "forge-ab", "write-prd", 1,
         _handoff("write-prd", "pass", ["docs/prd/forge-ab/1.md"]),
         {"docs/prd/forge-ab/1.md": prd},
-        drops=("promote",), also=("prd-candidate",),
+        drops=("promote",), also=("prd-candidate",), desk=StagedFromType.ISSUE_DOCUMENTS,
     )  # fmt: skip
     assert second is not None and second.created and second.sha != first.sha
     files = await forge.read_tree_files(_REPO, branch)
@@ -143,6 +147,7 @@ async def test_a_hop_is_committed_once_with_deletes_and_only_allowed_paths(
                 _PIN, _REPO, branch, "develop", item, "forge-ab", "write-prd", 2,
                 _handoff("write-prd", "pass", ["docs/prd/forge-ab/1.md", bad]),
                 {"docs/prd/forge-ab/1.md": prd + "x", bad: "x"},
+                desk=StagedFromType.ISSUE_DOCUMENTS,
             )  # fmt: skip
     assert await forge.read_tree_files(_REPO, branch) == files
 
@@ -164,7 +169,17 @@ async def test_the_pull_request_opens_ready_with_its_label_and_is_reused(
     prd = "docs/prd/forge-cd.md"
     handoff = _handoff("write-prd", "pass", [prd])
     committed = await service.commit_workspace(
-        _PIN, _REPO, branch, "develop", item, "forge-cd", "write-prd", 1, handoff, {prd: promoted}
+        _PIN,
+        _REPO,
+        branch,
+        "develop",
+        item,
+        "forge-cd",
+        "write-prd",
+        1,
+        handoff,
+        {prd: promoted},
+        desk=StagedFromType.ISSUE_DOCUMENTS,
     )
     assert committed is not None
     with_forge = ForgeBaton(title="prd: forge-cd", body_from=prd, includable=(prd,))
@@ -211,25 +226,48 @@ async def test_each_apps_permissions_are_read_live_and_a_missing_one_is_named(
     finally:
         await gate.close()
     assert not [p for p in problems if p.startswith("the forge App")]
-    assert all(" lacks the " in p and " permission (" in p for p in problems)
+    assert all(p.startswith("the gate App lacks the ") for p in problems)
+    named = {p.removeprefix("the gate App lacks the ").split(" ")[0] for p in problems}
+    # Today the gate App lacks these two (KD grants them before R6); never one outside the design.
+    assert named <= {"organization_projects", "members"}
+    assert named <= set(GATE_APP_PERMISSIONS)
 
 
 async def test_a_persons_push_request_sends_the_desk_as_it_is_and_refuses_unsafe_paths(
     forge: GitHubForgeService,
     sandbox_github: SandboxGitHub,
     run_namespace: RunNamespace,
+    test_app_credentials: AppCredentials,
+    tmp_path: Path,
 ) -> None:
     service = ForgeService(forge)
-    branch = run_namespace.branch("forge-c")
+    initiative = f"forge-ef-{run_namespace.run_id}"[:20]
+    kind = next(iter(_PIN.contract.kinds))
+    branch = work_branch(_PIN.contract, kind, initiative)
     item = f"wi-{run_namespace.run_id}"
-    desk = {"docs/notes/scratch.md": "half done\n"}  # outside any includable: pushed as is
-    first = await service.push_desk(_REPO, branch, "develop", item, "write-prd", 1, 1, desk, ())
-    assert first is not None and first.created
-    again = await service.push_desk(_REPO, branch, "develop", item, "write-prd", 1, 1, desk, ())
-    assert again is not None and again.sha == first.sha and not again.created
-    assert "docs/notes/scratch.md" in await forge.read_tree_files(_REPO, branch)
-    for bad in ("../x.md", "/etc/x", "docs/../x.md"):
+    desk = tmp_path
+    files = {"docs/notes/scratch.md": "half done\n"}  # outside any includable: pushed as is
+    given = (_PIN, _REPO, branch, "develop", item, kind, initiative, "write-prd", 1)
+    try:
+        first = await service.push_desk(*given, 1, files, (), desk)
+        assert first is not None and first.created
+        again = await service.push_desk(*given, 1, files, (), desk)
+        assert again is not None and again.sha == first.sha and not again.created
+        assert "docs/notes/scratch.md" in await forge.read_tree_files(_REPO, branch)
+        for bad in ("../x.md", "/etc/x", "docs/../x.md"):
+            with pytest.raises(LaneRefusedError):
+                await service.push_desk(*given, 2, {bad: "x"}, (), desk)
+        # Never the base, never a branch that is not the item's work branch.
+        other = (_PIN, _REPO, "develop", "develop", item, kind, initiative, "write-prd", 1)
         with pytest.raises(LaneRefusedError):
-            await service.push_desk(
-                _REPO, branch, "develop", item, "write-prd", 1, 2, {bad: "x"}, ()
-            )
+            await service.push_desk(*other, 3, files, (), desk)
+        wrong = (_PIN, _REPO, run_namespace.branch("forge-c"), "develop", item, kind, initiative)
+        with pytest.raises(LaneRefusedError):
+            await service.push_desk(*wrong, "write-prd", 1, 3, files, (), desk)
+    finally:
+        token = test_app_credentials.installation_token((_REPO,))
+        with httpx.Client(
+            base_url="https://api.github.com/repos/drivestream-lab",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            client.delete(f"/{_REPO}/git/refs/heads/{branch}")

@@ -11,11 +11,13 @@ staged, never `git add -A`. The forge App (mandate-test-2) commits and opens; th
 
 import os
 from collections.abc import Mapping
+from enum import StrEnum
 from pathlib import Path
 
 from injector import inject
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.engine.fleet.desk_rules import work_branch
 from src.engine.lane.forge_rules import (
     FORGE_APP_PERMISSIONS,
     GATE_APP_PERMISSIONS,
@@ -46,6 +48,13 @@ from src.models.lane_models import (
 PR_ACTION = "open_pr"
 
 
+class StagedFromType(StrEnum):
+    """Where staged text did not come from a desk: the one named case a symlink check is skipped."""
+
+    ISSUE_DOCUMENTS = "issue-documents"
+    """The agent had no working folder and saved its files as issue documents: nothing on disk."""
+
+
 class ForgeService(BaseBusinessService):
     """Applies the pin's forge policy to what a hop produced."""
 
@@ -66,18 +75,18 @@ class ForgeService(BaseBusinessService):
         visit: int,
         baton: ForgeBaton | None,
         attached: Mapping[str, str],
+        desk: Path | StagedFromType,
         drops: tuple[str, ...] = (),
         also: tuple[str, ...] = (),
-        desk: Path | None = None,
     ) -> ForgeCommitResult | None:
         """Commit the baton's includable files of this hop (else the stage's contract artifact
-        paths), and delete what the contract drops at `drop_at`. With `desk`, a path that is or
-        sits behind a symlink there is refused.
+        paths), and delete what the contract drops at `drop_at`. A path that is or sits behind a
+        symlink in the `desk` is refused; only files that came as issue documents have no desk.
         None when the pin says disabled or optional with nothing to publish. A refusal raises."""
         files, refusals = staging_plan(
             pin.contract, pin.workflow, node_id, initiative, baton, attached, also
         )
-        refusals = (*refusals, *_symlinks(desk, tuple(files)))
+        refusals = (*refusals, *symlinked_paths(desk, tuple(files)))
         if refusals:
             raise AgentFixableRefusalError("; ".join(refusals))
         deletes: tuple[str, ...] = ()
@@ -210,23 +219,29 @@ class ForgeService(BaseBusinessService):
 
     async def push_desk(
         self,
+        pin: PinnedContract,
         repo: str,
         branch: str,
         base: str,
         work_item: str,
+        kind: str,
+        initiative: str,
         node_id: str,
         visit: int,
         request: int,
         files: Mapping[str, str],
         deletes: tuple[str, ...],
-        desk: Path | None = None,
+        desk: Path,
     ) -> ForgeCommitResult | None:
         """A person asked to push the branch: the desk goes to it as it is, with no includable
-        cut, only the path rules (no `..`, absolute or symlink path). `request` counts the person's
+        cut, only the path rules (no `..`, absolute or symlink path). Only the item's own work branch
+        (`branches.work`) is pushed to, never the base. `request` counts the person's
         asks for this step, so each ask is its own commit and a replay finds it. None when the
         desk holds no change."""
+        if branch == base or branch != work_branch(pin.contract, kind, initiative):
+            raise LaneRefusedError(f"{branch} is not the work branch of {initiative}")
         bad = [f"{p} {why}" for p in (*files, *deletes) if (why := unsafe_path(p)) is not None]
-        bad += _symlinks(desk, tuple(files))
+        bad += symlinked_paths(desk, (*files, *deletes))
         if bad:
             raise LaneRefusedError("; ".join(bad))
         if not files and not deletes:
@@ -281,9 +296,9 @@ class ForgeService(BaseBusinessService):
         return await self._github.branch_exists(repo, branch)
 
 
-def _symlinks(desk: Path | None, paths: tuple[str, ...]) -> tuple[str, ...]:
-    """The paths that are, or sit behind, a symlink in the desk; none without a desk."""
-    if desk is None:
+def symlinked_paths(desk: Path | StagedFromType, paths: tuple[str, ...]) -> tuple[str, ...]:
+    """The paths that are, or sit behind, a symlink in the desk; none for issue documents."""
+    if isinstance(desk, StagedFromType):
         return ()
     found: list[str] = []
     for path in paths:

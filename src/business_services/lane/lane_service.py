@@ -19,7 +19,7 @@ from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.lane.decision_service import DecisionService
-from src.business_services.lane.forge_service import ForgeService
+from src.business_services.lane.forge_service import ForgeService, StagedFromType
 from src.business_services.lane.pin_service import LanePinService
 from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.roster import AgentRoster
@@ -506,7 +506,7 @@ class LaneService(BaseBusinessService):
                 state.work_item_id, state.initiative_id, state.node, visit,
                 handoff.forge.baton() if handoff.forge else None, files,
                 drops=hop_drops(policy, state.node, files, index), also=also,
-                desk=Path(desk) if desk else None,
+                desk=Path(desk) if desk else StagedFromType.ISSUE_DOCUMENTS,
             )  # fmt: skip
         except AgentFixableRefusalError as error:
             return await self._failed(pin, state, str(error), echo=str(error))

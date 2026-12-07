@@ -57,6 +57,23 @@ def test_a_named_includable_is_still_intersected_with_produces() -> None:
     assert files == {} and refusals == ("docs/x.md is not includable for write-prd",)
 
 
+def test_a_paper_outside_produces_is_staged_only_when_the_policy_names_it() -> None:
+    promoted, report = (
+        "docs/prd/sandbox-users-f531.md",
+        "docs/readiness/sandbox-users-f531/report.md",
+    )
+    both = {promoted: "p", report: "r"}
+    baton = ForgeBaton(includable=(promoted, report))
+    named = staging_plan(
+        _CONTRACT, _WORKFLOW, "write-prd", "sandbox-users-f531", baton, both, ("readiness-report",)
+    )
+    assert named == ({promoted: "p", report: "r"}, ())
+    files, refusals = staging_plan(
+        _CONTRACT, _WORKFLOW, "write-prd", "sandbox-users-f531", baton, both, ()
+    )
+    assert files == {} and refusals == (f"{report} is not includable for write-prd",)
+
+
 def test_the_key_the_reader_looks_for_is_the_one_the_agent_used_and_a_miss_says_where() -> None:
     assert document_key(_OUTLINE) == "docs--outline--sandbox-users-f531_md"
     files, refusals = _plan([_OUTLINE], {})
