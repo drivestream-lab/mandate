@@ -216,3 +216,26 @@ def test_the_spec_scope_is_the_gates_artifacts_not_every_service_paper(path: str
 def test_the_prd_scope_leaves_out_a_spike_finding() -> None:
     spike = ChangedFiles(paths=(f"docs/prd/{ITEM}.md", f"docs/spike/{ITEM}.md"), complete=True)
     assert scope_failures(facts(changed=spike))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"docs/prd/{ITEM}/../../../{EVIL}",
+        f"/docs/prd/{ITEM}/1.md",
+        f"docs/prd/{ITEM}\\1.md",
+        f"docs/prd/{ITEM}//1.md",
+        f"docs/prd/{ITEM}/\x071.md",
+    ],
+)
+def test_an_attested_path_that_is_not_safe_fails_by_name(path: str) -> None:
+    paths = (f"docs/prd/{ITEM}.md", path)
+    signed = record(paths=paths)
+    escaped = facts(
+        reviews=(approve(signed),),
+        re_attest=signed,
+        changed=ChangedFiles(paths=(f"docs/prd/{ITEM}.md", EVIL), complete=True),
+    )
+    failures = scope_failures(escaped)
+    assert any(reason.startswith("attested path ") for reason in failures), failures
+    assert f"{EVIL} is outside the gate's includable and drop paths" in failures

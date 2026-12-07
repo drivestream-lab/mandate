@@ -480,12 +480,18 @@ def _scope_problems(
     ]
     roots = [root for root in (_root(t, facts.item_id) for t in templates) if root is not None]
     attested = facts.re_attest.artifact_paths if facts.re_attest is not None else []
+    safe: list[str] = []
     for path in attested:
-        if not any(_covers(root, path) for root in roots) and not any(
+        problem = _path_problem(path)
+        if problem is not None:
+            out.append(f"attested path {problem}")
+        elif not any(_covers(root, path) for root in roots) and not any(
             _template_match(t, facts.item_id, facts.adr_dir, path) for t in templates
         ):
             out.append(f"attested path {path} is outside the gate's artifacts")
-    paths = [*roots, *attested, *(entry.path for entry in facts.drop)]
+        else:
+            safe.append(path)
+    paths = [*roots, *safe, *(entry.path for entry in facts.drop)]
     out += [
         f"{path} is outside the gate's includable and drop paths"
         for path in facts.changed.paths
