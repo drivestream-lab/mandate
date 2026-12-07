@@ -47,16 +47,8 @@ def mock_postgres_service(mock_session: AsyncMock) -> MagicMock:
 
 
 @pytest.fixture
-def mock_redis_service() -> MagicMock:
-    redis = MagicMock()
-    redis.health_check = AsyncMock(return_value=True)
-    return redis
-
-
-@pytest.fixture
 def client(
     mock_postgres_service: MagicMock,
-    mock_redis_service: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> TestClient:
     reset_container()
@@ -64,9 +56,5 @@ def client(
     monkeypatch.setattr(
         "src.api.dependencies.get_postgres_service",
         lambda: mock_postgres_service,
-    )
-    monkeypatch.setattr(
-        "src.api.dependencies.get_redis_service",
-        lambda: mock_redis_service,
     )
     return TestClient(create_app(), raise_server_exceptions=False)

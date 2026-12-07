@@ -28,9 +28,6 @@ _FIXTURE = _ROOT / "tests" / "fixtures" / "lane-rc6"
 _PATH = re.compile(r"docs/(?:prd|readiness|outline|spec|grounding)\b")
 
 ALLOWED: dict[tuple[str, str], str] = {
-    ("business_services/context/context_level0_service.py", "interface"): (
-        "a source-code keyword the context search looks for, not the decision kind"
-    ),
     ("engine/gates/non_merge_rules.py", "decision"): "part of a sentence in a refusal message",
     ("database/postgres/repository/ledger/ledger_repository.py", "decision"): (
         "the ledger's entry type, not the contract's decision artifact"

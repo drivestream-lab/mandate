@@ -8,7 +8,6 @@ from src.configs.app_settings import AppSettings
 from src.business_services.base_business_service import BaseBusinessService
 from src.infra_services.base_infra_service import BaseInfraService
 from src.infra_services.postgres_service import PostgresService
-from src.infra_services.redis_service import RedisService
 from src.infra_services.telemetry_service import TelemetryService
 from src.logging import get_logger
 
@@ -19,7 +18,6 @@ logger = get_logger()
 # Postgres first — business services depend on session factory from PostgresService.
 _INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = (
     PostgresService,
-    RedisService,
     TelemetryService,
 )
 
