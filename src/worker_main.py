@@ -41,7 +41,6 @@ from src.di.wiring import WiringScopeType, verify_wiring
 from src.engine.workflows.assignment_watch_workflow import AssignmentWatchWorkflow
 from src.engine.workflows.lane_workflow import LaneWorkflow
 from src.infra_services.activity_heartbeat import with_heartbeat
-from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
@@ -176,7 +175,6 @@ async def run_worker() -> None:
         provide_service(PaperclipProvisioningService),
         provide_service(GitHubAppService),
         provide_service(GitHubForgeService),
-        provide_service(AttestationService),
     )
     for service in clients:
         await service.initialize()

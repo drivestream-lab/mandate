@@ -7,7 +7,6 @@ from src.database.postgres.connection_manager import PostgresConnectionManager
 from src.database.redis.connection_manager import RedisConnectionManager
 from src.business_services.programmes.programme_from_meta_service import RepositoryAccess
 from src.engine.kernel.clock import Clock
-from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.desk_service import DeskService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -59,8 +58,3 @@ class InfraModule(Module):
                 raise  # a half-set static configuration is a mistake: it names the missing fields
             FleetSettings.get_instance()  # neither is configured: this raises and says why
             return PaperclipService(deferred=True)
-
-    @singleton
-    @provider
-    def attestations(self, github: GitHubAppService) -> AttestationService:
-        return AttestationService(github.installation_token)

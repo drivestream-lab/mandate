@@ -3,7 +3,7 @@ merger everywhere else.
 
 At L0 and L1 Mandate never signs or merges: it only runs the check, and the merger the workflow
 names merges once the check passes. At L2 and L3 the deciding role has signed in the ledger. Mandate first asks the conditions that
-do not depend on the signoff (readiness, REVIEWERS, unresolved decisions, wave evidence); if one
+do not depend on the signoff (readiness, REVIEWERS, unresolved decisions); if one
 fails it applies nothing and posts the failure on the head. If the full check fails after signing
 (what depends on the signer), it takes back what it applied. Otherwise Mandate's App applies the signoff artifacts it can (the gate's label and an Approve carrying the
 attestation; the pull request opened ready, as contract rc.4 and after has it, and a draft is
@@ -25,7 +25,6 @@ from src.business_services.gates.gate_decision_check_service import (
     GateDecisionCheckService,
     GitHubGateClient,
     ReadinessRequirement,
-    WaveEvidence,
 )
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.engine.gates.merge_rules import (
@@ -112,7 +111,6 @@ class MergeService(BaseBusinessService):
         all_rules: Sequence[GateRule] = (),
         links: Sequence[ArtifactLink] = (),
         decision_links: Sequence[DecisionLink] = (),
-        wave: WaveEvidence | None = None,
         readiness: ReadinessRequirement | None = None,
         reviewers: ReviewersProgramme | None = None,
         merge: bool = True,
@@ -132,7 +130,6 @@ class MergeService(BaseBusinessService):
                 all_rules,
                 links,
                 decision_links,
-                wave,
                 readiness,
                 reviewers,
             )
@@ -179,7 +176,6 @@ class MergeService(BaseBusinessService):
             all_rules,
             links,
             decision_links,
-            wave,
             readiness,
             reviewers,
             attestation,
@@ -192,7 +188,7 @@ class MergeService(BaseBusinessService):
         before = frozenset(review.review_id for review in snapshot.reviews)
         await github.approve_pull(ref, snapshot.head_sha, attestation_body(attestation))
         checked = await self._check(
-            github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
+            github, ref, rule, stamp, all_rules, links, decision_links, readiness, reviewers
         )
         if checked.state is not GateDecisionStateType.SUCCESS:
             problems = await self._take_back(
@@ -283,10 +279,9 @@ class MergeService(BaseBusinessService):
         all_rules: Sequence[GateRule],
         links: Sequence[ArtifactLink],
         decision_links: Sequence[DecisionLink],
-        wave: WaveEvidence | None,
         readiness: ReadinessRequirement | None,
         reviewers: ReviewersProgramme | None,
     ) -> GateDecisionOutcome:
         return await self._checks.evaluate_and_post(
-            github, ref, rule, stamp, all_rules, links, decision_links, wave, readiness, reviewers
+            github, ref, rule, stamp, all_rules, links, decision_links, readiness, reviewers
         )

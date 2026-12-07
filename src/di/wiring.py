@@ -50,13 +50,7 @@ from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
 from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
-from src.business_services.release.evidence_verification_service import (
-    EvidenceVerificationService,
-)
 from src.business_services.release.merge_service import MergeService
-from src.business_services.release.unguarded_merge_sweep_service import (
-    UnguardedMergeSweepService,
-)
 from src.business_services.roles.role_service import RoleService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.database.postgres.connection_manager import PostgresConnectionManager
@@ -70,7 +64,6 @@ from src.database.postgres.repository.outbox.outbox_repository import OutboxRepo
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.database.redis.connection_manager import RedisConnectionManager
 from src.engine.kernel.clock import Clock
-from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.desk_service import DeskService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -128,7 +121,6 @@ APP_SERVICES: tuple[WiredService, ...] = (
     (SignoffService, SignoffService),
     (SignoffVoidingService, SignoffVoidingService),
     (SealedCallService, SealedCallService),
-    (UnguardedMergeSweepService, UnguardedMergeSweepService),
     (TemporalLaneClient, TemporalLaneClient),
     (WorkItemQueryService, WorkItemQueryService),
 )
@@ -141,7 +133,6 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (GitHubAppService, GitHubAppService),
     (GitHubForgeService, GitHubForgeService),
     (DeskService, DeskService),
-    (AttestationService, AttestationService),
     (RepositoryAccess, GitHubRepositoryAccessService),
     (OutsideContentService, OutsideContentService),
     (GateOpeningService, GateOpeningService),
@@ -150,7 +141,6 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (ReviewersService, ReviewersService),
     (ReadinessFactsService, ReadinessFactsService),
     (GateDecisionCheckService, GateDecisionCheckService),
-    (EvidenceVerificationService, EvidenceVerificationService),
     (MergeService, MergeService),
     (RoleService, RoleService),
     (ForgeService, ForgeService),

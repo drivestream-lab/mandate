@@ -157,35 +157,11 @@ def withdrawal_after_fault(posted: GateDecisionOutcome, error_name: str) -> Gate
     )
 
 
-def evidence_failure(head_sha: str, reason: str) -> GateDecisionOutcome:
-    """Failure for a wave whose head has no accepted run-signed evidence."""
-    return failure(head_sha, f"no run-signed evidence for this head: {reason}")
-
-
-def evidence_repository_failure(
-    head_sha: str, repository: str, pull_repository: str
-) -> GateDecisionOutcome | None:
-    """Failure when the evidence the caller named is for another repository (owner/name) than
-    the pull request's."""
-    if repository.casefold() == pull_repository.casefold():
-        return None
-    return failure(head_sha, f"the evidence is configured for {repository}, not {pull_repository}")
-
-
 def readiness_not_wired(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
     """Failure for the PRD gate evaluated without a readiness requirement: readiness cannot be left
     out."""
     return failure(
         head_sha, f"readiness not wired: {rule.gate.value} needs a finished readiness stage"
-    )
-
-
-def wave_without_evidence(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
-    """Failure for a gate the contract requires evidence for (wave, release) checked with no
-    evidence settings: the evidence cannot be omitted."""
-    return failure(
-        head_sha,
-        f"{rule.gate.value} needs run-signed evidence, but none is configured",
     )
 
 
