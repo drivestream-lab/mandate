@@ -30,8 +30,10 @@ from tests.journeys.test_agents.conftest import AgentDesk
 PROGRAMME = "mandate-sandbox"
 GATE_ROLE = "housekeeping-decider"
 OTHER_ROLE = "design-decider"
-PATTERN = "docs/prd/"
-"""The blocking path of the sandbox REVIEWERS that the journeys change."""
+PATTERN = "docs/spec/"
+"""A blocking path of the sandbox REVIEWERS that a team owns. docs/prd/ and docs/outline/ are
+owned by Mandate's merge App since sandbox 274538a (5 Dec 2026), so the team rules are proved on
+docs/spec/."""
 _GATE_ID = "closure"
 
 
