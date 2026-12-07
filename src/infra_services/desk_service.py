@@ -14,9 +14,21 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.business_services.lane.pin_scripts import PinScripts
 from src.configs.desk_settings import DeskSettings
+from src.engine.fleet.desk_rules import (
+    DeskKindType,
+    DeskRefusalType,
+    DeskRefusedError,
+    desk_kind,
+    profile_names_a_profile,
+    upstream_artifact_paths,
+    work_branch,
+)
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
+from src.models.contract_models import DeliveryContract, WorkflowDefinition
+from src.models.pin_script_models import PinTree, ScriptRun
 
 logger = get_logger()
 
@@ -35,6 +47,18 @@ class DeskChanges:
     files: dict[str, str]
     deleted: tuple[str, ...]
     too_large: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NodeDesk:
+    """A desk prepared for one node: its kind, folder, work branch and head commit (the ref the
+    step's check runs at). An app desk has the meta desk beside it, in `meta_path`."""
+
+    kind: DeskKindType
+    path: Path
+    branch: str
+    head: str
+    meta_path: Path | None
 
 
 class DeskService(BaseInfraService):
@@ -93,6 +117,64 @@ class DeskService(BaseInfraService):
         head = (await self._git(desk, token, "rev-parse", "HEAD")).strip()
         await self._hand_over(desk)
         return head
+
+    async def prepare_node_desk(
+        self,
+        contract: DeliveryContract,
+        workflow: WorkflowDefinition,
+        node: str,
+        kind: str,
+        item_id: str,
+        programme: str,
+        owner: str,
+        meta_repo: str,
+        repo: str,
+        base: str,
+        token: str | None = None,
+    ) -> NodeDesk:
+        """The desk a node works on, picked by the node's `profile`, on the item's work branch
+        (`branches.work`). A service desk gets the meta desk beside it at `base`, where the merged
+        PRD must be (the pin's scripts read `../<meta>/...`), and must carry the repo's
+        `.harness/profile.yaml`. Anything missing is refused by name; nothing is written for it."""
+        desk_type = desk_kind(workflow, node, self._settings.meta_profile)
+        branch = work_branch(contract, kind, item_id)
+        if desk_type is DeskKindType.META:
+            head = await self.prepare(programme, owner, meta_repo, base, branch, token)
+            return NodeDesk(desk_type, self.path(programme, meta_repo), branch, head, None)
+        await self.prepare(programme, owner, meta_repo, base, base, token)
+        wanted = upstream_artifact_paths(contract, item_id)
+        if not wanted:
+            raise DeskRefusedError(
+                DeskRefusalType.PRD_NOT_ON_META, "the contract names no upstream paper on meta"
+            )
+        for rel in wanted:
+            if self.read_file(programme, meta_repo, rel) is None:
+                raise DeskRefusedError(
+                    DeskRefusalType.PRD_NOT_ON_META, f"{rel} is not on {meta_repo} {base}"
+                )
+        head = await self.prepare(programme, owner, repo, base, branch, token)
+        profile = self.read_file(programme, repo, ".harness/profile.yaml")
+        if profile is None or not profile_names_a_profile(profile):
+            raise DeskRefusedError(
+                DeskRefusalType.NO_REPO_PROFILE,
+                f"{repo} has no .harness/profile.yaml with a profile",
+            )
+        return NodeDesk(
+            desk_type, self.path(programme, repo), branch, head, self.path(programme, meta_repo)
+        )
+
+    async def check(
+        self,
+        scripts: PinScripts,
+        pin: PinTree,
+        node: str,
+        item_id: str,
+        desk: NodeDesk,
+        ref: str | None = None,
+    ) -> ScriptRun:
+        """check.py for `node` in the desk, at `ref` (default: the desk's head), through the port.
+        The scripts read the checkout at that commit, with the meta desk beside it."""
+        return await scripts.check(pin, node, item_id, desk.path, ref or desk.head)
 
     async def changes(self, programme: str, repo: str) -> DeskChanges:
         """What changed in the working tree since the last prepare (tracked and untracked)."""
