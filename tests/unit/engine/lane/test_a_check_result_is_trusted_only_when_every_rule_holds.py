@@ -207,3 +207,36 @@ def test_a_pass_with_no_declared_outcomes_is_refused() -> None:
     with pytest.raises(PinScriptRefusedError) as raised:
         trusted_check(_run(_result(), 0), nothing)
     assert raised.value.reason is PinScriptRefusalType.OUTCOME_NOT_DECLARED
+
+
+_PRINTED_BY_THE_PIN = """attestation:
+  initiative: INIT-FX-030
+  gate: prd
+  repo: org/meta
+  pull-request: 7
+  head: 9858e7814c946e2256d8b9c762d186e0f930d1f7
+  facts-head: 9858e7814c946e2256d8b9c762d186e0f930d1f7
+  artifact-paths:
+    - docs/prd/INIT-FX-030.md
+  digests:
+    docs/prd/INIT-FX-030.md: aecd15484e68215fea7ff948759993cafbad953b950cf107a7f26b3d3c10b730
+  upstream-heads: []
+  stamp:
+    contract-version: "3"
+    skill: sign-gate
+    skill-version: 3.0.0-rc.7
+    profile: mandate
+    kind: initiative
+    repo: org/meta
+    role: intent-decider
+    lane: ops
+    model: <recorded at sign time>
+"""
+"""Captured from a real run of the pin's attest.py (rc.7) on the prd fixture desk."""
+
+
+def test_the_record_the_pin_really_printed_is_read() -> None:
+    run = _run(_PRINTED_BY_THE_PIN, 0, PinScriptType.ATTEST)
+    record = attest_record(run, "prd", "INIT-FX-030", 7, "9858e7814c946e2256d8b9c762d186e0f930d1f7")
+    assert record.artifact_paths == ["docs/prd/INIT-FX-030.md"] and record.upstream_heads == []
+    assert record.stamp.role == "intent-decider" and record.stamp.skill_version == "3.0.0-rc.7"

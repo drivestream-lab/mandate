@@ -109,14 +109,25 @@ async def test_an_unknown_node_is_exit_two_and_refused(
     assert raised.value.reason is PinScriptRefusalType.USAGE_ERROR
 
 
-async def test_the_attestation_is_printed_for_the_head_and_facts(
-    pin: PinTree, good: tuple[Path, str]
+async def test_attest_without_gh_is_refused_whatever_the_machine_has(
+    pin: PinTree, good: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """attest.py calls gh, so it needs gh on the child's PATH (the deployed image must carry it:
+    its happy path is proved in the gate journeys). Here gh is deliberately absent."""
     desk, head = good
+    bare = tmp_path / "bare-path"
+    bare.mkdir()
+    for name in ("git", "python3"):
+        found = shutil.which(name)
+        assert found is not None
+        (bare / name).symlink_to(found)
+    monkeypatch.setenv("PATH", str(bare))
     run = await _scripts().attest(pin, "prd", ITEM, desk, 7, head, "mandate", [], None)
-    record = attest_record(run, "prd", ITEM, 7, head)
-    assert record.head == head and record.repo == "org/meta" and record.stamp.profile == "mandate"
-    assert list(record.digests) == record.artifact_paths == [f"docs/prd/{ITEM}.md"]
+    assert run.exit_code == 1 and "gh" in run.stderr
+    with pytest.raises(PinScriptRefusedError) as raised:
+        attest_record(run, "prd", ITEM, 7, head)
+    assert raised.value.reason is PinScriptRefusalType.UNEXPECTED_EXIT
+    assert "gh" not in str(raised.value)
 
 
 async def test_the_board_plan_is_read_for_the_prd_gate(
@@ -160,6 +171,20 @@ async def test_the_scripts_do_not_see_the_callers_tokens(
     assert "GITHUB_TOKEN" not in scripts.environment("/h", None)
     assert "GH_TOKEN" not in scripts.environment("/h", None)
     assert scripts.environment("/h", "gate-app")["GH_TOKEN"] == "gate-app"
+
+
+def _state_of(pid: int) -> str | None:
+    """The process state letter (Z is a zombie: dead, not yet reaped), or None when it is gone."""
+    stat = Path(f"/proc/{pid}/stat")  # Linux; the state follows the command's closing bracket
+    if stat.parent.parent.is_dir() and Path("/proc/self/stat").exists():
+        try:
+            return stat.read_text().rpartition(")")[2].split()[0]
+        except FileNotFoundError:
+            return None
+    shown = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    return shown[:1] or None
 
 
 def _tiny_pin(tmp_path: Path, script: str) -> PinTree:
@@ -219,12 +244,10 @@ async def test_a_script_that_outlives_the_limit_is_killed_with_what_it_started(
         await short.check(_tiny_pin(tmp_path, program), "n", "i", tmp_path, None)
     child = int(marker.read_text())
     for _ in range(50):
-        try:
-            os.kill(child, 0)
-        except ProcessLookupError:
+        if _state_of(child) in (None, "Z"):  # gone, or killed and not yet reaped (no init)
             return
         await asyncio.sleep(0.1)
-    raise AssertionError("the script's own child was left running")
+    raise AssertionError(f"the script's own child was left running (state {_state_of(child)})")
 
 
 async def test_output_over_the_cap_is_kept_to_the_cap_and_marked(tmp_path: Path) -> None:
