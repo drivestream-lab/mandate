@@ -9,6 +9,10 @@ from src.engine.kernel.clock import Clock
 from src.infra_services.attestation_service import AttestationService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.desk_service import DeskService
+from src.business_services.lane.pin_scripts import PinScripts
+from src.configs.pin_scripts_settings import PinScriptsSettings
+from src.infra_services.pin_scripts_service import SubprocessPinScripts
+from src.models.pin_script_models import PinScriptsBackendType
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.temporal_lane_client_service import TemporalLaneClient
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
@@ -41,6 +45,15 @@ class InfraModule(Module):
         binder.bind(RepositoryAccess, to=GitHubRepositoryAccessService, scope=singleton)
         binder.bind(Clock, to=SystemClockService, scope=singleton)
         logger.debug("Infrastructure services module configured")
+
+    @singleton
+    @provider
+    def pin_scripts(self) -> PinScripts:
+        """The registry of pin script runners: the settings name the backend."""
+        settings = PinScriptsSettings.get_instance()
+        match settings.backend:
+            case PinScriptsBackendType.SUBPROCESS:
+                return SubprocessPinScripts(settings)
 
     @singleton
     @provider

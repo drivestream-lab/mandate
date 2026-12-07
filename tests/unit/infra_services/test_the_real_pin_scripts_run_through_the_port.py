@@ -1,0 +1,159 @@
+"""The port runs the pin's own check.py, attest.py and board_plan.py (prayog-skills rc.7 copied under
+tests/fixtures/pin-scripts, see SOURCE.txt) on git repositories made in a temporary folder, and the
+engine's rules read what they printed. No fakes: the scripts are the real ones."""
+
+import os
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from src.business_services.lane.pin_scripts import PinScriptsError
+from src.configs.pin_scripts_settings import PinScriptsSettings
+from src.engine.lane.pin_script_rules import (
+    PinScriptRefusalType,
+    PinScriptRefusedError,
+    attest_record,
+    trusted_board_plan,
+    trusted_check,
+)
+from src.infra_services.pin_scripts_service import SubprocessPinScripts
+from src.models.pin_script_models import CheckExpectation, CheckVerdictType, PinTree
+
+pytestmark = pytest.mark.req("REQ-23")
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "pin-scripts"
+ITEM = "INIT-FX-030"
+GATE = CheckExpectation(
+    node="prd", id=ITEM, kind="gate", validator="prd_gate.py", outcomes=frozenset({"pass"})
+)
+
+
+def _git(cwd: Path, *args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd, check=True, capture_output=True, text=True, env=env,
+    ).stdout.strip()  # fmt: skip
+
+
+def _repo(source: Path, target: Path) -> str:
+    shutil.copytree(source, target)
+    _git(target, "init", "-q", "-b", "develop")
+    _git(target, "remote", "add", "origin", "https://github.com/org/meta.git")
+    _git(target, "add", ".")
+    _git(target, "commit", "-qm", "fixture")
+    return _git(target, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def pin(tmp_path: Path) -> PinTree:
+    unpacked = tmp_path / "unpacked"
+    with tarfile.open(FIXTURES / "pin-rc7.tar.gz") as archive:
+        archive.extractall(unpacked, filter="data")
+    return PinTree(root=tmp_path / "pin", commit=_repo(unpacked / "pin", tmp_path / "pin"))
+
+
+@pytest.fixture
+def good(tmp_path: Path) -> tuple[Path, str]:
+    return tmp_path / "good", _repo(FIXTURES / "desk-good", tmp_path / "good")
+
+
+@pytest.fixture
+def bad(tmp_path: Path) -> tuple[Path, str]:
+    return tmp_path / "bad", _repo(FIXTURES / "desk-bad", tmp_path / "bad")
+
+
+def _scripts() -> SubprocessPinScripts:
+    return SubprocessPinScripts(PinScriptsSettings(timeout_seconds=60))
+
+
+async def test_a_passing_gate_is_trusted(pin: PinTree, good: tuple[Path, str]) -> None:
+    desk, head = good
+    run = await _scripts().check(pin, "prd", ITEM, desk, head)
+    result = trusted_check(run, GATE)
+    assert result.verdict is CheckVerdictType.PASS and result.outcome == "pass"
+    assert "docs/readiness/INIT-FX-030/" in result.drop
+
+
+async def test_a_failing_gate_is_trusted_as_a_failure_with_findings(
+    pin: PinTree, bad: tuple[Path, str]
+) -> None:
+    desk, _ = bad
+    result = trusted_check(await _scripts().check(pin, "prd", ITEM, desk, None), GATE)
+    assert result.verdict is CheckVerdictType.FAIL
+    assert result.drop == [] and {f.code for f in result.findings} >= {"prd-lint"}
+
+
+async def test_the_result_is_refused_when_another_node_was_asked_for(
+    pin: PinTree, good: tuple[Path, str]
+) -> None:
+    run = await _scripts().check(pin, "prd", ITEM, good[0], None)
+    with pytest.raises(PinScriptRefusedError) as raised:
+        trusted_check(run, GATE.model_copy(update={"validator": "spec_gate.py"}))
+    assert raised.value.reason is PinScriptRefusalType.NOT_WHAT_WAS_ASKED
+
+
+async def test_an_unknown_node_is_exit_two_and_refused(
+    pin: PinTree, good: tuple[Path, str]
+) -> None:
+    run = await _scripts().check(pin, "no-such-node", ITEM, good[0], None)
+    assert run.exit_code == 2
+    with pytest.raises(PinScriptRefusedError) as raised:
+        trusted_check(run, GATE)
+    assert raised.value.reason is PinScriptRefusalType.USAGE_ERROR
+
+
+async def test_the_attestation_is_printed_for_the_head_and_facts(
+    pin: PinTree, good: tuple[Path, str]
+) -> None:
+    desk, head = good
+    run = await _scripts().attest(pin, "prd", ITEM, desk, 7, head, "mandate", [], None)
+    record = attest_record(run, "prd", ITEM, 7, head)
+    assert record.head == head and record.repo == "org/meta" and record.stamp.profile == "mandate"
+    assert list(record.digests) == record.artifact_paths == [f"docs/prd/{ITEM}.md"]
+
+
+async def test_the_board_plan_is_read_for_the_prd_gate(
+    pin: PinTree, good: tuple[Path, str]
+) -> None:
+    desk, _ = good
+    run = await _scripts().board_plan(
+        pin, ITEM, desk / "docs/prd" / f"{ITEM}.md", [], ["prd"], False
+    )
+    plan = trusted_board_plan(run, ITEM)
+    assert [ticket.key for ticket in plan.tickets] == [ITEM]
+    assert plan.tickets[0].body.startswith(f"<!-- prayog-board: {ITEM} -->")
+
+
+async def test_nothing_runs_from_a_folder_that_is_not_the_pin(
+    pin: PinTree, good: tuple[Path, str], tmp_path: Path
+) -> None:
+    other = PinTree(root=pin.root, commit="0" * 40)
+    with pytest.raises(PinScriptsError, match="pinned commit"):
+        await _scripts().check(other, "prd", ITEM, good[0], None)
+    (pin.root / "scripts" / "check.py").write_text("print('changed')\n")
+    with pytest.raises(PinScriptsError, match="changes against"):
+        await _scripts().check(pin, "prd", ITEM, good[0], None)
+
+
+async def test_an_argument_that_reads_as_a_flag_is_not_passed(
+    pin: PinTree, good: tuple[Path, str]
+) -> None:
+    with pytest.raises(PinScriptsError, match="dash"):
+        await _scripts().check(pin, "prd", "--json", good[0], None)
+    with pytest.raises(PinScriptsError, match="dash"):
+        await _scripts().check(pin, "prd", ITEM, good[0], "--repo")
+
+
+async def test_the_scripts_do_not_see_the_callers_tokens(
+    pin: PinTree, good: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "caller-secret")
+    monkeypatch.setenv("GH_TOKEN", "caller-secret")
+    scripts = _scripts()
+    assert "GITHUB_TOKEN" not in scripts.environment("/h", None)
+    assert "GH_TOKEN" not in scripts.environment("/h", None)
+    assert scripts.environment("/h", "gate-app")["GH_TOKEN"] == "gate-app"
