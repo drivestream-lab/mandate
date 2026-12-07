@@ -3,12 +3,10 @@ an agent tries to do in a programme."""
 
 import hashlib
 from enum import StrEnum
-from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.models.gate_models import GateClassType
-from src.models.ledger_models import RungType
 
 _NON_BLANK = r"\S"
 _SLUG = r"^[a-z][a-z0-9-]{0,19}$"
@@ -65,48 +63,12 @@ class RoleCard(BaseModel):
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
 
-class HolderType(StrEnum):
-    """What kind of thing claims to hold a gate."""
-
-    PERSON = "person"
-    ROLE_AGENT = "role_agent"
-    DETERMINISTIC_CHECK = "deterministic_check"
-
-
 class RefusalReasonType(StrEnum):
-    """Why an agent's action or a gate claim was refused."""
+    """Why an agent's action was refused."""
 
     NOT_HIRED = "not_hired"
     OUTSIDE_ROLE = "outside_role"
     OUTSIDE_PROGRAMME = "outside_programme"
-    CHECK_CANNOT_DECIDE = "check_cannot_decide"
-    ROLE_HOLDS_NO_GATES = "role_holds_no_gates"
-    SELF_DECISION = "self_decision"
-    QUESTION_MISMATCH = "question_mismatch"
-    NOT_A_HOLDER = "not_a_holder"
-    ALREADY_DECIDED = "already_decided"
-    GATE_CLASS_NOT_HELD = "gate_class_not_held"
-
-
-class HiringProposal(BaseModel):
-    """A proposal to place an agent in a role on a programme."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    proposal_id: UUID = Field(
-        default_factory=uuid4,
-        description="Unique per proposal, so a re-proposal is a new question and a new gate",
-    )
-    programme: str = Field(pattern=_SLUG)
-    agent_id: str = Field(min_length=1, pattern=_NON_BLANK, description="The Paperclip agent")
-    agent_name: str = Field(min_length=1, pattern=_NON_BLANK)
-    proposer: str = Field(
-        min_length=1, pattern=_NON_BLANK, description="Who proposed the hire; never its decider"
-    )
-    card: RoleCard
-    card_commit: str = Field(pattern=r"^[0-9a-f]{40}$", description="Commit the card is kept at")
-    reason: str = Field(min_length=1, pattern=_NON_BLANK, description="Why this agent, this role")
-    rung: RungType = Field(description="The rung the hiring gate is decided at")
 
 
 class RoleAssignment(BaseModel):
@@ -117,7 +79,11 @@ class RoleAssignment(BaseModel):
     agent_id: str
     programme: str
     role: str
-    card_digest: str = Field(description="Digest of the role card the hire was decided on")
+    card_digest: str | None = Field(
+        default=None,
+        description="Digest of the role card a hire made before the persona-first org was "
+        "decided on; None for a hire of a persona, which has no card",
+    )
 
 
 class AgentAction(BaseModel):
@@ -129,14 +95,3 @@ class AgentAction(BaseModel):
     programme: str = Field(pattern=_SLUG)
     role: str = Field(pattern=_SLUG, description="The role the agent acts as")
     activity: str = Field(min_length=1, pattern=_NON_BLANK)
-
-
-class GateHolderClaim(BaseModel):
-    """Someone or something asking to hold a gate class on a programme."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    holder_id: str = Field(min_length=1, pattern=_NON_BLANK)
-    holder_type: HolderType
-    programme: str = Field(pattern=_SLUG)
-    gate_class: GateClassType

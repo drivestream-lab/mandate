@@ -708,13 +708,6 @@ class GitHubAppService(BaseInfraService):
         repo = f"/repos/{self._settings.owner}/{pull_request.repo}"
         await self._post(f"{repo}/issues/{pull_request.number}/comments", {"body": body})
 
-    async def post_review_request(self, pull_request: PullRequestRef, body: str) -> None:
-        """Ask for a decision as a review on the pull request (a comment review, no verdict)."""
-        repo = f"/repos/{self._settings.owner}/{pull_request.repo}"
-        await self._post(
-            f"{repo}/pulls/{pull_request.number}/reviews", {"event": "COMMENT", "body": body}
-        )
-
     async def app_login(self) -> str:
         """The login Mandate's own reviews, statuses and merges carry (the App's slug and [bot])."""
         response = await self._ready().get("/app", headers=_headers(self._app_jwt()))

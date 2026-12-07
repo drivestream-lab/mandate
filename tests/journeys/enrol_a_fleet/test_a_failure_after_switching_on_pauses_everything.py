@@ -71,7 +71,7 @@ async def test_a_ledger_that_fails_after_resume_leaves_every_agent_paused(
         failed = await service.state(record.programme)
         assert failed is not None
         assert (failed.state, failed.reason) == (OnboardingStateType.FAILED, "unexpected-error")
-        assert len(failed.agent_ids) == 5  # the relay, the coordinator and three role agents
+        assert len(failed.agent_ids) == 11  # the relay and the ten hired members
         for agent_id in failed.agent_ids.values():
             assert await _paused(paperclip, agent_id), f"{agent_id} was left on"
         assert "fleet_enrolled" not in await services.entry_types()

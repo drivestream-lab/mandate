@@ -1,4 +1,4 @@
-"""Pure rules that turn the catalogue, the lane and the personas into the plan of agents.
+"""Pure rules that turn the hiring list, the lane and the persona library into the plan of agents.
 
 The first rule that fails stops the plan, by name. The contract's names are unchanged; Mandate's
 own are in FleetRefusalType. No IO.
@@ -9,13 +9,13 @@ import json
 import re
 import uuid
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 
-from src.engine.fleet.lane_rules import HarnessProfile
-from src.engine.personas.persona_rules import content_hash, PersonaRefusedError, parse_persona
+from src.engine.fleet.lane_rules import skill_roles as roles_of_skills
+from src.engine.personas.persona_rules import PersonaRefusedError, content_hash, load_library
+from src.models.contract_models import WorkflowDefinition
 from src.models.fleet_models import (
     Catalogue,
-    CatalogueRole,
-    CatalogueStance,
     FleetPlan,
     FleetRefusalType,
     FleetRefusedError,
@@ -23,11 +23,10 @@ from src.models.fleet_models import (
     OnboardingStateType,
     PlannedAgent,
 )
-from src.models.gate_models import GateClassType
 from src.models.persona_models import COORDINATOR_ROLE as COORDINATOR_AGENT_ROLE
-from src.models.persona_models import PersonaStanceType
+from src.models.persona_models import ORG_CEILING, Persona, PersonaStanceType
 from src.models.provisioning_models import CompanySkill
-from src.models.role_models import ContractRoles, RoleBudget, RoleCard
+from src.models.role_models import ContractRoles
 
 _NAMESPACE = uuid.UUID("6f1d3f0e-5b7a-4c1e-9a52-0d9c2a7b1e11")
 COORDINATOR_ROLE = "delivery-coordinator"
@@ -35,6 +34,24 @@ COORDINATOR_ROLE = "delivery-coordinator"
 not a role of the contract."""
 RELAY_NAME = "mandate-relay"
 """The relay's name in Paperclip: it carries and records for Mandate, and judges nothing."""
+LIBRARY_DIR = "personas/library/"
+"""Where the persona library is, relative to the repo root; a hire is a file of it."""
+
+
+@dataclass(frozen=True)
+class HiredMember:
+    """One member of the hiring list: its persona and the skills it holds."""
+
+    persona: Persona
+    skills: tuple[str, ...]
+
+    @property
+    def role(self) -> str:
+        return self.persona.role
+
+    @property
+    def stance(self) -> PersonaStanceType:
+        return self.persona.stance
 
 
 def catalogue_digest(text: str) -> str:
@@ -42,29 +59,42 @@ def catalogue_digest(text: str) -> str:
 
 
 def setup_id(company_id: str, programme: str, *parts: str) -> uuid.UUID:
-    """The same agent id for the same company, programme, role and stance, so a rerun finds its
+    """The same agent id for the same company, programme and persona, so a rerun finds its
     agents. Paperclip's agent ids are global, so the company is part of the id."""
     return uuid.uuid5(_NAMESPACE, "/".join((company_id, programme, *parts)))
 
 
-def role_card(role: str, entry: CatalogueRole, lane: Lane) -> RoleCard:
-    """The role's card: the catalogue's text, the skills the lane gives the role."""
+def hired_members(
+    catalogue: Catalogue, persona_texts: Mapping[str, str]
+) -> tuple[HiredMember, ...]:
+    """The hiring list read against the persona library, in hiring order. Refuses by name a hire
+    with no persona, a library that does not load, and a member whose superior is not hired."""
+    library_files = {
+        name.removeprefix(LIBRARY_DIR): text
+        for name, text in persona_texts.items()
+        if name.startswith(LIBRARY_DIR)
+    }
     try:
-        gates = tuple(GateClassType(name) for name in entry.card.gates_held)
-    except ValueError as error:
-        raise FleetRefusedError(
-            FleetRefusalType.CARD_NOT_OF_ROLE, f"{role} holds a gate class that does not exist"
-        ) from error
-    return RoleCard(
-        role=role,
-        version=entry.card.version,
-        responsibilities=entry.card.responsibilities,
-        gates_held=gates,
-        skills=tuple(sorted(lane.skills_of(role))) or ("none",),
-        tools=entry.card.tools,
-        environments=entry.card.environments,
-        budget=RoleBudget(monthly_limit_cents=entry.card.budget_monthly_cents),
-    )
+        library = {persona.persona_id: persona for persona in load_library(library_files)}
+    except PersonaRefusedError as error:
+        raise FleetRefusedError(FleetRefusalType.PERSONA_REFUSED, str(error)) from error
+    members: list[HiredMember] = []
+    for persona_id, hire in catalogue.hires.items():
+        persona = library.get(persona_id)
+        if persona is None:
+            raise FleetRefusedError(
+                FleetRefusalType.NO_BASELINE_FOR_ROLE,
+                f"{persona_id} is hired and the library has no persona of that name",
+            )
+        members.append(HiredMember(persona=persona, skills=hire.skills))
+    for member in members:
+        above = member.persona.reports_to
+        if above != ORG_CEILING and above not in catalogue.hires:
+            raise FleetRefusedError(
+                FleetRefusalType.PERSONA_REFUSED,
+                f"{member.persona.persona_id} reports to {above}, who is not hired",
+            )
+    return tuple(members)
 
 
 def plan_fleet(
@@ -74,125 +104,75 @@ def plan_fleet(
     catalogue_text_digest: str,
     lane: Lane,
     roles: ContractRoles,
-    pinned_skills: frozenset[str],
-    profile: HarnessProfile,
+    workflow: WorkflowDefinition,
     persona_texts: Mapping[str, str],
 ) -> FleetPlan:
-    """Check the catalogue against the lane and the pin, and plan every agent. Refuses by name."""
-    for role in catalogue.roles:
-        if role not in roles.names:
+    """Check the hiring list against the lane and the pin, and plan every agent. Refuses by name."""
+    members = hired_members(catalogue, persona_texts)
+    for member in members:
+        if member.role not in roles.names and member.role != COORDINATOR_AGENT_ROLE:
             raise FleetRefusedError(
-                FleetRefusalType.UNKNOWN_ROLE, f"{role} is in the catalogue, not in the contract"
+                FleetRefusalType.UNKNOWN_ROLE,
+                f"{member.persona.persona_id} has role {member.role}, which is not in the contract",
             )
+    hired_roles = {member.role for member in members}
     for role in lane.roles():
-        if role not in catalogue.roles:
+        if role not in hired_roles:
             raise FleetRefusedError(
                 FleetRefusalType.NO_BASELINE_FOR_ROLE,
-                f"the lane needs {role} and the catalogue has no entry for it",
+                f"the lane needs {role} and nobody of that role is hired",
             )
-    allowed = pinned_skills & frozenset(profile.requirements_skills)
+    runs = roles_of_skills(workflow)
+    held: set[tuple[str, str]] = set()
+    for member in members:
+        for skill in member.skills:
+            if member.role not in runs.get(skill, frozenset()):
+                raise FleetRefusedError(
+                    FleetRefusalType.SKILL_NOT_OF_ROLE,
+                    f"{skill} is not a skill of {member.role} in the pinned workflow",
+                )
+            held.add((member.role, skill))
+    for role in lane.roles():
+        for skill in sorted(lane.skills_of(role)):
+            if (role, skill) not in held:
+                raise FleetRefusedError(
+                    FleetRefusalType.ROLE_SKILL_UNASSIGNED,
+                    f"{skill} is a skill of {role} on the lane and no hire holds it",
+                )
     shared = _shared_persona(catalogue, persona_texts)
-    agents: list[PlannedAgent] = []
-    cards: dict[str, RoleCard] = {}
-    for role, entry in catalogue.roles.items():
-        assigned: set[str] = set()
-        cards[role] = _checked_card(role, entry, lane)
-        for stance, setup in entry.stances.items():
-            for skill in setup.skills_from_role:
-                if skill not in lane.skills_of(role):
-                    raise FleetRefusedError(
-                        FleetRefusalType.SKILL_NOT_OF_ROLE,
-                        f"{skill} is not a skill of {role} on the lane",
-                    )
-                if skill not in allowed:
-                    raise FleetRefusedError(
-                        FleetRefusalType.SKILL_NOT_PINNED,
-                        f"{skill} is not in both the pin's skills and the profile's requirements",
-                    )
-            assigned.update(setup.skills_from_role)
-            agents.append(
-                _with_shared(
-                    _planned(
-                        programme,
-                        company_id,
-                        role,
-                        entry,
-                        stance,
-                        cards[role],
-                        persona_texts,
-                        roles,
-                    ),
-                    shared,
-                )
-            )
-        for skill in sorted(lane.skills_of(role) - assigned):
-            raise FleetRefusedError(
-                FleetRefusalType.ROLE_SKILL_UNASSIGNED,
-                f"{skill} is a skill of {role} on the lane and no stance holds it",
-            )
-    if catalogue.coordinator is not None:
-        # The delivery coordinator: planned like a role agent with no skill, so it is hired,
-        # given its persona (with the shared one) and found by the roster like any other.
-        spec = catalogue.coordinator
-        entry = CatalogueRole(
-            paperclip_role=spec.paperclip_role,
-            runtime=spec.runtime,
-            model=spec.model,
-            adapter_config=spec.adapter_config,
-            stances={
-                PersonaStanceType.COORDINATOR: CatalogueStance(
-                    persona=spec.persona, skills_from_role=()
-                )
-            },
-            card=spec.card,
-        )
-        cards[COORDINATOR_AGENT_ROLE] = _checked_card(COORDINATOR_AGENT_ROLE, entry, lane)
-        agents.append(
-            _with_shared(
-                _planned(
-                    programme, company_id, COORDINATOR_AGENT_ROLE, entry,
-                    PersonaStanceType.COORDINATOR, cards[COORDINATOR_AGENT_ROLE],
-                    persona_texts, roles,
-                ),
-                shared,
-            )
-        )  # fmt: skip
+    agents = tuple(
+        _with_shared(_planned(programme, company_id, member, catalogue), shared)
+        for member in members
+    )
     return FleetPlan(
         catalogue_version=catalogue.version,
         catalogue_digest=catalogue_text_digest,
-        agents=tuple(agents),
-        cards=cards,
+        agents=agents,
         coordinator_name=f"{programme} {RELAY_NAME}",
         coordinator_setup_id=setup_id(company_id, programme, COORDINATOR_ROLE),
     )
 
 
-def _shared_persona(
-    catalogue: Catalogue, persona_texts: Mapping[str, str]
-) -> tuple[str, str] | None:
-    """(version, text) of the catalogue's shared persona, or None when it names none."""
-    if catalogue.shared_persona is None:
-        return None
-    text = persona_texts.get(catalogue.shared_persona)
+def _shared_persona(catalogue: Catalogue, persona_texts: Mapping[str, str]) -> tuple[str, str]:
+    """(version, text) of the team practice appended to every member's persona."""
+    text = persona_texts.get(catalogue.team_practice)
     if text is None:
         raise FleetRefusedError(
             FleetRefusalType.NO_BASELINE_FOR_ROLE,
-            f"the shared persona {catalogue.shared_persona} is not there",
+            f"the team practice {catalogue.team_practice} is not there",
         )
     match = re.search(r"^version:\s*(\S+)\s*$", text, re.MULTILINE)
     if match is None or not text.startswith("---"):
         raise FleetRefusedError(
             FleetRefusalType.NO_BASELINE_FOR_ROLE,
-            f"the shared persona {catalogue.shared_persona} has no version in its frontmatter",
+            f"the team practice {catalogue.team_practice} has no version in its frontmatter",
         )
     return match.group(1), text
 
 
-def _with_shared(agent: PlannedAgent, shared: tuple[str, str] | None) -> PlannedAgent:
-    """The agent's persona with the shared persona appended: one text, one hash, and a version
+def _with_shared(agent: PlannedAgent, shared: tuple[str, str]) -> PlannedAgent:
+    """The agent's persona with the team practice appended: one text, one hash, and a version
     naming both, so a run is traceable to the exact words it was given."""
-    if shared is None:
-        return agent
     version, text = shared
     combined = f"{agent.persona_text.rstrip()}\n\n{text}"
     return agent.model_copy(
@@ -204,61 +184,30 @@ def _with_shared(agent: PlannedAgent, shared: tuple[str, str] | None) -> Planned
     )
 
 
-def _checked_card(role: str, entry: CatalogueRole, lane: Lane) -> RoleCard:
-    card = role_card(role, entry, lane)
-    wanted = lane.gate_classes_of(role)
-    if frozenset(gate.value for gate in card.gates_held) != wanted:
-        raise FleetRefusedError(
-            FleetRefusalType.CARD_NOT_OF_ROLE,
-            f"the card of {role} holds {sorted(g.value for g in card.gates_held)}, "
-            f"the lane has it decide {sorted(wanted)}",
-        )
-    return card
-
-
 def _planned(
-    programme: str,
-    company_id: str,
-    role: str,
-    entry: CatalogueRole,
-    stance: PersonaStanceType,
-    card: RoleCard,
-    persona_texts: Mapping[str, str],
-    roles: ContractRoles,
+    programme: str, company_id: str, member: HiredMember, catalogue: Catalogue
 ) -> PlannedAgent:
-    setup = entry.stances[stance]
-    text = persona_texts.get(setup.persona)
-    if text is None:
-        raise FleetRefusedError(
-            FleetRefusalType.NO_BASELINE_FOR_ROLE,
-            f"{role} {stance.value} has no persona file {setup.persona}",
-        )
-    try:
-        persona = parse_persona(setup.persona.rsplit("/", 1)[-1], text, roles)
-    except PersonaRefusedError as error:
-        raise FleetRefusedError(FleetRefusalType.NO_BASELINE_FOR_ROLE, str(error)) from error
-    if persona.role != role or persona.stance is not stance:
-        raise FleetRefusedError(
-            FleetRefusalType.NO_BASELINE_FOR_ROLE,
-            f"{setup.persona} is for {persona.key}, not {role}.{stance.value}",
-        )
+    persona = member.persona
+    hire = catalogue.hires[persona.persona_id]
     return PlannedAgent(
-        role=role,
-        stance=stance,
-        name=f"{programme} {role} {stance.value}",
-        setup_id=setup_id(company_id, programme, role, stance.value),
-        paperclip_role=entry.paperclip_role,
-        runtime=entry.runtime,
-        model=entry.model,
-        adapter_config=entry.adapter_config,
-        persona_file=setup.persona,
+        persona_id=persona.persona_id,
+        title=persona.title,
+        role=persona.role,
+        stance=persona.stance,
+        reports_to=persona.reports_to,
+        name=f"{programme} {persona.persona_id}",
+        setup_id=setup_id(company_id, programme, "hire", persona.persona_id),
+        paperclip_role=hire.paperclip_role,
+        runtime=catalogue.runtime,
+        model=persona.model,
+        adapter_config=catalogue.adapter_config,
+        persona_file=f"{LIBRARY_DIR}{persona.file_name}",
         persona_version=persona.version,
         persona_text=persona.content,
         persona_hash=persona.content_hash,
-        skills=setup.skills_from_role,
-        budget_monthly_cents=entry.card.budget_monthly_cents,
-        rung=entry.card.rung,
-        card_digest=card.digest(),
+        skills=member.skills,
+        budget_monthly_cents=hire.budget_monthly_cents,
+        rung=catalogue.rung,
     )
 
 

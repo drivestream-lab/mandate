@@ -26,3 +26,4 @@ _.TEST_4  # in use: chosen by value from MANDATE_JOURNEY_TEST_APP (journey_suppo
 
 # No caller today; owned by a later task that owns the file.
 _.too_large  # desk_service DeskChanges: no reader; owner W2-R3 (desks and forge rewrite)
+_.brief_body  # gate_models OpenedGate: no reader since the non-merge questions went; owner W2-R5 (gate opening and brief purge)

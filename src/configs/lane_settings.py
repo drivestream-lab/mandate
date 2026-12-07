@@ -31,6 +31,7 @@ class LaneSettings(BaseSettings):
     catalogue_file: Path = Field(
         default=Path(__file__).resolve().parents[2] / "fleet" / "catalogue.yaml"
     )
+    personas_dir: Path = Field(default=Path(__file__).resolve().parents[2] / "personas")
     policy_version: str = Field(default="0.1.0", min_length=1)
     forge_policy_file: Path = Field(
         default=Path(__file__).resolve().parents[2] / "policy" / "forge.yaml"

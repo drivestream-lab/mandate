@@ -49,6 +49,7 @@ from src.models.workflow_activity_models import (
     LaneStateResult,
 )
 from tests.journeys.hire_a_role.support import role_service
+from src.engine.lane.lane_rules import LaneRefusedError
 from tests.journeys.sign_a_gate.support import STAMP, Services
 
 
@@ -59,7 +60,10 @@ class JourneyRoster:
         self._agents = agents
 
     async def agent_id(self, programme: str, role: str, stance: str) -> str:
-        return self._agents[(role, stance)]
+        found = self._agents.get((role, stance))
+        if found is None:
+            raise LaneRefusedError(f"the journey hired no {role} {stance}")
+        return found
 
 
 _AUTHORITY = Path(__file__).resolve().parents[3] / "policy" / "delivery-authority.yaml"

@@ -1,6 +1,7 @@
-"""Registering the sandbox programme enrols the PM-lane fleet in a real Paperclip company: exact
-personas, lane skills only, least rights read back, the hires recorded, then switched on. A second
-registration changes nothing."""
+"""Registering the sandbox programme enrols the ten hired personas in a real Paperclip company:
+exact persona text, the catalogue's pinned skills only, each member reporting to its persona's
+superior, least rights read back, the hires recorded, then switched on. A second registration
+changes nothing."""
 
 import json
 from pathlib import Path
@@ -9,10 +10,11 @@ import pytest
 import yaml
 
 from src.business_services.programmes.programme_readiness_service import ProgrammeReadinessService
+from src.engine.personas.persona_rules import parse_persona
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_company_client import company_client
 from src.infra_services.postgres_service import PostgresService
-from src.models.fleet_models import OnboardingStateType, RegisterProgrammeRequest
+from src.models.fleet_models import Catalogue, OnboardingStateType, RegisterProgrammeRequest
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
 from src.models.ledger_models import StoredLedgerEntry
 from src.models.role_models import RoleAssignment
@@ -31,8 +33,13 @@ _PERSONAS = _ROOT / "personas"
 
 def _shared_persona() -> str:
     """The team practice every agent is given after its own persona, as the catalogue names it."""
-    catalogue = yaml.safe_load((_ROOT / "fleet" / "catalogue.yaml").read_text(encoding="utf-8"))
-    return (_ROOT / str(catalogue["shared_persona"])).read_text(encoding="utf-8")
+    return (_ROOT / _catalogue().team_practice).read_text(encoding="utf-8")
+
+
+def _catalogue() -> Catalogue:
+    return Catalogue.model_validate(
+        yaml.safe_load((_ROOT / "fleet" / "catalogue.yaml").read_text(encoding="utf-8"))
+    )
 
 
 _HOLDER = "harness-user"
@@ -59,52 +66,50 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         assert runs and record.state is OnboardingStateType.REGISTERING
         done = await service.run(record.onboarding_id)
         assert done.state is OnboardingStateType.READY, (done.reason, done.detail)
-        assert set(done.agent_ids) == {
-            "delivery-coordinator",
-            "delivery-coordinator.coordinator",
-            "product-manager.builder",
-            "product-manager.challenger",
-            "intent-decider.decider",
-        }
+        hires = _hires()
+        assert set(done.agent_ids) == {"delivery-coordinator", *hires}
+        assert len(hires) == 10
 
-        # Personas are the reviewed files, byte for byte; skills are the lane's, nothing else.
-        wanted = {
-            "product-manager.builder": (
-                "product-manager.builder.md",
-                {"write-outline", "write-prd"},
-            ),
-            "product-manager.challenger": ("product-manager.challenger.md", {"run-readiness"}),
-            "intent-decider.decider": ("intent-decider.md", {"sign-gate"}),
-        }
-        for key, (file_name, skills) in wanted.items():
+        # Personas are the reviewed files, byte for byte; skills are the catalogue's, nothing
+        # else; every member but the coordinator holds the least rights.
+        for key, (persona_id, skills) in hires.items():
             agent_id = done.agent_ids[key]
             live = await paperclip.instructions(agent_id, "AGENTS.md")
             assert live is not None
-            persona = (_PERSONAS / file_name).read_text(encoding="utf-8")
+            persona = (_PERSONAS / "library" / f"{persona_id}.md").read_text(encoding="utf-8")
             assert live.content == f"{persona.rstrip()}\n\n{_shared_persona()}"
             held = await paperclip.agent_skills(agent_id)
             assert {e.key.rsplit("/", 1)[-1] for e in held.entries if e.desired} == skills
             agent = await paperclip.agent(agent_id)
             assert agent is not None
             assert agent.status != "paused", "the fleet is switched on"
+            assigns = key == "delivery-coordinator.coordinator"
             assert (
                 agent.permissions.can_create_agents,
                 agent.permissions.can_create_skills,
                 agent.permissions.can_assign_tasks,
-            ) == (False, False, False)
+            ) == (False, False, assigns)
             granted = {g.permission_key for g in agent.access.grants}
             assert not granted & {
                 "agents:configure",
                 "skills:create",
                 "agents:suggest-changes",
                 "skills:suggest-changes",
-                "tasks:assign",
             }
+            assert ("tasks:assign" in granted) is assigns
             flags = (await paperclip.interactions(agent_id)).effective
             assert (flags.can_assign_tasks_to_agents, flags.can_configure_other_agents) == (
-                False,
+                assigns,
                 False,
             )
+
+        # The org follows the personas: each member reports to the persona it names.
+        by_persona = {persona_id: done.agent_ids[key] for key, (persona_id, _) in hires.items()}
+        for key, (persona_id, _) in hires.items():
+            above = _reports_to(persona_id)
+            member = await paperclip.agent(done.agent_ids[key])
+            assert member is not None
+            assert member.reports_to == by_persona.get(above), (persona_id, above)
 
         # The Delivery Coordinator assigns and nothing else; its key is stored and nowhere else.
         coordinator = await paperclip.agent(done.agent_ids["delivery-coordinator"])
@@ -144,12 +149,9 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
             i for i, t in enumerate(types) if t == "decision"
         )
         assigned = await _assignments(services, {_HOLDER})
-        assert sorted(a.role for a in assigned) == [
-            "delivery-coordinator",
-            "intent-decider",
-            "product-manager",
-            "product-manager",
-        ]
+        assert sorted(a.role for a in assigned) == sorted(
+            _frontmatter(persona_id)["role"] for persona_id, _ in hires.values()
+        )
 
         # A second registration with no drift reconciles and changes nothing: no repair is
         # recorded, no new hire, no second fleet_enrolled, and the agents are the same agents.
@@ -165,6 +167,30 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         assert again_state is not None and again_state.agent_ids == done.agent_ids
     finally:
         await paperclip.close()
+
+
+def _frontmatter(persona_id: str) -> dict[str, str]:
+    text = (_PERSONAS / "library" / f"{persona_id}.md").read_text(encoding="utf-8")
+    persona = parse_persona(f"{persona_id}.md", text)
+    return {
+        "role": persona.role,
+        "stance": persona.stance.value,
+        "reports_to": persona.reports_to,
+    }
+
+
+def _reports_to(persona_id: str) -> str:
+    return _frontmatter(persona_id)["reports_to"]
+
+
+def _hires() -> dict[str, tuple[str, set[str]]]:
+    """The agent key of each hire of the catalogue (its persona's role and stance), with the
+    persona and the skills the catalogue gives it."""
+    found: dict[str, tuple[str, set[str]]] = {}
+    for persona_id, setup in _catalogue().hires.items():
+        info = _frontmatter(persona_id)
+        found[f"{info['role']}.{info['stance']}"] = (persona_id, set(setup.skills))
+    return found
 
 
 async def _entries(services: Services) -> list[StoredLedgerEntry]:

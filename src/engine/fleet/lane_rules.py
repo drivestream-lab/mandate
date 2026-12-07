@@ -23,7 +23,6 @@ class HarnessProfile(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     profile: str
-    requirements_skills: tuple[str, ...]
 
 
 class SkillsPin(BaseModel):
@@ -146,6 +145,21 @@ def derive_lane(
                 f"{lane_entry.role} is on the lane of {kind} but is not a role of the contract",
             )
     return Lane(kind=kind, entries=tuple(entries))
+
+
+def skill_roles(workflow: WorkflowDefinition) -> dict[str, frozenset[str]]:
+    """Each skill of the workflow and the roles that run it: the role of a step or review block,
+    the decider of a gate that runs the skill, in every kind's graph and every nested body."""
+    found: dict[str, set[str]] = {}
+    for _, kind in sorted(workflow.kinds.items()):
+        for sequence in _sequences(kind.graph):
+            for block in sequence:
+                if block.skill is None:
+                    continue
+                role = block.decider if block.block == "gate" else block.role
+                if role is not None:
+                    found.setdefault(block.skill, set()).add(role)
+    return {skill: frozenset(roles) for skill, roles in found.items()}
 
 
 def _sequences(

@@ -82,10 +82,6 @@ class SeparationType(StrEnum):
     DECISION_KIND = "decision_kind"
 
 
-class ReportingLines(_Policy):
-    default: str = Field(min_length=1)
-
-
 class CoordinatorAuthority(_Policy):
     decides: tuple[EscalationActionKeyType, ...] = ()
     recommends_only: tuple[EscalationActionKeyType, ...] = ()
@@ -134,7 +130,6 @@ class DeliveryAuthority(_Policy):
     person. Mandate enforces it; it bounds judgement and holds none."""
 
     version: str = Field(min_length=1)
-    reports_to: ReportingLines
     questions: QuestionPolicy
     escalation: EscalationPolicy
     merges: MergePolicy

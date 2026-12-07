@@ -238,3 +238,18 @@ _.monthly_limit_cents
 # src/models/signoff_models.py
 _.MANNEQUIN
 _.ORGANIZATION
+
+# src/models/persona_models.py (members read by value from a persona's frontmatter)
+_.JUDGE
+_.ENGINEERING
+_.QUALITY
+_.PLATFORM
+_.OPERATIONS
+_.SECURITY
+_.DELIVERY
+_.SENIOR
+_.LEAD
+_.PRINCIPAL
+
+# src/models/paperclip_models.py (a field of Paperclip's question payload)
+_.resolved_by_user_id

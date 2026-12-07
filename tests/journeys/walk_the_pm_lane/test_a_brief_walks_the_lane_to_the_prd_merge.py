@@ -116,7 +116,7 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
     ).producers(UUID(item))
     assert producers == {
         lane.agents[("product-manager", "builder")],
-        lane.agents[("product-manager", "challenger")],
+        lane.agents[("product-manager", "judge")],
     }
     ref = PullRequestRef(repo=META_REPO, number=done.pr_number or 0)
     snapshot = await github_app.read_pull_request(ref)

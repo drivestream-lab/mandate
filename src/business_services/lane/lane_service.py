@@ -120,7 +120,8 @@ from src.models.contract_models import (
     WorkflowNode,
     WorkflowNodeType,
 )
-from src.models.fleet_models import Catalogue
+from src.engine.fleet.plan_rules import HiredMember, hired_members
+from src.models.fleet_models import Catalogue, FleetRefusedError
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import PullRequestRef, UntrustedItem, UntrustedSourceType
 from src.models.kernel_models import VersionStamp
@@ -224,7 +225,7 @@ class LaneService(BaseBusinessService):
         self._wiring = wiring
         self._desks = desks
         self._settings = settings if settings is not None else LaneSettings.get_instance()
-        self._catalogue: Catalogue | None = None
+        self._members: tuple[HiredMember, ...] | None = None
         self._policy: ForgePolicy | None = None
         self._authority_policy: DeliveryAuthority | None = None
         self._unreadable: set[str] = set()
@@ -1196,16 +1197,17 @@ class LaneService(BaseBusinessService):
         """A hired agent of the node's lane personas (the decisions' owners) who is not the asker:
         (role, stance, agent id)."""
         lane = pin.contract.lanes.get(node.lane or "")
-        catalogue = self._load_catalogue()
+        members = self._hired_members()
         for role in lane.personas if lane else ():
-            spec = catalogue.roles.get(role)
-            for stance in spec.stances if spec else {}:
+            for member in members:
+                if member.role != role:
+                    continue
                 try:
-                    agent = await self._roster.agent_id(state.programme, role, stance.value)
+                    agent = await self._roster.agent_id(state.programme, role, member.stance.value)
                 except LaneRefusedError:
                     continue
                 if agent != asker:
-                    return role, stance.value, agent
+                    return role, member.stance.value, agent
         return None
 
     async def _exhausted(
@@ -1496,21 +1498,28 @@ class LaneService(BaseBusinessService):
         roles = [e.role for e in lane.entries if e.skill == skill]
         if not roles:
             raise LaneRefusedError(f"no role runs {skill} on this lane")
-        catalogue = self._load_catalogue()
-        for role in roles:
-            spec = catalogue.roles.get(role)
-            if spec is None:
-                continue
-            for stance, entry in spec.stances.items():
-                if skill in entry.skills_from_role:
-                    return role, stance.value
-        raise LaneRefusedError(f"the catalogue gives {skill} to no stance")
+        for member in self._hired_members():
+            if member.role in roles and skill in member.skills:
+                return member.role, member.stance.value
+        raise LaneRefusedError(f"the hiring list gives {skill} to no member")
 
-    def _load_catalogue(self) -> Catalogue:
-        if self._catalogue is None:
-            path = self._settings.catalogue_file
-            self._catalogue = Catalogue.model_validate(yaml.safe_load(path.read_text("utf-8")))
-        return self._catalogue
+    def _hired_members(self) -> tuple[HiredMember, ...]:
+        """The hiring list read against the persona library, once."""
+        if self._members is None:
+            catalogue = Catalogue.model_validate(
+                yaml.safe_load(self._settings.catalogue_file.read_text("utf-8"))
+            )
+            root = self._settings.personas_dir
+            texts = {
+                f"personas/{path.relative_to(root)}": path.read_bytes().decode("utf-8")
+                for path in sorted(root.glob("library/*.md"))
+                if path.name != "README.md"
+            }
+            try:
+                self._members = hired_members(catalogue, texts)
+            except FleetRefusedError as refused:
+                raise LaneRefusedError(str(refused)) from refused
+        return self._members
 
     def _allowed_stamp(self, pin: PinnedContract, state: LaneState, role: str) -> AllowedStamp:
         """What a gate call's stamp may carry, from the pin and the item: the skill's version is the

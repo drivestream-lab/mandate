@@ -52,7 +52,6 @@ def _enrolled(role: str = "product-manager", agent_id: str = "agent-1") -> Store
                 model="m",
                 persona_hash="4" * 64,
                 skills_digest="5" * 64,
-                card_digest="6" * 64,
                 hire_digest="7" * 64,
             ),
         ),
@@ -84,7 +83,7 @@ def _hire(
         choice="hire",
         reasons=("enrolled",),
         evidence=(
-            EvidenceReference(kind="role-card", reference=f"{role}@v1", digest="a" * 64),
+            EvidenceReference(kind="persona", reference=f"{role}@0.1.0", digest="a" * 64),
             *(
                 (
                     EvidenceReference(
@@ -118,6 +117,7 @@ def test_an_enrolment_hire_places_the_agent_with_no_configured_holders() -> None
     assert [(a.agent_id, a.programme, a.role) for a in placed] == [
         ("agent-1", "alpha", "product-manager")
     ]
+    assert placed[0].card_digest is None  # a persona has no role card
 
 
 def test_it_places_nobody_unless_its_enrolment_is_ready_on_that_programme_by_that_person() -> None:

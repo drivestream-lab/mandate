@@ -27,7 +27,6 @@ from src.models.signoff_models import MANDATE_ACTOR
 from tests.journeys.hire_a_role.support import (
     candidate_agent,
     card_for,
-    contract_roles,
     hire,
     proposal_for,
     role_service,
@@ -133,15 +132,8 @@ async def decide_hire(
 ) -> str | None:
     """Put the agent to the board user for the role and record the answer (hire or decline)."""
     proposal = proposal_for(agent, role_cards()[role], programme=programme.config.programme_slug)
-    return await hire(
-        role_service(services),
-        proposal,
-        contract_roles(),
-        desk,
-        paperclip,
-        board_user,
-        answer,
-    )
+    assert answer == HIRE_OPTION
+    return await hire(role_service(services), proposal, board_user)
 
 
 def assignment_watch(

@@ -1,45 +1,28 @@
-"""Shared pieces of the hiring journeys: the contract's roles, role cards and a real hiring."""
+"""Shared pieces of the role journeys: role cards, real candidate agents, and a recorded hire."""
 
-import os
-import subprocess
+import hashlib
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 
-from src.business_services.roles.role_service import (
-    RoleService,
-    hiring_question_id,
-    read_contract_roles,
-)
+from src.business_services.roles.role_service import HIRE_OPTION, RoleService
 from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
-from src.infra_services.paperclip_service import PaperclipService
 from src.models.gate_models import GateClassType
-from src.models.ledger_models import RungType
-from src.models.role_models import ContractRoles, HiringProposal, RoleBudget, RoleCard
+from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
+from src.models.role_models import RoleBudget, RoleCard
 from tests.journeys.sign_a_gate.conftest import BoardUser
-from tests.journeys.sign_a_gate.support import STAMP, ScriptedRole, Services
+from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.test_agents.conftest import AgentDesk
 
-CONTRACT_COMMIT = "3a49701611845681cb1aa2f3d7799a368c1da271"
-"""The commit prayog-skills v3.0.0-rc.5 points to; the tag itself can move."""
-CARD_COMMIT = "e" * 40
 _CANDIDATES: dict[tuple[str, str], str] = {}
 
 
-def contract_roles() -> ContractRoles:
-    """The roles of the delivery contract at its pinned commit, read from the prayog-skills clone."""
-    clone = Path(
-        os.environ.get(
-            "MANDATE_PRAYOG_SKILLS_DIR",
-            str(Path.home() / "workspace" / "drivestream-lab" / "prayog-skills"),
-        )
-    )
-    shown = subprocess.run(
-        ["git", "-C", str(clone), "show", f"{CONTRACT_COMMIT}:delivery-contract.yaml"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return read_contract_roles(shown.stdout)
+@dataclass(frozen=True)
+class HireRequest:
+    """An agent to hire into a card's role on a programme."""
+
+    agent_id: str
+    card: RoleCard
+    programme: str
 
 
 def candidate_agent(desk: AgentDesk, name: str) -> str:
@@ -63,51 +46,39 @@ def card_for(role: str, version: int = 1, gates: tuple[GateClassType, ...] = ())
     )
 
 
-def proposal_for(
-    agent_id: str, card: RoleCard, programme: str = "alpha", proposer: str = "lead-agent"
-) -> HiringProposal:
-    return HiringProposal(
-        programme=programme,
-        agent_id=agent_id,
-        agent_name="Candidate",
-        proposer=proposer,
-        card=card,
-        card_commit=CARD_COMMIT,
-        reason="The programme needs this role filled",
-        rung=RungType.L0,
-    )
+def proposal_for(agent_id: str, card: RoleCard, programme: str = "alpha") -> HireRequest:
+    return HireRequest(agent_id=agent_id, card=card, programme=programme)
 
 
 def role_service(services: Services) -> RoleService:
-    return RoleService(
-        services.postgres,
-        services.non_merge,
-        services.ledger,
-        services.repository,
-        FleetRepository(),
-    )
+    return RoleService(services.postgres, services.ledger, services.repository, FleetRepository())
 
 
-async def hire(
-    service: RoleService,
-    proposal: HiringProposal,
-    roles: ContractRoles,
-    desk: AgentDesk,
-    paperclip: PaperclipService,
-    board_user: BoardUser,
-    answer: str,
-) -> str | None:
-    """Ask the hiring question for real, have the board user answer it, and record the answer."""
-    opened, question = await service.open_hiring(
-        proposal, roles, ScriptedRole(desk), paperclip, STAMP
+async def hire(service: RoleService, request: HireRequest, board_user: BoardUser) -> str:
+    """The board user, a person, hires the agent: their decision is written to the ledger as the
+    hire of the card's role, the way the ledger reads who is hired where."""
+    card = request.card
+    record = DecisionRecord(
+        actor=board_user.user_id,
+        role=f"hired:{request.programme}:{card.role}",
+        rung=RungType.L0,
+        options_offered=(DecisionOption(option_id=HIRE_OPTION, description="Hire the agent"),),
+        choice=HIRE_OPTION,
+        reasons=("decided by the board user",),
+        evidence=(
+            EvidenceReference(
+                kind="role-card", reference=f"{card.role}@v{card.version}", digest=card.digest()
+            ),
+            EvidenceReference(
+                kind="hiring-request",
+                reference=request.agent_id,
+                digest=hashlib.sha256(request.agent_id.encode()).hexdigest(),
+            ),
+        ),
+        target_version=request.agent_id,
+        workflow_version="hiring/1",
+        model_version="recorded-from-source",
+        decided_at=datetime.now(UTC),
     )
-    board_user.answer(question.issue_id, question.id, hiring_question_id(proposal), answer)
-    answered = await service.read_question(paperclip, question)
-    return await service.record_hiring(
-        proposal,
-        opened.gate_id,
-        answered,
-        frozenset({board_user.user_id}),
-        datetime.now(UTC),
-        STAMP,
-    )
+    await service.record_enrolment(record, STAMP)
+    return HIRE_OPTION

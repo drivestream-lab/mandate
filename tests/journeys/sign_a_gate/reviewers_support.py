@@ -21,7 +21,7 @@ from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceRef
 from src.models.reviewers_models import ReviewersProgramme
 from src.models.role_models import RoleCard
 from src.models.signoff_models import MANDATE_ACTOR
-from tests.journeys.hire_a_role.support import candidate_agent, card_for, contract_roles, hire
+from tests.journeys.hire_a_role.support import candidate_agent, card_for, hire
 from tests.journeys.hire_a_role.support import proposal_for, role_service
 from tests.journeys.sign_a_gate.conftest import BoardUser, OWNER, REPO
 from tests.journeys.sign_a_gate.support import STAMP, Services
@@ -108,15 +108,7 @@ async def hired_agent(
     """A real Paperclip agent hired into the card's role on the sandbox programme, decided by
     the board user as a person."""
     agent = candidate_agent(desk, name)
-    await hire(
-        role_service(services),
-        proposal_for(agent, card, PROGRAMME),
-        contract_roles(),
-        desk,
-        paperclip,
-        board_user,
-        "hire",
-    )
+    await hire(role_service(services), proposal_for(agent, card, PROGRAMME), board_user)
     return agent
 
 

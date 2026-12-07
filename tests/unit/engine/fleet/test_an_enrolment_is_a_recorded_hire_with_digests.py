@@ -13,12 +13,11 @@ from src.engine.fleet.hire_rules import (
 from src.engine.fleet.plan_rules import input_digest, persona_held, plan_fleet, setup_id
 from src.models.ledger_models import DecisionRecord
 from tests.unit.engine.fleet.fleet_support import (
-    PINNED_SKILLS,
-    PROFILE,
-    ROLES,
     catalogue,
     lane,
     personas,
+    roles,
+    workflow,
 )
 
 pytestmark = pytest.mark.req("REQ-05")
@@ -31,17 +30,15 @@ def _decision(onboarding: str = "o-1", at: datetime | None = None) -> DecisionRe
         catalogue(),
         "a" * 64,
         lane(),
-        ROLES,
-        PINNED_SKILLS,
-        PROFILE,
+        roles(),
+        workflow(),
         personas(),
     )
-    agent = plan.agents[0]
+    agent = next(a for a in plan.agents if a.persona_id == "product-manager")
     return enrolment_decision(
         "mandate-sandbox",
         agent,
         "agent-1",
-        plan.cards[agent.role],
         "c" * 40,
         skills_digest({"write-outline": {"SKILL.md": "text"}}),
         "harness-user",
@@ -50,13 +47,13 @@ def _decision(onboarding: str = "o-1", at: datetime | None = None) -> DecisionRe
     )
 
 
-def test_the_hire_names_role_agent_persona_skills_card_model_and_rung() -> None:
+def test_the_hire_names_role_agent_persona_skills_model_and_rung() -> None:
     record = _decision()
     assert record.role == hired_role_key("mandate-sandbox", "product-manager")
     assert record.choice == "hire"
     assert record.target_version == "agent-1"
     assert record.model_version == "claude-sonnet-5-5"  # the PM role runs on Sonnet (KD, 5 Dec)
-    assert {e.kind for e in record.evidence} == {"role-card", "persona", "skills", "enrolment"}
+    assert {e.kind for e in record.evidence} == {"persona", "skills", "enrolment"}
     assert record.actor == "harness-user"
 
 
@@ -85,6 +82,6 @@ def test_the_hire_digest_does_not_depend_on_when_it_was_decided() -> None:
 
 
 def test_the_same_programme_in_another_company_has_other_agent_ids() -> None:
-    one = setup_id("company-1", "mandate-sandbox", "product-manager", "builder")
-    assert one == setup_id("company-1", "mandate-sandbox", "product-manager", "builder")
-    assert one != setup_id("company-2", "mandate-sandbox", "product-manager", "builder")
+    one = setup_id("company-1", "mandate-sandbox", "hire", "product-manager")
+    assert one == setup_id("company-1", "mandate-sandbox", "hire", "product-manager")
+    assert one != setup_id("company-2", "mandate-sandbox", "hire", "product-manager")
