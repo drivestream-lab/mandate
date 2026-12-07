@@ -27,3 +27,10 @@ class DeskSettings(BaseSettings):
         default="https://github.com",
         description="Where the programme repos are cloned from: <remote_base>/<owner>/<repo>.git",
     )
+    meta_profile: str | None = Field(
+        default=None,
+        description=(
+            "The pin's profile whose desk is the meta repo's (the pm lane); any other profile "
+            "a workflow node names is a service repo's. Unset refuses every node desk."
+        ),
+    )
