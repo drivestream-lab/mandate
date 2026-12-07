@@ -10,12 +10,14 @@ Mandate replaces a human delivery team with agent team members, hired per progra
 
 W2 proves the walk is possible and interactive: a brief in Paperclip becomes an outline, a PRD merged into `mandate-sandbox-meta` develop, and a spec merged into `mandate-sandbox-svc` develop, with members asking and answering each other on Paperclip issues. Paper quality, prompts and models are polish for later (KD).
 
-## 2. How Mandate reads the pin
+## 2. How Mandate uses the pin
+
+The product is the org (members, personas, policy, Mandate). prayog-skills is the org's toolkit, leveraged, not relied on (KD, 7 Dec 2026): skills are the members' playbook, the scripts are ready-made judges, the YAML is the map of the walk. Where the pin is silent, awkward or blocking, Mandate decides and builds its own as a declared override; upstream issues are optional contributions, never blockers.
 
 1. **The "person walking" in the skills is us.** Where the pin stops for a person (`dispatch: manual` on 12 of 15 dispatch points; `authorization: explicit` on `prd-pr-action`), `policy/delivery-authority.yaml` says which member takes the call.
 2. **Skills are used, not obeyed blindly.** Members follow `SKILL.md` ("Agents: read this file and follow it", every skill, lines 12 to 16). Where Mandate departs from a skill on purpose, it is a **declared override** in the policy file, recorded in the ledger each time it applies, and listed in section 7.
-3. **Mandate judges nothing itself.** Steps and gates are judged by the pin's scripts (`check.py`, `attest.py`), run with `python3 -I` in the desk. Mandate only refuses where a skill rule has no script. Pin gaps go upstream as issues.
-4. **No pin value in `src/`.** Nodes, kinds, gates, roles, paths, labels, outcomes and protected paths are read from `delivery-contract.yaml` and `workflow.yaml`; the baseline stays at zero.
+3. **Mandate judges no content.** Where a pin script fits (`check.py`, `attest.py`, `board_plan.py`), Mandate uses it, run with `python3 -I` in the desk, rather than rebuilding it. Where none fits, Mandate's own typed rules decide (section 7).
+4. **No pin value in `src/`.** Nodes, kinds, gates, roles, paths, labels, outcomes and protected paths are read from `delivery-contract.yaml` and `workflow.yaml`; the baseline stays at zero. This protects the org when the toolkit changes; unknown input stops (ER-09).
 
 ## 3. The org
 
@@ -194,7 +196,7 @@ The pin has an advisory `outline` gate (workflow.yaml:506-514; `recorded_decisio
 | `overrides` | list of every declared override, each with the pin rule it departs from | 2.2 |
 | `reports_to` | removed; from persona frontmatter | persona-first |
 
-## 7. Declared overrides and Mandate's own additions
+## 7. Declared overrides and Mandate's own rules
 
 | Item | Pin says | Mandate does |
 |---|---|---|
