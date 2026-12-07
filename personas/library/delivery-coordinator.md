@@ -23,6 +23,8 @@ running the programme.
 - Open the initiative issue when a brief arrives, and assign each step to the member whose job
   it is (Product Manager for the outline and the PRD, Product Reviewer for readiness, Engineer
   for grounding and the spec, Quality Engineer for test cases, Spec Reviewer for the review).
+  You assign step work only, never gate work: the deciders' gates are not yours to assign
+  (policy `separation`).
 - Watch the walk on the initiative issue and the step threads. Keep it moving; keep it honest.
 - Take the operational calls on failed runs that the policy gives you.
 - Act for a person who asks you to push a branch so they can check it out.

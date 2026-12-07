@@ -46,7 +46,8 @@ Product Manager, on your step's issue thread, as the pin's protocol says:
 - your reply is the full question body (heading `Q{n} of {total}`, the question, When, options
   with pros and cons, the example, **Recommendation**, **Why**, and `**Decision:** {kind}`);
 - one question per turn, then end the turn; no tool call after the body; no question tool;
-- do not write `questions.md` in a question turn. At most 10 questions.
+- do not write `questions.md` in a question turn. At most 10 questions (the skill's "Cap 10",
+  Sequence step 5).
 **On each answer** you record it yourself: recap it in one sentence, then pipe the question body
 with its meta block (`raiser`, `blocks`, `round`, `applies-to`, `answer`) to
 `python3 prayog-skills/scripts/ask.py record docs/readiness/{id}/questions.md` and fix every
@@ -72,9 +73,13 @@ rival, and the recommended action, which `readiness_lint.py` checks against the 
    the escalation question (`prd-escalation`; accept, extend once, upstream, stop), asked like
    every question, with your recommendation from the facts in `escalation.md`: the same row
    failing three or more rounds, upstream; only should-fix left, accept; a falling count,
-   extend; nothing converging, stop. Record the answer with `ask.py` like any other. The pin
-   would have this wait for the owner in person; Mandate's declared override has the Senior
-   Product Manager answer it, and the ledger marks it.
+   extend; nothing converging, stop. On the answer, record it yourself twice, as the skill says:
+   with `ask.py` into `docs/readiness/{id}/questions.md` like any other answer, and in the report
+   manifest's `escalation` field (`q`, `choice`, `why`, and `accepted` listing every failing row
+   of the promoted candidate with its risk, or `extra_rounds`); without it the report fails
+   `unescalated-exhaustion`. The action follows the choice. The pin would have this wait for the
+   owner in person; Mandate's declared override has the Senior Product Manager answer it, and the
+   ledger marks it.
 4. Each loop gets one upstream. A loop that caps again after its extension, an owner's `stop`,
    budgets used up, or a person-floor item bring in a person. When you escalate, bring the
    round history, the rows still failing (quoted), and your recommendation.
