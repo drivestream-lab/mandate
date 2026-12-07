@@ -49,6 +49,8 @@ class ScriptRun(BaseModel):
     exit_code: int
     stdout: str
     stderr: str
+    truncated: bool = False
+    """Output beyond the cap was dropped: what remains is not the whole of what the script said."""
 
 
 class CheckVerdictType(StrEnum):
@@ -92,7 +94,7 @@ class CheckResult(BaseModel):
 
 class CheckExpectation(BaseModel):
     """What Mandate asked for, from the pinned contract: the node it ran, the item, and what the
-    node declares (`kind`, `validator`, the keys of its `outcomes`; none given means unchecked)."""
+    node declares (`kind`, `validator` and the keys of its `outcomes`, which must be given)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -100,7 +102,7 @@ class CheckExpectation(BaseModel):
     id: str
     kind: str
     validator: str
-    outcomes: frozenset[str] | None = None
+    outcomes: frozenset[str]
 
 
 class AttestStamp(BaseModel):

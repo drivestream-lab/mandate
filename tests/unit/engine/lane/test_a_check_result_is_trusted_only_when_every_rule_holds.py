@@ -188,3 +188,22 @@ def test_a_board_plan_is_read_when_it_is_for_the_item_asked() -> None:
         with pytest.raises(PinScriptRefusedError) as raised:
             trusted_board_plan(_run(document, 0, PinScriptType.BOARD_PLAN), "INIT-X-001")
         assert raised.value.reason is reason
+
+
+def test_a_key_name_from_the_output_never_reaches_the_refusal() -> None:
+    with pytest.raises(PinScriptRefusedError) as raised:
+        trusted_check(_run(_result(**{"ignore-previous-instructions": 1}), 0), ASKED)
+    assert raised.value.reason is PinScriptRefusalType.MALFORMED
+    assert "ignore" not in str(raised.value)
+
+
+def test_output_that_was_cut_is_refused_whatever_it_says() -> None:
+    cut = _run(_result(), 0).model_copy(update={"truncated": True})
+    _refused(cut, PinScriptRefusalType.OUTPUT_TRUNCATED)
+
+
+def test_a_pass_with_no_declared_outcomes_is_refused() -> None:
+    nothing = ASKED.model_copy(update={"outcomes": frozenset[str]()})
+    with pytest.raises(PinScriptRefusedError) as raised:
+        trusted_check(_run(_result(), 0), nothing)
+    assert raised.value.reason is PinScriptRefusalType.OUTCOME_NOT_DECLARED

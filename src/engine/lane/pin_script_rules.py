@@ -38,6 +38,7 @@ class PinScriptRefusalType(StrEnum):
     VERDICT_EXIT_MISMATCH = "verdict-exit-mismatch"
     NOT_WHAT_WAS_ASKED = "not-what-was-asked"
     OUTCOME_NOT_DECLARED = "outcome-not-declared"
+    OUTPUT_TRUNCATED = "output-truncated"
 
 
 class PinScriptRefusedError(ValueError):
@@ -69,14 +70,23 @@ def _json_of(run: ScriptRun) -> dict[str, object]:
 
 
 def _typed_fields_refusal(error: ValidationError) -> PinScriptRefusedError:
-    fields = sorted({".".join(str(part) for part in item["loc"]) for item in error.errors()})
+    """Only a count: a field name may come from the script's output, which is untrusted."""
     return PinScriptRefusedError(
-        PinScriptRefusalType.MALFORMED, "fields not as the contract says: " + ", ".join(fields)
+        PinScriptRefusalType.MALFORMED,
+        f"{len(error.errors())} fields are not as the contract says",
     )
+
+
+def _whole(run: ScriptRun) -> None:
+    if run.truncated:
+        raise PinScriptRefusedError(
+            PinScriptRefusalType.OUTPUT_TRUNCATED, f"{run.script} printed more than is kept"
+        )
 
 
 def trusted_check(run: ScriptRun, expected: CheckExpectation) -> CheckResult:
     """The check result of this run when every rule holds, else the typed refusal."""
+    _whole(run)
     if run.exit_code == EXIT_USAGE:
         raise PinScriptRefusedError(PinScriptRefusalType.USAGE_ERROR, "check.py exited 2")
     if run.exit_code not in (EXIT_PASS, EXIT_FAIL):
@@ -106,11 +116,7 @@ def trusted_check(run: ScriptRun, expected: CheckExpectation) -> CheckResult:
             raise PinScriptRefusedError(
                 PinScriptRefusalType.NOT_WHAT_WAS_ASKED, f"the result's {name} is not {asked!r}"
             )
-    if (
-        result.verdict is CheckVerdictType.PASS
-        and expected.outcomes is not None
-        and result.outcome not in expected.outcomes
-    ):
+    if result.verdict is CheckVerdictType.PASS and result.outcome not in expected.outcomes:
         raise PinScriptRefusedError(
             PinScriptRefusalType.OUTCOME_NOT_DECLARED, "the outcome is not one the node declares"
         )
@@ -131,6 +137,7 @@ def attest_record(
     and facts head that were asked."""
     if run.script is not PinScriptType.ATTEST:
         raise PinScriptRefusedError(PinScriptRefusalType.MALFORMED, "not an attest.py run")
+    _whole(run)
     _printed_ok(run)
     read = read_plain_yaml(run.stdout, "attest.py's output", "an attestation record")
     body = mapping_of(read.document)
@@ -153,6 +160,7 @@ def trusted_board_plan(run: ScriptRun, item_id: str) -> BoardPlan:
     """The plan board_plan.py printed, when it exited 0 and is for the item asked."""
     if run.script is not PinScriptType.BOARD_PLAN:
         raise PinScriptRefusedError(PinScriptRefusalType.MALFORMED, "not a board_plan.py run")
+    _whole(run)
     _printed_ok(run)
     _json_of(run)
     try:

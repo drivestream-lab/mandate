@@ -8,7 +8,9 @@ engine's pin-script rules decide whether to trust it.
 """
 
 import asyncio
+import contextlib
 import os
+import signal
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -101,28 +103,48 @@ class SubprocessPinScripts(BaseInfraService):
             env["GH_TOKEN"] = token
         return env
 
-    async def _exec(self, argv: list[str], cwd: Path, env: dict[str, str]) -> tuple[int, str, str]:
+    async def _drain(self, stream: asyncio.StreamReader | None) -> tuple[bytes, bool]:
+        """Read a stream to its end, keeping at most `max_output_bytes`; the rest is discarded and
+        reported as truncated."""
+        kept = bytearray()
+        truncated = False
+        limit = self._settings.max_output_bytes
+        while stream is not None:
+            chunk = await stream.read(65536)
+            if not chunk:
+                break
+            room = limit - len(kept)
+            kept += chunk[: max(room, 0)]
+            truncated = truncated or len(chunk) > room
+        return bytes(kept), truncated
+
+    async def _exec(
+        self, argv: list[str], cwd: Path, env: dict[str, str], name: str
+    ) -> tuple[int, str, str, bool]:
         try:
             process = await asyncio.create_subprocess_exec(
                 *argv, cwd=cwd, env=env,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
             )  # fmt: skip
         except OSError as error:
-            raise PinScriptsError(f"{argv[0]} cannot be started: {error.strerror}") from error
+            raise PinScriptsError(f"{name} cannot be started: {error.strerror}") from error
         try:
-            out, err = await asyncio.wait_for(
-                process.communicate(), timeout=self._settings.timeout_seconds
-            )
+            async with asyncio.timeout(self._settings.timeout_seconds):
+                (out, out_cut), (err, err_cut), _ = await asyncio.gather(
+                    self._drain(process.stdout), self._drain(process.stderr), process.wait()
+                )
         except TimeoutError as error:
-            process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)  # the script and anything it started
             await process.wait()
-            raise PinScriptsError(f"{Path(argv[-1]).name} timed out") from error
-        limit = self._settings.max_output_bytes
+            raise PinScriptsError(f"{name} timed out") from error
         return (
             process.returncode if process.returncode is not None else -1,
-            out[:limit].decode("utf-8", errors="replace"),
-            err[:limit].decode("utf-8", errors="replace"),
+            out.decode("utf-8", errors="replace"),
+            err.decode("utf-8", errors="replace"),
+            out_cut or err_cut,
         )
 
     async def _run(
@@ -138,18 +160,22 @@ class SubprocessPinScripts(BaseInfraService):
             raise PinScriptsError(f"the pin has no scripts/{script.value}")
         with tempfile.TemporaryDirectory(prefix="pin-scripts-home-") as home:
             env = self.environment(home, None)
-            for git_args, cause in (
-                (["rev-parse", "HEAD"], "is not a checkout at the pinned commit"),
-                (["diff", "--quiet", "HEAD"], "has changes against the pinned commit"),
-            ):
-                code, head, _ = await self._exec(
-                    ["git", "-C", str(pin.root), *git_args], pin.root, env
-                )
-                if code != 0 or (git_args[0] == "rev-parse" and head.strip() != pin.commit):
-                    raise PinScriptsError(f"the pin folder {cause}")
-            code, out, err = await self._exec(
+            git = ["git", "-C", str(pin.root)]
+            code, head, _, _ = await self._exec([*git, "rev-parse", "HEAD"], pin.root, env, "git")
+            if code != 0 or head.strip() != pin.commit:
+                raise PinScriptsError("the pin folder is not a checkout at the pinned commit")
+            # Scripts import their siblings, so an untracked or ignored file is code that would
+            # run inside the judge: the folder must be exactly the commit.
+            code, state, _, _ = await self._exec(
+                [*git, "status", "--porcelain", "--ignored", "--untracked-files=all"],
+                pin.root, env, "git",
+            )  # fmt: skip
+            if code != 0 or state.strip():
+                raise PinScriptsError("the pin folder has changes against the pinned commit")
+            code, out, err, truncated = await self._exec(
                 [self._settings.python, "-I", str(entry), *args],
                 cwd,
                 self.environment(home, token),
+                script.value,
             )
-        return ScriptRun(script=script, exit_code=code, stdout=out, stderr=err)
+        return ScriptRun(script=script, exit_code=code, stdout=out, stderr=err, truncated=truncated)

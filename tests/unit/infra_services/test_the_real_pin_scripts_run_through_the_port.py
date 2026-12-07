@@ -2,10 +2,13 @@
 tests/fixtures/pin-scripts, see SOURCE.txt) on git repositories made in a temporary folder, and the
 engine's rules read what they printed. No fakes: the scripts are the real ones."""
 
+import asyncio
+import json
 import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -157,3 +160,78 @@ async def test_the_scripts_do_not_see_the_callers_tokens(
     assert "GITHUB_TOKEN" not in scripts.environment("/h", None)
     assert "GH_TOKEN" not in scripts.environment("/h", None)
     assert scripts.environment("/h", "gate-app")["GH_TOKEN"] == "gate-app"
+
+
+def _tiny_pin(tmp_path: Path, script: str) -> PinTree:
+    """A pin folder whose check.py is the given program: a real child process through the port."""
+    root = tmp_path / "tiny"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "check.py").write_text(script)
+    _git(root, "init", "-q", "-b", "develop")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "tiny")
+    return PinTree(root=root, commit=_git(root, "rev-parse", "HEAD"))
+
+
+async def test_an_untracked_file_in_the_pin_is_refused_before_anything_runs(
+    pin: PinTree, good: tuple[Path, str]
+) -> None:
+    (pin.root / "scripts" / "planted.py").write_text("raise SystemExit(0)\n")
+    with pytest.raises(PinScriptsError, match="changes against"):
+        await _scripts().check(pin, "prd", ITEM, good[0], None)
+
+
+async def test_an_ignored_file_in_the_pin_is_refused(pin: PinTree, good: tuple[Path, str]) -> None:
+    (pin.root / ".gitignore").write_text("*.pyc\n")
+    _git(pin.root, "add", ".")
+    _git(pin.root, "commit", "-qm", "ignore")
+    moved = PinTree(root=pin.root, commit=_git(pin.root, "rev-parse", "HEAD"))
+    (pin.root / "scripts" / "hidden.pyc").write_text("x")
+    with pytest.raises(PinScriptsError, match="changes against"):
+        await _scripts().check(moved, "prd", ITEM, good[0], None)
+
+
+async def test_the_child_has_no_token_and_not_the_users_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "caller-secret")
+    monkeypatch.setenv("GH_TOKEN", "caller-secret")
+    program = "import os, json\nprint(json.dumps(dict(os.environ)))\n"
+    run = await _scripts().check(_tiny_pin(tmp_path, program), "n", "i", tmp_path, None)
+    seen = json.loads(run.stdout)
+    assert "GITHUB_TOKEN" not in seen and "GH_TOKEN" not in seen
+    assert "caller-secret" not in run.stdout
+    assert seen["HOME"] != os.environ.get("HOME") and seen["HOME"].startswith(tempfile.gettempdir())
+
+
+async def test_a_script_that_outlives_the_limit_is_killed_with_what_it_started(
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / "child.pid"
+    program = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(marker)!r}, 'w').write(str(child.pid))\n"
+        "time.sleep(60)\n"
+    )
+    short = SubprocessPinScripts(PinScriptsSettings(timeout_seconds=2))
+    with pytest.raises(PinScriptsError, match=r"check\.py timed out"):
+        await short.check(_tiny_pin(tmp_path, program), "n", "i", tmp_path, None)
+    child = int(marker.read_text())
+    for _ in range(50):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError("the script's own child was left running")
+
+
+async def test_output_over_the_cap_is_kept_to_the_cap_and_marked(tmp_path: Path) -> None:
+    program = "import sys\nsys.stdout.write('x' * 500000)\n"
+    capped = SubprocessPinScripts(PinScriptsSettings(max_output_bytes=1000))
+    run = await capped.check(_tiny_pin(tmp_path, program), "n", "i", tmp_path, None)
+    assert run.truncated and len(run.stdout) == 1000
+    with pytest.raises(PinScriptRefusedError) as raised:
+        trusted_check(run, GATE)
+    assert raised.value.reason is PinScriptRefusalType.OUTPUT_TRUNCATED
