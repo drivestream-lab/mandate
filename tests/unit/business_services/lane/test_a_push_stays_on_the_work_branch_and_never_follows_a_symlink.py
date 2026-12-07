@@ -56,3 +56,22 @@ async def test_a_push_to_the_base_or_another_branch_is_refused_before_anything_i
                 _PIN, "repo", branch, "develop", "wi", kind, "item-one", "write-prd", 1, 1,
                 {"docs/x.md": "x"}, (), tmp_path,
             )  # fmt: skip
+
+
+async def test_a_delete_behind_a_symlinked_folder_is_refused(tmp_path: Path) -> None:
+    desk, outside = tmp_path / "desk", tmp_path / "outside"
+    desk.mkdir()
+    outside.mkdir()
+    (desk / "linked").symlink_to(outside, target_is_directory=True)
+    settings = GitHubAppSettings(
+        app_id_file=tmp_path / "id",
+        installation_id_file=tmp_path / "installation",
+        private_key_file=tmp_path / "key",
+    )
+    service = ForgeService(GitHubForgeService(settings, settings))
+    kind = next(iter(_PIN.contract.kinds))
+    with pytest.raises(LaneRefusedError, match="linked/gone.md is or sits behind a symlink"):
+        await service.push_desk(
+            _PIN, "repo", f"{kind}/item-one", "develop", "wi", kind, "item-one", "write-prd", 1, 1,
+            {}, ("linked/gone.md",), desk,
+        )  # fmt: skip

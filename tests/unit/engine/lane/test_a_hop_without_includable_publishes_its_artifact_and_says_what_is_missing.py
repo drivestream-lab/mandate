@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from src.engine.lane.forge_rules import staging_plan
+from src.engine.lane.forge_rules import staging_plan, unsafe_path
 from src.engine.lane.lane_rules import AgentFixableRefusalError, LaneRefusedError, document_key
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
 from src.models.lane_models import ForgeBaton
@@ -87,3 +87,22 @@ def test_the_key_the_reader_looks_for_is_the_one_the_agent_used_and_a_miss_says_
 def test_a_plan_refusal_is_the_kind_the_agent_is_told_about() -> None:
     assert issubclass(AgentFixableRefusalError, LaneRefusedError)
     assert AgentFixableRefusalError is not LaneRefusedError
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "docs/outline/x\x00.md",
+        "docs/outline/x\t.md",
+        "docs/outline/x\n.md",
+        "docs/outline/x\x1b[0m.md",
+        " docs/outline/x.md",
+        "docs/outline/x.md ",
+    ],
+)
+def test_a_path_with_a_control_character_or_a_blank_at_either_end_is_unsafe(bad: str) -> None:
+    assert unsafe_path(bad) is not None
+    assert unsafe_path("docs/outline/x.md") is None
+    # Even inside an allowed folder (a directory entry allows anything under it) it is refused.
+    files, refusals = _plan(["docs/prd/sandbox-users-f531/" + bad.strip("/")], {}, "write-prd")
+    assert files == {} and refusals
