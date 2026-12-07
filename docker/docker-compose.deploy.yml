@@ -1,11 +1,11 @@
 # make deploy: the branch built from the Dockerfile and run with its .env, on its own
-# Postgres and Redis. Used locally and by mandate-runner on every PR (inside its sandbox).
+# Postgres. Used locally and by mandate-runner on every PR (inside its sandbox).
 # After a merge into develop the runner deploys to the lab stack itself and does not use
 # this file.
 #
 # The project name is set by make (DEPLOY_PROJECT), so branches can run side by side.
-# Settings come from .env.example, then .env when present; the database and Redis hosts
-# are this stack's own services.
+# Settings come from .env.example, then .env when present; the database host is this
+# stack's own service.
 name: mandate-deploy
 
 services:
@@ -28,14 +28,6 @@ services:
       - "127.0.0.1::5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d ds_mandate_db"]
-      interval: 3s
-      timeout: 5s
-      retries: 20
-
-  redis:
-    image: redis:7-alpine
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
       interval: 3s
       timeout: 5s
       retries: 20
@@ -85,8 +77,6 @@ services:
       POSTGRES_MIGRATION_USER: mandate_owner
       POSTGRES_MIGRATION_PASSWORD_FILE: /run/mandate/owner-password
       POSTGRES_DB: ds_mandate_db
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
       APP_PORT: "8000"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       # The image holds no test files; the deploy stack mounts the public test key.
@@ -101,8 +91,6 @@ services:
       - "127.0.0.1:${MANDATE_DEPLOY_PORT:-8000}:8000"
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       database-secrets:
         condition: service_completed_successfully

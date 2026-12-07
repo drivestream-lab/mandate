@@ -1,5 +1,5 @@
 # mandate
-Mandate core (modular monolith) and the mandate-context gateway
+Mandate core (modular monolith)
 
 ## Run, deploy, verify
 
@@ -7,7 +7,7 @@ Mandate core (modular monolith) and the mandate-context gateway
 make setup     # .venv and packages
 make check     # Black, Ruff, pyright, import-linter
 make test      # unit tests
-make deploy    # build this branch in Docker and run it on its own Postgres and Redis
+make deploy    # build this branch in Docker and run it on its own Postgres
 make verify    # every journey against what deploy started (or MANDATE_SERVICE_URL)
 make deploy-down
 ```
@@ -26,7 +26,6 @@ The password files live in `~/.mandate/lab/secrets/` (mode 600): `app-password` 
 | `POSTGRES_DB` | `mandate` (the runner refuses any other database) |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD_FILE` | the app set: `mandate_app` and `/run/mandate/app-password`. The service connects with these and nothing else |
 | `POSTGRES_MIGRATION_USER`, `POSTGRES_MIGRATION_PASSWORD_FILE` | the owner set: `mandate_owner` and `/run/mandate/owner-password`. The entrypoint runs the migrations with these, then starts the service without them; `mandate_owner` must own the `mandate` database |
-| `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB` | `lab-redis`, `6379`, `0` |
 | `APP_ENVIRONMENT`, `APP_PORT` | `development`, `8000` |
 
 `POSTGRES_PASSWORD`, `POSTGRES_MIGRATION_PASSWORD` and `PGPASSWORD` are refused if set, even empty. `make deploy` provides throwaway files from `docker/deploy-secrets/`.

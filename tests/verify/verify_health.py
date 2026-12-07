@@ -1,4 +1,4 @@
-"""Live verify: health with real Postgres and Redis, against the deployed service.
+"""Live verify: health with real Postgres, against the deployed service.
 
 The steps of tests/verify/01-health-detailed.md, run against MANDATE_SERVICE_URL (what
 `make deploy` started, or the lab's deployed service after a merge into develop).
@@ -41,11 +41,11 @@ def main() -> int:
     services: dict[str, dict[str, object]] = (
         json.loads(body).get("services", {}) if status == 200 else {}
     )
-    down = [name for name in ("postgres", "redis") if services.get(name, {}).get("status") != "up"]
+    down = [name for name in ("postgres",) if services.get(name, {}).get("status") != "up"]
     if status != 200 or down:
         failures.append(f"GET /health?detailed=true: {status}, not up: {', '.join(down) or 'none'}")
     else:
-        print("ok: postgres and redis are up")
+        print("ok: postgres is up")
 
     status, _ = _get(f"{base}/api/v1/")
     if status != 401:
