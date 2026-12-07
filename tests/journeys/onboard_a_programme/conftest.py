@@ -5,6 +5,7 @@ namespace (the session cleanup deletes it), and the services read it back at tha
 """
 
 import base64
+from uuid import uuid4
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
@@ -46,7 +47,9 @@ def _commit_on_run_branch(
         timeout=30,
     ) as client:
         base = client.get("/git/ref/heads/develop").raise_for_status().json()["object"]["sha"]
-        branch = namespace.branch(name)
+        # Unique per call: two journey folders that import this session fixture each build it,
+        # and both branches live under the run's namespace, so its teardown deletes both.
+        branch = namespace.branch(f"{name}-{uuid4().hex[:8]}")
         client.post(
             "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": base}
         ).raise_for_status()
