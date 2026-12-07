@@ -9,9 +9,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 import pytest
+import yaml
 
 from src.business_services.roles.role_service import RefusedError
 from src.engine.lane.lane_rules import LaneRefusedError
@@ -129,6 +131,19 @@ async def test_a_comment_from_a_person_stops_the_walk_before_any_agent_is_asked(
     assert mine == []  # no decision issue and no step issue was filed
 
 
+def _pinned_max_rounds() -> int:
+    """max-rounds as the rc.6 pin states it (the workflow's default first, else the contract's),
+    from the pinned files the lane fixtures copy, so the assertion never names the number."""
+    pinned = Path(__file__).resolve().parents[2] / "fixtures" / "lane-rc6"
+    for name in ("workflow.yaml", "delivery-contract.yaml"):
+        raw = cast("dict[str, object]", yaml.safe_load((pinned / name).read_text("utf-8")))
+        defaults = cast("dict[str, object]", raw.get("defaults") or {})
+        rounds = defaults.get("max-rounds")
+        if isinstance(rounds, int):
+            return rounds
+    raise AssertionError("the pin states no max-rounds")
+
+
 async def test_readiness_that_never_settles_stops_at_escalate(stuck_lane: Lane) -> None:
     lane = stuck_lane
     async with make_worker(lane.client, lane.queue, lane.service):
@@ -139,8 +154,12 @@ async def test_readiness_that_never_settles_stops_at_escalate(stuck_lane: Lane) 
     # The pin's round limit stops it (contract max-rounds, on-exhausted escalate), not a guess.
     reason = done.waiting_reason or ""
     assert "round limit" in reason and "run-readiness>needs-input" in reason, (reason, seen)
-    assert done.edges.get("run-readiness>needs-input", 0) > 1, done.edges
-    assert done.total_visits <= done.visits.get("run-readiness", 0) + 10, done.visits
+    # The walk stops on the first take past the limit, so the edge was taken exactly limit + 1
+    # times, and the reason names the same limit.
+    limit = _pinned_max_rounds()
+    edge = "run-readiness>needs-input"
+    assert done.edges.get(edge, 0) == limit + 1, (limit, done.edges)
+    assert f"`{edge}` {limit + 1} times" in reason and f"max-rounds is {limit}" in reason, reason
 
 
 async def test_an_agent_that_is_not_hired_and_a_kind_the_lane_does_not_walk_are_refused(
