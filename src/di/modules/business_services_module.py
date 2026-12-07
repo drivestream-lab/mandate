@@ -35,14 +35,8 @@ from src.business_services.programmes.programme_from_meta_service import (
 from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
-from src.business_services.release.evidence_verification_service import (
-    EvidenceVerificationService,
-)
 from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
 from src.business_services.release.merge_service import MergeService
-from src.business_services.release.unguarded_merge_sweep_service import (
-    UnguardedMergeSweepService,
-)
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.database.postgres.repository.outbox.outbox_repository import OutboxRepository
@@ -70,10 +64,8 @@ class BusinessServicesModule(Module):
         binder.bind(ReviewersScopeService, to=ReviewersScopeService, scope=singleton)
         binder.bind(ReviewersService, to=ReviewersService, scope=singleton)
         binder.bind(GateDecisionCheckService, to=GateDecisionCheckService, scope=singleton)
-        binder.bind(EvidenceVerificationService, to=EvidenceVerificationService, scope=singleton)
         binder.bind(ReadinessFactsService, to=ReadinessFactsService, scope=singleton)
         binder.bind(MergeService, to=MergeService, scope=singleton)
-        binder.bind(UnguardedMergeSweepService, to=UnguardedMergeSweepService, scope=singleton)
         binder.bind(RoleService, to=RoleService, scope=singleton)
         binder.bind(ForgeService, to=ForgeService, scope=singleton)
         binder.bind(DecisionService, to=DecisionService, scope=singleton)

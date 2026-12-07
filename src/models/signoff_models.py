@@ -119,9 +119,6 @@ GATE_UPSTREAM: dict[GateIdType, GateIdType | None] = {
 }
 """Each gate's `upstream` in the contract's merge_gates."""
 
-EVIDENCE_GATES = frozenset({GateIdType.WAVE, GateIdType.RELEASE})
-"""The gates the contract marks `evidence: required`."""
-
 ADVISORY_GATE = "outline"
 """Named by sign-gate as an advisory decision; never a merge gate."""
 
@@ -173,11 +170,6 @@ class GateRule(BaseModel):
     def needs_readiness(self) -> bool:
         """True for the PRD gate: it needs a finished readiness stage."""
         return self.gate is GateIdType.PRD
-
-    @property
-    def needs_evidence(self) -> bool:
-        """True where the contract requires run-signed evidence (wave and release)."""
-        return self.gate in EVIDENCE_GATES
 
 
 class AttestedUpstream(BaseModel):

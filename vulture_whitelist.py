@@ -40,7 +40,7 @@ _.void_failure_reason  # voiding_rules: rewired to the pin (R6)
 _.append_correction_in  # ledger_append_service: kept ledger API (correction inside a session)
 _.latest_choices  # ledger_append_service: kept ledger API
 _.read_role_logins  # programme_from_meta_service: role logins move to persona hiring (R2)
+_.finished  # step_service: no caller (its name was only matched by code R0b removed); step runner rewritten in R4
 _.set_status  # journey board helper for the rc.7 walk journeys (R8)
 _.TEST_4  # journey App slot kept with its siblings
-_.AUTHOR_LOGIN  # release journey support, purged with release evidence (R0b)
 _.GATE_LABEL  # sign_a_gate journey support, rewired in R6
