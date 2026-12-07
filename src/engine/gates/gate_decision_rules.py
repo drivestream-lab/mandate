@@ -177,12 +177,3 @@ def upstream_not_linked(head_sha: str, rule: GateRule) -> GateDecisionOutcome:
 def digests_failure(head_sha: str, reason: str) -> GateDecisionOutcome:
     """Failure when the attested digests are not those of the content at the attested head."""
     return failure(head_sha, f"the attested digests do not hold: {reason}")
-
-
-def with_evidence(
-    outcome: GateDecisionOutcome, tests: int, run_id: int, run_attempt: int
-) -> GateDecisionOutcome:
-    """A success that also names the run-signed evidence it relied on."""
-    return outcome.model_copy(
-        update={"reason": f"{outcome.reason}; evidence run {run_id}.{run_attempt} ({tests} tests)"}
-    )
