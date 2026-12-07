@@ -179,22 +179,6 @@ def _read_question_blocks(text: str) -> tuple[ProductQuestion, ...] | str:
     return tuple(questions)
 
 
-def answer_question(text: str, qid: str, answer: str) -> str | None:
-    """questions.md with `qid`'s empty `- answer:` line filled, or None when that question is not
-    there or is already answered. Only the one line changes."""
-    for match in _QUESTION_BLOCK.finditer(text):
-        if match.group(1) != qid:
-            continue
-        body_start = match.start(2)
-        body = match.group(2)
-        line = re.search(r"^-[ \t]*answer:[ \t]*(.*)$", body, re.M)
-        if line is None or line.group(1).strip():
-            return None
-        start, end = body_start + line.start(), body_start + line.end()
-        return text[:start] + f"- answer: {answer}" + text[end:]
-    return None
-
-
 def facts_to_record(
     repo: str, head: str, paths: ReadinessPaths, prd_digest: str, questions_text: str
 ) -> ReadinessFactsRecord | str:

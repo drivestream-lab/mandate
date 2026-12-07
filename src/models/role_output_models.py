@@ -38,14 +38,6 @@ class DecidingRoleCall(RoleOutput):
     stamp: CallStamp | None = None
 
 
-class CoderResult(RoleOutput):
-    """What a coding role reports after its work on a branch."""
-
-    summary: str = Field(min_length=1)
-    branch: str = Field(min_length=1)
-    changed_files: tuple[_Text, ...] = Field(min_length=1)
-
-
 def read_role_output[M: RoleOutput](model: type[M], text: str | None) -> M | None:
     """The output as `model`, or None when it is absent or does not fit the schema."""
     if not text:

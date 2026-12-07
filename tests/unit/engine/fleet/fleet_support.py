@@ -1,4 +1,4 @@
-"""The pinned PM lane (prayog-skills v3.0.0-rc.5), a catalogue and the personas, for the fleet rules."""
+"""The pinned PM lane (prayog-skills v3.0.0-rc.7), a catalogue and the personas, for the fleet rules."""
 
 from pathlib import Path
 
@@ -11,37 +11,17 @@ from src.models.role_models import ContractRoles
 
 ROOT = Path(__file__).resolve().parents[4]
 
-CONTRACT_TEXT = """
-id: sdd-delivery
-version: 3
-workflow: workflow.yaml
-blocks: [step, review, gate, stop]
-roles:
-  core: [product-manager, tech-lead]
-  deciders: [intent-decider, design-decider]
-kinds: [initiative, spike]
-attributes: [docs]
-merge_gates:
-  prd: {class: intent, merge: meta-into-develop, decider: intent-decider}
-artifacts:
-  outline: {role: meta, path: "docs/outline/{id}.md"}
-  prd: {role: meta, path: "docs/prd/{id}.md"}
-derived_labels: {gates: [approved], kind_prefix: kind/, attr_prefix: attr/, hold: hold}
-records:
-  attestation:
-    location: approve-review-body
-    format: yaml
-    top-level-key: attestation
-    extra-keys: closed
-    fields: [gate]
-    digest: {algorithm: sha256, encoding: hex}
-stamp: {fields: [skill]}
-"""
+CONTRACT_TEXT = (ROOT / "tests" / "fixtures" / "lane-rc7" / "delivery-contract.yaml").read_text(
+    "utf-8"
+)
 
 WORKFLOW_TEXT = """
+apiVersion: prayog/v1
+kind: SkillWorkflow
 id: sdd-delivery
 contract: sdd-delivery/v3
 entrypoints: {meta-pm: write-outline}
+defaults: {max-attempts: 3, on-exhausted: escalate}
 nodes: {}
 kinds:
   initiative:

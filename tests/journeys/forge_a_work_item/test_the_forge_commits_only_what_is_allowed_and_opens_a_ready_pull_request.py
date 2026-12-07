@@ -32,11 +32,11 @@ from tests.journeys.journey_support import (
 pytestmark = pytest.mark.req("REQ-23")
 
 _REPO = "mandate-sandbox-meta"
-_FIXTURES = Path(__file__).parents[2] / "fixtures" / "lane"
+_FIXTURES = Path(__file__).parents[2] / "fixtures" / "lane-rc7"
 _PIN = PinnedContract(
     repo="prayog-skills",
-    ref="3a49701",
-    commit="3a49701611845681cb1aa2f3d7799a368c1da271",
+    ref="v3.0.0-rc.7",
+    commit="7a1dd092ed75bf2535e961219ac2644601017855",
     contract=parse_contract((_FIXTURES / "delivery-contract.yaml").read_text()),
     workflow=parse_workflow((_FIXTURES / "workflow.yaml").read_text()),
 )
@@ -126,7 +126,7 @@ async def test_a_hop_is_committed_once_with_deletes_and_only_allowed_paths(
         _PIN, _REPO, branch, "develop", item, "forge-ab", "write-prd", 1,
         _handoff("write-prd", "pass", ["docs/prd/forge-ab/1.md"]),
         {"docs/prd/forge-ab/1.md": prd},
-        drops=("write-prd",), also=("prd-candidate",),
+        drops=("promote",), also=("prd-candidate",),
     )  # fmt: skip
     assert second is not None and second.created and second.sha != first.sha
     files = await forge.read_tree_files(_REPO, branch)
@@ -180,7 +180,7 @@ async def test_the_pull_request_opens_ready_with_its_label_and_is_reused(
         "handoff:\n  contract: sdd-delivery/v3\n  stage: write-prd\n  outcome: pass\n"
         "  artifact: {path: docs/prd/forge-cd.md}\n  blockers: []\n  signals: {}\n"
         "  next_candidates: [run-readiness]\n  human_checkpoint: false\n  external_action: false\n"
-        "  forge: {action: open_draft_pr, draft: false, apply_labels: [prd/revised],"
+        "  forge: {action: open_pr, draft: false, apply_labels: [prd/revised],"
         " title: 'prd: forge-cd', body-from: docs/prd/forge-cd.md}\n"
     )
     assert isinstance(with_forge, Handoff)

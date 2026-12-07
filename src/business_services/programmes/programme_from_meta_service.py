@@ -77,10 +77,6 @@ class ProgrammeFromMetaService(BaseBusinessService):
         )
         return Programme(project_id=project.id, meta_commit=commit, config=config)
 
-    async def read_role_logins(self, meta_repo: str, commit: str) -> tuple[str, ...]:
-        """The role accounts' logins in the config at `commit`; none listed means none."""
-        return (await self._read_config(meta_repo, commit)).role_logins
-
     async def _read_config(self, meta_repo: str, commit: str) -> ProgrammeConfig:
         try:
             text = await self._repositories.read_file(meta_repo, PROGRAMME_CONFIG_PATH, commit)

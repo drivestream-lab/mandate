@@ -42,7 +42,6 @@ def mock_postgres_service(mock_session: AsyncMock) -> MagicMock:
     postgres.get_session = session_ctx
     postgres.transaction = session_ctx
     postgres.health_check = AsyncMock(return_value=True)
-    postgres.get_session_factory = MagicMock(return_value=session_ctx)
     return postgres
 
 

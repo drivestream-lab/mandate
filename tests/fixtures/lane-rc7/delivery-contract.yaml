@@ -10,9 +10,47 @@ workflow: workflow.yaml
 # fields): ^[a-z][a-z0-9-]{0,19}$ — lowercase, at most 20 characters, compared
 # exactly. Derived labels stay within GitHub's 50-character limit.
 
+# Contract identifiers (kinds, roles, gates, artifacts, vocabulary values).
 naming:
   pattern: '^[a-z][a-z0-9-]{0,19}$'
   max_length: 20
+
+# Ids minted inside artifacts, questions and rubric rows (references/ids.md is
+# generated from this block). Artifact ids are three uppercase letters, a
+# hyphen and two digits; validators build every id pattern from here.
+ids:
+  artifact:
+    CAP: { name: capability,       namespace: product, minted_by: write-prd,    lives_in: prd,              manifest_key: caps }
+    REQ: { name: requirement,      namespace: product, minted_by: write-prd,    lives_in: prd,              manifest_key: reqs }
+    JRN: { name: journey,          namespace: product, minted_by: write-prd,    lives_in: prd,              manifest_key: journeys }
+    CTR: { name: contract,         namespace: product, minted_by: write-prd,    lives_in: prd,              manifest_key: contracts }
+    OPQ: { name: open question,    namespace: product, minted_by: write-prd,    lives_in: prd,              manifest_key: open_questions }
+    ASM: { name: assumption,       namespace: product, minted_by: write-prd,    lives_in: prd,              manifest_key: assumptions }
+    PDC: { name: product decision, namespace: product, minted_by: write-prd,    lives_in: prd,              manifest_key: decisions }
+    GRI: { name: grounding item,   namespace: spec,    minted_by: ground-prd,   lives_in: grounding-report }
+    BEH: { name: behaviour,        namespace: spec,    minted_by: write-spec,   lives_in: spec }
+    SDC: { name: spec decision,    namespace: spec,    minted_by: write-spec,   lives_in: spec }
+    ACT: { name: acceptance test,  namespace: spec,    minted_by: write-spec,   lives_in: spec }
+    TCS: { name: test case,        namespace: spec,    minted_by: write-tests,  lives_in: test-cases }
+    TSK: { name: build task,       namespace: delivery, minted_by: write-spec,  lives_in: work-manifest, format: 'TSK-W{wave}-{nn}' }
+  question: { name: question to a person, format: 'Q{n} of {total}' }
+  checks:
+    C: { name: outline challenge check, skill: write-outline, rows: [C1, C2, C3, C4, C5, C6, C7] }
+    R: { name: readiness row,           skill: run-readiness, rows: [R1, R2, R3, R4, R5, R6, R7, R7a, R7b, R8, R9, R10, R11, R12, R13, R14, R15] }
+    V: { name: readiness verification row, skill: run-readiness, rows: [V1, V2, V3, V4, V5, V6] }
+    H: { name: readiness honesty row,   skill: run-readiness, rows: [H1] }
+    G: { name: grounding check,         skill: ground-prd, rows: [G1, G2, G3, G4, G5, G6, G7] }
+    S: { name: spec review row,         skill: review-spec, rows: [S1, S2, S3, S4, S5, S6, S7, S8, S9, S10] }
+  file:
+    adr: { name: architecture decision record, format: 'adr-{nnnn}-{slug}.md' }
+
+# Work item ids (initiatives and the folders named after them): a programme's
+# own scheme, such as INIT-<PROG>-<nnn> or a lowercase slug; letters and
+# digits in hyphen-joined parts, at least two parts. Validators read ids from
+# this pattern, never from a hardcoded shape.
+item_id:
+  pattern: '^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$'
+  max_length: 64
 
 versioning:
   pin: commit-on-base-branch
@@ -38,10 +76,65 @@ enforcement_profiles:
   - mandate
   - github
 
+# Branches. The delivery model names branch roles; a programme names the
+# branches themselves (its governance) and launchpad binds them. merge_gates
+# merge into a role. Work branches are `{kind}/{id}` (a kind from `kinds`, a
+# work item id), optionally `-{slug}`.
+branches:
+  roles:
+    integration: { default: develop, accepts: [work] }
+    release:     { default: main,    accepts: [integration] }
+  work: '{kind}/{id}'
+
+# Forge actions: the only side effects a workflow step asks of the forge.
+# Each runs from a pin (an external-action step, or a step's `forge:` policy)
+# with a forge skill for a person (`gh`) or the orchestrator's ForgeClient.
+forge_actions: [commit_workspace, open_pr, sync_board]
+
+# The board: GitHub issues on the programme Project, a one-way projection of
+# the validated artifacts — never the source of truth; editing a ticket by
+# hand changes nothing. `sync_board` runs at every step whose `forge:` names
+# it and is safe to repeat: it creates what is missing and moves each ticket
+# to its derived state. In the mandate profile Mandate is the writer.
+board:
+  tickets:
+    initiative:
+      repo_role: meta
+      source: prd
+      key: '{id}'
+      title: '{id}: {title}'
+      labels: ['kind/{kind}']
+    wave:
+      repo_role: service
+      source: work-manifest
+      key: '{id}/W{wave}'
+      title: '{id} wave {wave}: {repo}'
+      parent: initiative
+      body: tasks
+  states: [planned, in-progress, done, stopped]
+  closed: [done, stopped]
+  # The state a ticket takes when a workflow step is reached; the latest
+  # reached step wins. A recorded stop sets `stopped`.
+  derive:
+    initiative: { prd: planned, spec: in-progress, closure: done }
+    wave: { spec: planned, wave-pr-action: in-progress, wave: done }
+
+# Artifact homes per repo role: launchpad creates them on a new repo (empty,
+# with a keep file) and seeds the files. Each folder is the home of an
+# artifact of that role.
+repo_layout:
+  meta:
+    folders: [docs/outline, docs/prd, docs/readiness, docs/spike]
+    files: []
+  service: &app_layout
+    folders: [docs/grounding, docs/spec, docs/migration, docs/incident, tests/acceptance]
+    files: [tests/quarantine.yaml]
+  frontend: *app_layout
+  infra: *app_layout
+
 roles:
   core:
     - product-manager
-    - principal-engineer
     - tech-lead
     - software-engineer
     - code-reviewer
@@ -56,6 +149,7 @@ roles:
     - sre
     - security-engineer
 
+# Roles do the work and own a lane's decisions; deciders (above) sign gates.
 # Lanes: persona-scoped skill sets. Personas are roles from `roles` above.
 # Each skill belongs to one lane (workflow.yaml nodes carry `lane:`). The judge
 # skill grades the lane's artifacts in a fresh context.
@@ -65,16 +159,16 @@ lanes:
     skills: [write-outline, write-prd, run-readiness]
     judge: run-readiness
   spec:
-    personas: [tech-lead, principal-engineer]
+    personas: [tech-lead, quality-engineer]
     skills: [ground-prd, write-spec, write-tests, review-spec]
     judge: review-spec
   implement:
-    personas: [software-engineer, code-reviewer, quality-engineer, principal-engineer, security-engineer]
+    personas: [software-engineer, code-reviewer, quality-engineer, security-engineer]
     skills: [build-wave, review-code, close-wave]
     judge: review-code
   ops:
-    personas: [product-manager, principal-engineer, tech-lead, software-engineer, code-reviewer, quality-engineer, platform-engineer]
-    skills: [triage-item, sign-gate, check-stale, eval-skill, review-learnings, sync-tickets, commit-workspace, open-draft-pr]
+    personas: [product-manager, tech-lead, software-engineer, code-reviewer, quality-engineer, platform-engineer]
+    skills: [triage-item, sign-gate, check-stale, eval-skill, review-learnings, commit-workspace, open-pr, sync-board]
 
 # Decision ownership. A decision of a kind is made by its owner persona.
 # ask: always — only the owner decides, through a question (`q`) or, for
@@ -89,12 +183,16 @@ decision_kinds:
   success:          { lane: pm, owner: product-manager, ask: always }
   promote:          { lane: pm, owner: product-manager, ask: always }
   red-team-skip:    { lane: pm, owner: product-manager, ask: always }
+  # a review loop that reached its cap (workflow node loop.max-rounds) is
+  # never looped again silently: its owner chooses the way out
+  prd-escalation:   { lane: pm, owner: product-manager, ask: always }
+  spec-escalation:  { lane: spec, owner: tech-lead, ask: always }
   user-visible:     { lane: pm, owner: product-manager, ask: on-fail }
   scope:            { lane: pm, owner: product-manager, ask: on-fail }
-  interface:        { lane: spec, owner: principal-engineer, ask: on-fail }
-  data-model:       { lane: spec, owner: principal-engineer, ask: on-fail }
-  module-boundary:  { lane: spec, owner: principal-engineer, ask: on-fail }
-  adr:              { lane: spec, owner: principal-engineer, ask: always }
+  interface:        { lane: spec, owner: tech-lead, ask: on-fail }
+  data-model:       { lane: spec, owner: tech-lead, ask: on-fail }
+  module-boundary:  { lane: spec, owner: tech-lead, ask: on-fail }
+  adr:              { lane: spec, owner: tech-lead, ask: always }
   test-policy:      { lane: spec, owner: tech-lead, ask: on-fail }
   wave-split:       { lane: spec, owner: tech-lead, ask: on-fail }
   task-scope:       { lane: implement, owner: software-engineer, ask: on-fail }
@@ -111,6 +209,7 @@ manifest:
     red-team: pm
     write-prd: pm
     promote: pm
+    grounding: spec
   vocab:
     outline_status: [complete, questions-open]
     challenge_verdict: [settled, asked, parked]
@@ -134,7 +233,29 @@ manifest:
     row_verdict: [PASS, FAIL, N/A]
     severity: [none, should-fix, critical]
     red_team_verdict: [RIVAL, SKIP]
-    recommend_action: [answer-questions, revise, draft-rival, promote]
+    recommend_action: [answer-questions, revise, draft-rival, promote, reshape, stop]
+    # the way out of an exhausted loop (references/escalation.md)
+    escalation_choice: [accept, extend, upstream, stop]
+    # spec lane
+    cap_verdict: [in, out]
+    contract_role: [provider, consumer, none]
+    # how /ground-prd got the approved PRD: a meta clone beside the repo, or
+    # the merged PRD pull request read through the forge (no clone needed)
+    prd_via: [clone, pr]
+    ground_verdict: [in, out, needs-input]
+    # where an open item goes: the PM (user-visible behaviour, scope, and the
+    # business source of truth, which the PM brings from its owner), an
+    # engineering decision in the spec, or a mechanical fix noted and made
+    route: [product, domain, engineering, auto-fix]
+    adr_disposition: [adr-required, tdd-only, deferred-with-default]
+    adr_status: [proposed, accepted, rejected, deprecated, superseded]
+    # the architectural concern an ADR records; one ADR per concern per initiative
+    adr_concern: [security-model, process-topology, data-authority, integration-pattern, cross-cutting-convention]
+    file_action: [create, modify, delete, inspect]
+    proof_kind: [unit, live, inspection]
+    case_path: [happy, negative]
+    review_action: [pass, findings, back-to-pm, stop]
+    judge_mode: [new-chat, sub-agent]
 
 # Every manifest ends with a handoff. `next` must be the workflow target of
 # (stage, outcome). Readiness maps its recommend.action to an outcome.
@@ -145,6 +266,18 @@ handoff:
     revise: findings
     draft-rival: pass
     promote: pass
+    reshape: reshape
+    stop: failed
+  ground_outcome:
+    in: pass
+    out: out
+    needs-input: needs-input
+    prd-findings: findings
+  review_outcome:
+    pass: pass
+    findings: findings
+    back-to-pm: product
+    stop: failed
 
 kinds:
   - initiative
@@ -166,33 +299,33 @@ attributes:
 merge_gates:
   prd:
     class: intent
-    merge: meta-into-develop
+    merge: meta-into-integration
     decider: intent-decider
   spec:
     class: design
-    merge: service-into-develop
+    merge: service-into-integration
     decider: design-decider
     upstream: prd
   wave:
     class: verification
-    merge: service-into-develop
+    merge: service-into-integration
     decider: release-decider
     upstream: spec
     evidence: required
   release:
     class: verification
-    merge: any-into-main
+    merge: any-into-release
     decider: release-decider
     upstream: wave
     evidence: required
   rollout:
     class: verification
-    merge: service-into-main
+    merge: service-into-release
     decider: release-decider
     upstream: release
   closure:
     class: housekeeping
-    merge: any-into-develop
+    merge: any-into-integration
     decider: housekeeping-decider
 
 recorded_decisions:
@@ -216,7 +349,7 @@ derived_labels:
   attr_prefix: attr/
   hold: hold
 
-# Papers: walk-time leaves develop at drop-at; keep-on-develop stays;
+# Papers: walk-time leaves develop at drop-at; keep-on-integration stays;
 # evidence-off-tree is never a repo file (GitHub PR / bundle / deployment).
 # No /purge skill. No git file for a pull-request description — that is
 # evidence-off-tree on the PR (`code-change` / `decision`). Forge fills
@@ -263,11 +396,38 @@ artifacts:
     path: docs/grounding/{id}/questions.md
     lifecycle: walk-time
     drop-at: spec-gate
+  grounding-prd:
+    role: service
+    path: docs/grounding/{id}/prd.md
+    lifecycle: walk-time
+    drop-at: spec-gate
+    # read-only snapshot of the approved PRD; its source is in the grounding manifest
   finding:
     role: meta
     path: docs/spike/{id}.md
     lifecycle: walk-time
     drop-at: closure
+  spec-questions:
+    role: service
+    path: docs/spec/{id}/questions.md
+    lifecycle: walk-time
+    drop-at: spec-gate
+  spec-review:
+    role: service
+    path: docs/spec/{id}/review.md
+    lifecycle: walk-time
+    drop-at: spec-gate
+  adr:
+    role: service
+    path: "{adr_dir}/adr-{nnnn}-{slug}.md"
+    lifecycle: keep-on-integration
+    # MADR 4.0 structure. Accepted ADRs are never edited; a new ADR supersedes.
+  test-cases:
+    role: service
+    path: docs/spec/{id}/test-cases.md
+    lifecycle: walk-time
+    drop-at: last-wave
+    # the quality engineer's acceptance test cases; /build-wave turns each into a test
   spec:
     role: service
     path: docs/spec/{id}/spec.md
@@ -292,7 +452,7 @@ artifacts:
   domain-tests:
     role: service
     path: tests/acceptance/{area}/
-    lifecycle: keep-on-develop
+    lifecycle: keep-on-integration
   learning-log:
     role: any
     path: docs/records/{id}/learnings.yaml
@@ -301,7 +461,7 @@ artifacts:
   quarantine:
     role: service
     path: tests/quarantine.yaml
-    lifecycle: keep-on-develop
+    lifecycle: keep-on-integration
   code-change:
     role: service
     path: pull-request
@@ -317,7 +477,7 @@ artifacts:
   incident:
     role: service
     path: docs/incident/{id}.md
-    lifecycle: keep-on-develop
+    lifecycle: keep-on-integration
   decision:
     role: any
     path: pull-request
@@ -331,10 +491,19 @@ close:
   area-field: area
   area-default: core
   # drop-at is the only purge. Same PR as that sign, touched repo only.
+  # Each drop point is carried out by one workflow step and outcome.
+  drop_points:
+    promote: { node: write-prd, outcome: promoted }
+    prd-gate: { node: prd, outcome: pass }
+    spec-gate: { node: spec, outcome: pass }
+    last-wave: { node: wave, outcome: pass }
+    harvest: { node: review-learnings, outcome: pass }
+    closure: { node: closure, outcome: pass }
   drop:
     promote: [outline, prd-candidate]
     prd-gate: [readiness-report, question-log, superseded-prd]
-    last-wave: [spec, work-manifest, migration-plan, tests]
+    spec-gate: [grounding-report, grounding-questions, grounding-prd, spec-questions, spec-review]
+    last-wave: [spec, work-manifest, test-cases, migration-plan, tests]
     harvest: [learning-log]
     closure: [prd, finding]
 
@@ -380,11 +549,13 @@ records:
         digest: 53b59f4608081cf3c7ae486be0d76284b8f1a3a1a3f3d56a473cfb438e0753cb
     upstream-heads:
       item: [repo, pull-request, head]
-    fields: [initiative, gate, repo, pull-request, head, digests, artifact-paths, upstream-heads, stamp]
+    # head: the commit the decider approves (after the drop, the one that merges);
+    # facts-head: the commit the gate's facts were read at (before the drop).
+    fields: [initiative, gate, repo, pull-request, head, facts-head, digests, artifact-paths, upstream-heads, stamp]
   brief:
     fields: [question, options, recommendation, evidence, untrusted-marked]
   question:
-    fields: [question, scenario, example, recommendation, options, raiser, blocks, answer, round, applies-to]
+    fields: [question, scenario, example, recommendation, options, raiser, blocks, answer, round, applies-to, kind]
   deployment:
     fields: [commit, environment, started-at, finished-at, result]
   incident:
@@ -398,7 +569,8 @@ records:
     fields: [skill, skill-version, kind, repo, model, first-pass, fix-rounds, question-rounds, stale, escaped-defect]
 
 defaults:
-  max-rounds: 3
+  # A failing step is retried at most max-attempts times (per step, per
+  # item). Author-judge loops declare their own `loop` on the node.
   max-attempts: 3
   on-exhausted: escalate
 
@@ -436,6 +608,56 @@ github:
     - { name: attr/infrastructure, color: D4C5F9, description: attribute infrastructure, profiles: [meta-pm, app] }
     - { name: attr/docs, color: D4C5F9, description: attribute docs, profiles: [meta-pm, app] }
     - { name: hold, color: D73A4A, description: recorded blocking no from a holder or scoped reviewer, profiles: [meta-pm, app] }
+  # Who reviews which path, per repo role: launchpad writes REVIEWERS and
+  # CODEOWNERS from this, binding each decider to the programme's team
+  # (delivery_roles). blocking: a "no" blocks the merge; advisory: recorded.
+  # A catch-all (`*`) is advisory only.
+  # How a blocking line is met, per enforcement profile: github — a review by
+  # a member of the decider's team (code-owner review); mandate — the decider's
+  # signed attestation at the gate, posted by the programme's merge App and
+  # enforced by mandate/gate-decision (the decider may be an agent). Advisory
+  # lines never block, in either profile.
+  reviewer_met_by:
+    github: code-owner-review
+    mandate: decider-attestation
+  reviewers:
+    meta:
+      - { path: docs/outline/, decider: intent-decider, mode: blocking }
+      - { path: docs/prd/, decider: intent-decider, mode: blocking }
+      - { path: .github/workflows/, decider: release-decider, mode: blocking }
+      - { path: '*', decider: intent-decider, mode: advisory }
+    service: &app_reviewers
+      - { path: docs/spec/, decider: design-decider, mode: blocking }
+      - { path: docs/incident/, decider: housekeeping-decider, mode: advisory }
+      - { path: .github/workflows/, decider: release-decider, mode: blocking }
+      - { path: '*', decider: design-decider, mode: advisory }
+    frontend: *app_reviewers
+    infra: *app_reviewers
+  # Branch rulesets on the integration and release branches, per enforcement
+  # profile. launchpad applies them; the programme supplies only app ids.
+  rulesets:
+    common:
+      merge_methods: [merge]
+      required_pull_request: true
+      dismiss_stale_reviews: true
+      block_force_push: true
+      block_deletion: true
+      require_up_to_date: false
+      enforcement: active
+      bypass: []
+      # Required checks per branch role (the policy workflows launchpad writes
+      # from `branches`), on top of each profile's own checks.
+      role_checks:
+        integration: [policy-branch-name]
+        release: [policy-merge-source]
+    github:
+      required_approvals: 1
+      require_code_owner_reviews: true
+      required_status_checks: []
+    mandate:
+      required_approvals: 0
+      require_code_owner_reviews: false
+      required_status_checks: [mandate/gate-decision]
   review_roles:
     prd:
       role: intent-decider

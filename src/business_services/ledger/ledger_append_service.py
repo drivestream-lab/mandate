@@ -6,7 +6,7 @@ so each reads the head the other left. The database also refuses a second entry 
 entry (a unique index on previous_hash), so a writer that skipped the lock fails rather than
 forks the chain.
 
-The append can also join the caller's transaction (append_decision_in, append_correction_in), so
+The append can also join the caller's transaction (append_decision_in, append_sealed_call_in), so
 a state change, its ledger entry and its outbox message commit or roll back together. The lock
 and the head checks then run inside that transaction and are released when it ends.
 
@@ -140,14 +140,6 @@ class LedgerAppendService(BaseBusinessService):
     ) -> StoredLedgerEntry:
         """Record a decision in the caller's transaction; it commits or rolls back with it."""
         return await self._append_in(session, build_decision_draft(record, stamp, uuid4()), None)
-
-    async def append_correction_in(
-        self, session: AsyncSession, record: CorrectionRecord, stamp: VersionStamp
-    ) -> StoredLedgerEntry:
-        """Record a correction in the caller's transaction; it commits or rolls back with it."""
-        return await self._append_in(
-            session, build_correction_draft(record, stamp, uuid4()), record.corrects_entry_hash
-        )
 
     async def append_sealed_call_in(
         self, session: AsyncSession, record: SealedCallRecord, stamp: VersionStamp
@@ -306,20 +298,6 @@ class LedgerAppendService(BaseBusinessService):
         async with self._postgres.get_session() as session:
             found = await self._repository.find_decisions(session, actor, role, target_version)
         return [_record_of(entry) for entry in found]
-
-    async def latest_choices(self, actor: str, role: str) -> dict[str, str]:
-        """The choice this actor last recorded on every version of this role, corrections
-        included. Reads the whole chain, so it is for rare checks."""
-        async with self._postgres.get_session() as session:
-            entries = await self._repository.read_all(session)
-        latest: dict[str, str] = {}
-        for entry in entries:
-            if entry.entry_type not in (LedgerEntryType.DECISION, LedgerEntryType.CORRECTION):
-                continue
-            record = _record_of(entry)
-            if record.actor == actor and record.role == role:
-                latest[record.target_version] = record.choice
-        return latest
 
     async def latest_decision_sequence(
         self, actor: str, role: str, target_version: str

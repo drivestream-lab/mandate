@@ -1,34 +1,13 @@
-"""A small delivery contract for the unit tests that read one."""
+"""The pinned delivery contract (prayog-skills v3.0.0-rc.7) for the unit tests that read one."""
+
+from pathlib import Path
 
 from src.engine.workflows.contract_rules import parse_contract
 from src.models.contract_models import DeliveryContract
 
-CONTRACT_TEXT = """
-id: sdd-delivery
-version: 3
-workflow: workflow.yaml
-blocks: [step, gate, stop]
-roles:
-  core: [product-manager, tech-lead]
-  deciders: [intent-decider]
-kinds: [initiative]
-attributes: [docs]
-merge_gates:
-  prd: {class: intent, merge: meta-into-develop, decider: intent-decider}
-artifacts:
-  outline: {role: meta, path: "docs/outline/{id}.md"}
-  prd: {role: meta, path: "docs/prd/{id}.md"}
-derived_labels: {gates: [approved], kind_prefix: kind/, attr_prefix: attr/, hold: hold}
-records:
-  attestation:
-    location: approve-review-body
-    format: yaml
-    top-level-key: attestation
-    extra-keys: closed
-    fields: [gate]
-    digest: {algorithm: sha256, encoding: hex}
-stamp: {fields: [skill]}
-"""
+FIXTURE = Path(__file__).resolve().parents[3] / "fixtures" / "lane-rc7"
+CONTRACT_TEXT = (FIXTURE / "delivery-contract.yaml").read_text("utf-8")
+WORKFLOW_TEXT = (FIXTURE / "workflow.yaml").read_text("utf-8")
 
 
 def contract() -> DeliveryContract:

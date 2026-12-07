@@ -1,7 +1,7 @@
 """GitHub as the forge identity: the only writer of a work item's branch and pull request.
 
 Mandate's ForgeClient needs exactly two things from GitHub: commit files and deletes to a branch
-(`commit_workspace`) and open a ready pull request with labels (`open_draft_pr`). Both are safe to
+(`commit_workspace`) and open a ready pull request with labels (`open_pr`). Both are safe to
 repeat: a commit carries a trailer naming (work item, node, visit), and a branch that already holds
 the trailer answers with that commit; a pull request is looked up by head and base before it is
 created. Merging is not here: a merge at the prd gate goes through MergeService at its rung.

@@ -78,7 +78,7 @@ def test_a_reviewers_line_owned_by_the_signing_app_is_met_by_its_sign() -> None:
 
 def test_a_handoff_into_a_pull_request_action_must_carry_its_slots() -> None:
     fixture = next(
-        (Path(__file__).resolve().parents[3] / "fixtures" / "lane-rc6").glob("work*.yaml")
+        (Path(__file__).resolve().parents[3] / "fixtures" / "lane-rc7").glob("work*.yaml")
     )
     workflow = WorkflowDefinition.model_validate(yaml.safe_load(fixture.read_text("utf-8")))
     bare = parse_handoff(

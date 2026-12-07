@@ -19,7 +19,7 @@ from src.engine.lane.lane_rules import (
 pytestmark = pytest.mark.req("REQ-23")
 
 _CONTRACT = parse_contract(
-    (Path(__file__).parents[3] / "fixtures" / "lane" / "delivery-contract.yaml").read_text()
+    (Path(__file__).parents[3] / "fixtures" / "lane-rc7" / "delivery-contract.yaml").read_text()
 )
 
 

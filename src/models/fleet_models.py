@@ -178,15 +178,6 @@ class Lane(BaseModel):
         )
 
 
-class SkillSource(BaseModel):
-    """One skill of the pinned skills release, as Mandate read it: its files, by path."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    slug: str = Field(min_length=1)
-    files: dict[str, str] = Field(description="Path in the skill folder to the file's text")
-
-
 class PlannedAgent(BaseModel):
     """One agent the fleet will have, as the catalogue, the lane and the personas give it."""
 

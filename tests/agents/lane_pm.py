@@ -101,7 +101,7 @@ def main() -> int:
             n = promote.group(1)
             path = f"docs/prd/{ident}.md"
             forge: dict[str, object] = {
-                "action": "open_draft_pr",
+                "action": "open_pr",
                 "draft": False,
                 "apply_labels": ["prd/revised"],
                 "title": f"prd: {ident}",

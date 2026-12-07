@@ -40,7 +40,7 @@ from src.models.role_output_models import CallStamp
 pytestmark = pytest.mark.req("REQ-23")
 
 _ROOT = Path(__file__).parents[4]
-_FIXTURES = _ROOT / "tests" / "fixtures" / "lane-rc6"
+_FIXTURES = _ROOT / "tests" / "fixtures" / "lane-rc7"
 _CONTRACT = parse_contract((_FIXTURES / "delivery-contract.yaml").read_text())
 _WORKFLOW = parse_workflow((_FIXTURES / "workflow.yaml").read_text())
 _POLICY = parse_forge_policy((_ROOT / "policy" / "forge.yaml").read_text())

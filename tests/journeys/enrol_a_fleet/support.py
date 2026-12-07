@@ -31,7 +31,6 @@ class ProvisionerDesk:
     member with its grants and a board key, the way an operator would."""
 
     def __init__(self, identity: MandateIdentity, key_dir: Path) -> None:
-        self._identity = identity
         self._key_dir = key_dir
         headers = {"Origin": identity.base_url}
         self._board = httpx.Client(base_url=identity.base_url, headers=headers, timeout=60)
