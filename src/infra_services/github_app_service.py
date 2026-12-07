@@ -163,6 +163,10 @@ class _ListedPull(_Record):
     labels: list[_Label]
 
 
+class _InstallationPermissions(_Record):
+    permissions: dict[str, str]
+
+
 class _App(_Record):
     slug: str
 
@@ -368,6 +372,15 @@ class GitHubAppService(BaseInfraService):
     async def installation_token(self) -> str:
         """A current installation token, for the services that read GitHub on Mandate's behalf."""
         return await self._token_for_calls()
+
+    async def installation_permissions(self) -> dict[str, str]:
+        """The permissions this App's installation holds, read as the App itself (its JWT, not an
+        installation token): permission name to `read`, `write` or `admin`."""
+        installation = self._settings.installation_id_file.read_text(encoding="utf-8").strip()
+        path = f"/app/installations/{installation}"
+        response = await self._ready().get(path, headers=_headers(self._app_jwt()))
+        self._raise_for_status(response, path)
+        return self._parse(_InstallationPermissions, response).permissions
 
     async def health_check(self) -> bool:
         try:
