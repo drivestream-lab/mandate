@@ -59,35 +59,23 @@ class DecisionPointType(StrEnum):
     """The places the contract expects a human, which policy v0 hands to the deciding agent."""
 
     START_STEP = "start-step"
-    ROUTE_OUTCOME = "route-outcome"
-    OUTLINE_GATE = "outline-gate"
+    GATE = "gate"
+    """A gate that does not merge: the decider records one of the gate's own outcomes."""
     AUTHORISE_ACTION = "authorise-action"
-    SIGN_GATE = "sign-gate"
+    MERGE_GATE = "merge-gate"
+    """A blocking gate that merges: the decision is signed and settled at the gate's rung."""
 
 
-class CallOptionType(StrEnum):
-    """The option ids Mandate offers; the ones with a value are built by `option_with`."""
+class LaneFacts(_Frozen):
+    """What Mandate computed before a decision, from the pin and the branch only: the node, the
+    commit, which of the contract's artifacts exist for the item (by name, with their files), and
+    the visits against the cap. The decider is shown these facts; nothing here names a node, an
+    artifact or an outcome of the pin."""
 
-    PROCEED = "proceed"
-    REVISE = "revise"
-    RIVAL_SHAPE = "rival-shape"
-    ESCALATE = "escalate"
-    SKIP = "skip"
-    SIGN = "sign"
-    PROMOTE = "promote"
-    RED_TEAM_SKIP = "red-team: skip"
-
-
-class ReadinessFacts(_Frozen):
-    """What Mandate computed about the PRD before a decision. The decider is shown these facts and
-    never the raw files; an option that would break a hard rule is never offered."""
-
-    promoted_prd_present: bool
-    unanswered_blocking: int = Field(ge=0)
-    candidates: tuple[int, ...] = ()
-    rounds_used: int = Field(ge=0)
-    max_rounds: int = Field(ge=1)
-    red_team_done: bool = False
+    node: str
+    committed_at: str = ""
+    """The commit these facts were computed at: the branch tip when the decision was asked."""
+    artifacts: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     visits: int = Field(ge=0)
     visit_cap: int = Field(ge=1)
 
@@ -137,6 +125,14 @@ class DecisionContext(_Frozen):
     decider_agent_id: str
     head_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
     hold_label: str
+    decider_role: str = Field(min_length=1)
+    """The role that decides here: the decider the pin names on the gate this point leads to."""
+    stamp_skill: str = Field(min_length=1)
+    """The skill whose stamp the call carries: the same gate's `skill` in the pin."""
+    skill_version: str = Field(min_length=1)
+    """The pinned skills release, as the stamp writes it."""
+    kind: str = Field(min_length=1)
+    """The item's kind."""
 
 
 class NoticePosted(_Frozen):
@@ -183,7 +179,10 @@ MAX_HISTORY = 60
 
 class LaneState(_Frozen):
     """Everything a walk needs to continue, small enough to carry through continue-as-new and
-    stored whole on the item's row. The pin is not in it: it is read per item from the row."""
+    stored whole on the item's row. The pin is not in it: it is read per item from the row. Keys
+    of rows stored by an earlier Mandate (rounds, modes) are ignored when read."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     work_item_id: str
     programme: str
@@ -193,7 +192,7 @@ class LaneState(_Frozen):
     item_issue_id: str
     node: str
     phase: str = "start"
-    """`start` runs the node; `route` is the decision after run-readiness about where to go."""
+    """Where the node's block stands; every block starts at `start`."""
     meta_repo: str = ""
     skills_repo: str = ""
     skills_ref: str = ""
@@ -206,12 +205,24 @@ class LaneState(_Frozen):
     waiting_reason: str | None = None
     visits: dict[str, int] = Field(default_factory=dict)
     total_visits: int = 0
-    rounds: dict[str, int] = Field(default_factory=dict)
-    """Readiness question rounds used per candidate n."""
+    edges: dict[str, int] = Field(default_factory=dict)
+    """How often each pin edge (`node>outcome`) was taken since the last person's decision."""
+    person_after: str | None = None
+    escalation: str | None = None
+    """The card on the item's issue that asks a person how to go on, while the item waits on it."""
+    decisions: list[str] = Field(default_factory=list)
+    """What was decided on the item, in words a person reads (answers, signs, merges)."""
+    awaiting_merge: bool = False
+    """The gate is signed and its pull request is left for a person to merge."""
+    coordinator_calls: int = 0
+    """Escalations the delivery coordinator decided on this item (its authority counts them)."""
+    person_decision: str | None = None
+    """A person's own words from an escalation card: the next step's input."""
+    """The item comment after which a person's words are the next step's input (a round limit)."""
     attempts: dict[str, int] = Field(default_factory=dict)
     """Retries per node after a failed outcome."""
-    pending_mode: str | None = None
-    """The write-prd mode the last call chose: `draft n=2`, `revise n=1` or `promote n=2`."""
+    problems: dict[str, str] = Field(default_factory=dict)
+    """Per node, why Mandate refused the last handoff; quoted to the agent on the retry."""
     last_outcome: str | None = None
     pr_number: int | None = None
     carried_title: str | None = None

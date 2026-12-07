@@ -7,11 +7,12 @@ from enum import StrEnum
 from temporalio.client import Client, RPCError, RPCStatusCode, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.exceptions import FailureError
 
 from src.configs.runner_settings import RunnerSettings
 from src.engine.workflows.lane_workflow import LaneInput, LaneWorkflow
 from src.infra_services.base_infra_service import BaseInfraService
-from src.models.lane_models import NewWorkItemRequest
+from src.models.lane_models import LaneState, LaneStatusType, NewWorkItemRequest
 
 WORKFLOW_ID_PREFIX = "lane-"
 
@@ -104,6 +105,35 @@ class TemporalLaneClient(BaseInfraService):
             LaneWorkflow.resume
         )
 
+    async def revive(self, state: LaneState) -> None:
+        """Start a failed item's workflow again from its stored state (the node, visits, branch
+        and history it had), so a failure that was not the item's own (a host that slept, a
+        network that dropped) does not end the walk. Only a workflow that failed is replaced."""
+        if await self.state_of(state.work_item_id) is not LaneWorkflowStateType.FAILED:
+            raise LaneClosedError(state.work_item_id)
+        client = await self._ready()
+        revived = state.model_copy(
+            update={
+                "status": LaneStatusType.RUNNING,
+                "waiting_reason": None,
+                "attempts": {k: v for k, v in state.attempts.items() if k != state.node},
+                "resumes": state.resumes + 1,
+                "phase": "start",
+            }
+        )
+        await client.start_workflow(
+            LaneWorkflow.run,
+            LaneInput(
+                work_item_id=state.work_item_id,
+                programme=state.programme,
+                meta_repo=state.meta_repo,
+                state=revived,
+            ),
+            id=f"{WORKFLOW_ID_PREFIX}{state.work_item_id}",
+            task_queue=self._settings.task_queue,
+            id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY,
+        )
+
     async def failure(self, work_item_id: str) -> str | None:
         """Why the item's workflow failed (a refusal before the item was stored), or None."""
         client = await self._ready()
@@ -113,5 +143,10 @@ class TemporalLaneClient(BaseInfraService):
         try:
             await handle.result()
         except WorkflowFailureError as error:
-            return str(error.cause)[:300]
+            # The workflow's failure wraps the activity's, which wraps Mandate's own refusal:
+            # the innermost cause is the reason a person can act on.
+            cause: BaseException | None = error.cause
+            while isinstance(cause, FailureError) and cause.cause is not None:
+                cause = cause.cause
+            return str(cause)[:300]
         return None

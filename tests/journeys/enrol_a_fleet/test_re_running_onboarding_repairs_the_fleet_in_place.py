@@ -11,6 +11,7 @@ rules' unit tests and live at W2-22 on the probe."""
 from pathlib import Path
 
 import pytest
+import yaml
 
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.postgres_service import PostgresService
@@ -30,6 +31,7 @@ from tests.journeys.enrol_a_fleet.support import (
     ProvisionerDesk,
     META_REPO,
     catalogue_variant,
+    catalogue_version_line,
     enrolment_service,
     fleet_settings,
 )
@@ -37,6 +39,19 @@ from tests.journeys.sign_a_gate.support import Services
 
 pytestmark = pytest.mark.req("REQ-05")
 _HOLDER = "harness-user"
+
+
+def _another_model() -> str:
+    """A model the catalogue does not give the product manager: another role's, so the drift is
+    real whichever model the catalogue names, and the agent is never moved to a costlier one."""
+    raw = yaml.safe_load(
+        (Path(__file__).resolve().parents[3] / "fleet" / "catalogue.yaml").read_text("utf-8")
+    )
+    roles: dict[str, dict[str, object]] = raw["roles"]
+    wanted = roles["product-manager"]["model"]
+    others = sorted({str(r["model"]) for r in roles.values() if r.get("model") != wanted})
+    assert others, "the catalogue gives every role the product manager's model"
+    return others[0]
 
 
 async def _repairs(services: Services) -> list[FleetRepairedRecord]:
@@ -84,7 +99,7 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
             builder, UpdateAgentRequest(name=f"{names['product-manager.builder']} 2")
         )
         await paperclip.update_agent(
-            challenger, UpdateAgentRequest(adapter_config={"model": "claude-sonnet-5-5"})
+            challenger, UpdateAgentRequest(adapter_config={"model": _another_model()})
         )
         persona = await paperclip.instructions(decider, "AGENTS.md")
         assert persona is not None
@@ -169,7 +184,8 @@ async def test_with_no_shared_claude_account_the_run_waits_for_a_person_and_the_
     repository_access: GitHubRepositoryAccessService,
     tmp_path: Path,
 ) -> None:
-    variant = catalogue_variant(tmp_path, "waits", "version: 0.1.0", "version: 0.1.1")
+    line = catalogue_version_line()
+    variant = catalogue_variant(tmp_path, "waits", line, f"{line}-waits")
     company = provisioner_desk.new_company("Mandate waits", "MWS")
     settings = fleet_settings(
         mandate_identity,

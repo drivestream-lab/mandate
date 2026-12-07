@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 import jwt
+import yaml
 from pydantic import BaseModel
 
 from src.configs.github_app_settings import GitHubAppSettings
@@ -341,3 +342,37 @@ async def repository_access_as_the_test_app(
         yield GitHubRepositoryAccessService(github)
     finally:
         await github.close()
+
+
+SANDBOX_PIN_PLACEHOLDER = "SANDBOX_PIN"
+"""Written in a fixture where the sandbox meta repo's pinned skills release goes, so no journey
+names a release: the release is read from the sandbox when the journey runs."""
+
+
+def _sandbox_meta(token: str, path: str, raw: bool) -> httpx.Response:
+    return httpx.get(
+        f"https://api.github.com/repos/drivestream-lab/mandate-sandbox-meta/contents/{path}",
+        params={"ref": "develop"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github.raw+json" if raw else "application/vnd.github+json",
+        },
+        timeout=30,
+    ).raise_for_status()
+
+
+def sandbox_pin(token: str) -> tuple[str, str, str]:
+    """The skills release the sandbox meta repo pins on develop: its repo, its ref (from
+    `.harness-pin.yaml`) and the commit its `prayog-skills` submodule is at."""
+    pin = yaml.safe_load(_sandbox_meta(token, ".harness-pin.yaml", raw=True).text)
+    skills = pin["agent_skills"]
+    submodule = _sandbox_meta(token, "prayog-skills", raw=False).json()
+    assert submodule["type"] == "submodule", submodule["type"]
+    return str(skills["repo"]), str(skills["ref"]), str(submodule["sha"])
+
+
+def at_sandbox_pin(fixture: bytes, token: str) -> bytes:
+    """A fixture with the sandbox meta repo's pinned release written in for the placeholder."""
+    text = fixture.decode("utf-8")
+    assert SANDBOX_PIN_PLACEHOLDER in text, "the fixture names no SANDBOX_PIN"
+    return text.replace(SANDBOX_PIN_PLACEHOLDER, sandbox_pin(token)[1]).encode("utf-8")

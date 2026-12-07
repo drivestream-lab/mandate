@@ -96,6 +96,14 @@ class CatalogueRole(_Catalogue):
     card: CatalogueCard
 
 
+class UnpricedUsageType(StrEnum):
+    """Paperclip's budget rule for usage it cannot price (`unpricedUsagePolicy`): with `block`
+    such usage trips the agent's hard stop, whatever it cost."""
+
+    BLOCK = "block"
+    ALLOW = "allow"
+
+
 class CatalogueCoordinator(_Catalogue):
     """Mandate's own agent. It is not a contract role and holds no skill."""
 
@@ -103,14 +111,36 @@ class CatalogueCoordinator(_Catalogue):
     runtime: str = Field(min_length=1, pattern=_NON_BLANK)
     adapter_config: dict[str, str] = Field(description="Runtime settings; no model is called")
     budget_monthly_cents: int = Field(gt=0)
+    unpriced_usage: UnpricedUsageType = Field(
+        description="Stated, never defaulted: the relay calls no model, so none of its runs has a "
+        "price, and under Paperclip's default `block` its first run stops it for good"
+    )
+
+
+class CatalogueCoordinatorAgent(_Catalogue):
+    """The delivery coordinator: a model agent with a persona, at the root of the company. Every
+    team reports to it. It holds no skill; it takes the delivery's operational calls."""
+
+    persona: str = Field(min_length=1, pattern=_NON_BLANK)
+    paperclip_role: str = Field(min_length=1, pattern=_NON_BLANK)
+    runtime: str = Field(min_length=1, pattern=_NON_BLANK)
+    model: str = Field(min_length=1, pattern=_NON_BLANK)
+    adapter_config: dict[str, str] = Field(default_factory=dict)
+    card: CatalogueCard
 
 
 class Catalogue(_Catalogue):
     """fleet/catalogue.yaml."""
 
     version: str = Field(min_length=1, pattern=_NON_BLANK)
+    shared_persona: str | None = Field(
+        default=None, description="A file appended to every agent's persona (how the team works)"
+    )
     roles: dict[str, CatalogueRole] = Field(min_length=1)
     delivery_coordinator: CatalogueCoordinator
+    """Mandate's relay: the process agent whose key Mandate carries and records with."""
+    coordinator: CatalogueCoordinatorAgent | None = None
+    """The delivery coordinator agent, when the programme has one."""
 
 
 class LaneEntry(BaseModel):

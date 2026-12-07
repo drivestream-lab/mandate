@@ -37,7 +37,8 @@ _ENTRY = re.compile(
 )
 _PATH_CHARS = re.compile(r"^[A-Za-z0-9._/*?-]+$")
 _TEAM_OWNER = re.compile(r"^@(?P<org>[A-Za-z0-9-]+)/(?P<slug>[A-Za-z0-9._-]+)$")
-_LOGIN_OWNER = re.compile(r"^@[A-Za-z0-9-]+$")
+_LOGIN_OWNER = re.compile(r"^@[A-Za-z0-9-]+(\[bot\])?$")
+"""A person's login, or an App's (`@name[bot]`): Mandate's merge App can own a line."""
 _PROBES = (
     "a",
     ".a",
@@ -352,6 +353,19 @@ def holds_gate(
         and gate_class in card.gates_held
         for card in cards
     )
+
+
+def met_by_signing_app(entry: ReviewerEntry, holders: frozenset[str], signer: str) -> bool:
+    """True when a blocking line is owned by an App that holds this gate (`@name[bot]` among the
+    rule's holders) and that App is the signer, or the signer is not known yet (the check before
+    signing). Such an App signs only after the deciding role's recorded approve of exactly this
+    head, so its sign stands for that approval."""
+    if entry.team_slug is not None or not entry.owner.endswith("[bot]"):
+        return False
+    owner = entry.owner[1:].lower()
+    if owner not in {holder.lower() for holder in holders}:
+        return False
+    return signer == "" or signer.lower() == owner
 
 
 def missing_approvals(

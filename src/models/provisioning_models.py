@@ -3,8 +3,12 @@
 Camel case on the wire, unknown fields ignored. Requests are camel case with nothing unexpected.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from pydantic.alias_generators import to_camel
+
+from src.models.fleet_models import UnpricedUsageType
 
 
 class _Wire(BaseModel):
@@ -76,6 +80,7 @@ class AgentDetail(_Wire):
     budget_monthly_cents: int = 0
     adapter_config: dict[str, JsonValue] = Field(default_factory=dict)
     runtime_config: dict[str, JsonValue] = Field(default_factory=dict)
+    reports_to: str | None = None
 
 
 class InteractionFlags(_Wire):
@@ -177,6 +182,7 @@ class UpdateAgentRequest(_Request):
     adapter_type: str | None = None
     adapter_config: dict[str, str] | None = None
     runtime_config: dict[str, JsonValue] | None = None
+    reports_to: str | None = None
 
 
 class SkillSyncRequest(_Request):
@@ -198,6 +204,16 @@ class InteractionFlagsRequest(_Request):
 class GrantChangeRequest(_Request):
     permission_key: str
     enabled: bool
+
+
+class BudgetPolicyRequest(_Request):
+    """One agent's monthly budget policy (POST /api/companies/{id}/budgets/policies, board only)."""
+
+    scope_type: Literal["agent"] = "agent"
+    scope_id: str
+    amount: int = Field(gt=0)
+    hard_stop_enabled: Literal[True] = True
+    unpriced_usage_policy: UnpricedUsageType
 
 
 class SkillPolicyRequest(_Request):
@@ -238,3 +254,39 @@ class AiAccountWire(_Wire):
     method: str
     ownership: str
     status: str
+
+
+class DeskWorkspace(_Wire):
+    """A project workspace as Paperclip reports it: where its agents work."""
+
+    id: str
+    cwd: str | None = None
+    repo_url: str | None = None
+    repo_ref: str | None = None
+    is_primary: bool = False
+
+
+class DeskProject(_Wire):
+    """A project with its workspaces; Mandate keeps one per programme repo (a desk)."""
+
+    id: str
+    name: str
+    workspaces: tuple[DeskWorkspace, ...] = ()
+
+    @property
+    def primary(self) -> DeskWorkspace | None:
+        return next((w for w in self.workspaces if w.is_primary), None)
+
+
+class DeskWorkspaceRequest(_Request):
+    name: str
+    cwd: str
+    repo_url: str
+    repo_ref: str
+    is_primary: bool = True
+
+
+class CreateDeskProjectRequest(_Request):
+    name: str
+    description: str
+    workspace: DeskWorkspaceRequest

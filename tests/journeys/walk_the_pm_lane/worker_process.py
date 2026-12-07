@@ -5,6 +5,7 @@ over the same stack and runs until it is killed. It holds the same real clients 
 
 import asyncio
 import json
+import tempfile
 import os
 import sys
 from pathlib import Path
@@ -12,6 +13,8 @@ from pathlib import Path
 from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
+from src.configs.fleet_settings import FleetSettings
 from src.configs.github_app_settings import GitHubAppSettings
 from src.configs.paperclip_settings import PaperclipSettings
 from src.database.postgres.connection_manager import PostgresConnectionManager
@@ -45,6 +48,16 @@ async def main() -> None:
     )
     await forge.initialize()
     agents = {(k.split("|")[0], k.split("|")[1]): v for k, v in spec["agents"].items()}
+    # The stack's Paperclip, with Mandate's own key as the provisioner's (as in the lane fixture).
+    board = PaperclipProvisioningService(
+        FleetSettings(
+            paperclip_base_url=spec["paperclip"]["base_url"],
+            provisioner_key_file=Path(spec["paperclip"]["token_file"]),
+            coordinator_keys_dir=Path(tempfile.mkdtemp(prefix="lane-coordinators-")),
+            catalogue_commit="a" * 40,
+        )
+    )
+    await board.initialize()
     service, _, _ = assemble(
         postgres,
         paperclip,
@@ -54,6 +67,7 @@ async def main() -> None:
         agents,
         journey_settings(spec["branch_prefix"]),
         frozenset(spec["holders"]),
+        board,
     )
     client = await Client.connect(spec["temporal"], data_converter=pydantic_data_converter)
     async with make_worker(client, spec["queue"], service):

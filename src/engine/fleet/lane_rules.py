@@ -87,27 +87,42 @@ def check_pin(pin_ref: str, submodule_commit: str, tag_tip: str | None) -> None:
         )
 
 
-def derive_lane(contract: DeliveryContract, workflow: WorkflowDefinition, profile: str) -> Lane:
-    """The lane of the kind that starts at the profile's entrypoint."""
+def derive_lane(
+    contract: DeliveryContract,
+    workflow: WorkflowDefinition,
+    profile: str,
+    kind: str | None = None,
+) -> Lane:
+    """The lane a profile works: the stretch of a kind's graph from the profile's entrypoint up to
+    and including the next blocking merge gate. Without `kind`, the one kind whose graph starts at
+    the entrypoint (a lane that starts work); with it, that kind's graph, wherever the entrypoint
+    sits in it (a later lane, such as the spec lane after the PRD gate)."""
     entry = workflow.entrypoints.get(profile)
     if entry is None:
         raise FleetRefusedError(
             FleetRefusalType.INPUTS_UNREADABLE, f"the workflow has no entrypoint for {profile}"
         )
-    starting = [
-        (name, kind.graph)
-        for name, kind in sorted(workflow.kinds.items())
-        if kind.graph and kind.graph[0].skill == entry and kind.graph[0].block in _SKILL_BLOCKS
+    candidates = [
+        (name, sequence, index)
+        for name, graph in sorted(workflow.kinds.items())
+        if kind is None or name == kind
+        for sequence in _sequences(graph.graph)
+        for index, block in enumerate(sequence)
+        if block.skill == entry
+        and block.block in _SKILL_BLOCKS
+        and (kind is not None or (index == 0 and sequence is graph.graph))
     ]
-    if len(starting) != 1:
+    if len(candidates) != 1:
+        where = f"the graph of {kind}" if kind else "a kind's first block"
         raise FleetRefusedError(
             FleetRefusalType.INPUTS_UNREADABLE,
-            f"{len(starting)} kinds start at {entry}; the lane needs exactly one",
+            f"{len(candidates)} places in {where} start at {entry}; the lane needs exactly one",
         )
-    kind, graph = starting[0]
+    kind_name, graph, start = candidates[0]
+    kind = kind_name
     by_name = {_name(block): block for block in graph}
     entries: list[LaneEntry] = []
-    current = graph[0]
+    current = graph[start]
     seen: set[str] = set()
     while True:
         name = _name(current)
@@ -131,6 +146,18 @@ def derive_lane(contract: DeliveryContract, workflow: WorkflowDefinition, profil
                 f"{lane_entry.role} is on the lane of {kind} but is not a role of the contract",
             )
     return Lane(kind=kind, entries=tuple(entries))
+
+
+def _sequences(
+    blocks: tuple[GraphBlock, ...],
+) -> list[tuple[GraphBlock, ...]]:
+    """The graph and every nested body (a `parallel` or `loop` block's), each a sequence the
+    blocks' `next` links within."""
+    found = [blocks]
+    for block in blocks:
+        if block.body:
+            found.extend(_sequences(block.body))
+    return found
 
 
 def _name(block: GraphBlock) -> str:

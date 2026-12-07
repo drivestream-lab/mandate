@@ -1,0 +1,54 @@
+# Delivery authority: who may take which call alone, and what always goes to a person.
+# KD reviews every change; a change is a new version. Mandate enforces this file: it offers the
+# delivery coordinator only the calls listed under `coordinator.decides`, carries a call out only
+# after the policy's notice and window, and sends everything else to a person with the
+# recommendation. Judgement stays with the agents; this file only bounds it.
+version: 0.4.0
+
+# Reporting lines in the programme's Paperclip company (Paperclip `reportsTo`), by catalogue role
+# and stance. The coordinator reports to the board. A challenger never reports to the author it
+# checks; deciders sit under the coordinator for visibility only (see `separation`).
+reports_to:
+  default: delivery-coordinator
+
+# How the walk decides, for now by policy, not by judgement (KD, 5 Dec 2026): a question is answered
+# with the recommendation the skill itself makes, after the notice and window a person may use.
+# `owner_judgement` (a teammate of the owner's persona decides) is kept for later.
+questions:
+  answer_with: skill_recommendation
+
+# Where an escalation goes: `rerun` (Mandate runs the step again from what is committed, up to
+# `coordinator.max_calls_per_item`, then a person), `coordinator` (the delivery coordinator decides
+# within its authority), or `person` (a card on the item).
+escalation:
+  on_failure: rerun
+  on_round_limit: person
+
+# How a signed merge gate's pull request merges (KD, 5 Dec 2026). REVIEWERS on develop is always
+# followed: Mandate's App approves the head with the gate's attestation, so a line it owns is
+# met. Then: `person` leaves the merge to a person (the pull request link is on the initiative,
+# and the walk goes on when it is merged); `window` merges after a notice and this window unless
+# a person comments or holds it; `reviewers` merges as soon as the check is green.
+merges:
+  approval: person
+  window_seconds: 20
+
+coordinator:
+  # Escalation actions the coordinator may choose alone.
+  decides: [rerun, back]
+  # Actions it may only recommend; a person decides.
+  recommends_only: [cancel, other]
+  # Calls it may take on one item before the next stop goes to a person.
+  max_calls_per_item: 3
+
+# Always a person, whatever an agent judges or recommends.
+person_floor:
+  - for_person        # any decision a teammate marked as a person's
+  - human_only_card   # any card an agent opened for a person on purpose
+  - cancel            # ending an initiative
+  - merge_into_main   # any merge into main
+
+# Duties the coordinator never holds, whatever the reporting line.
+separation:
+  - sign_gate         # it never signs, assigns or answers gate work
+  - decision_kind     # it never answers a question a decision kind's owner owns

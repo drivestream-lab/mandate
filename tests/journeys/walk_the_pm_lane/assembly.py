@@ -2,7 +2,9 @@
 and a Temporal worker for the production LaneWorkflow. Shared by the fixtures and by the worker
 process the restart journey kills."""
 
+import tempfile
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from temporalio import activity
 from temporalio.client import Client
@@ -12,6 +14,8 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxR
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
+from src.configs.desk_settings import DeskSettings
+from src.infra_services.desk_service import DeskService
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.lane.output_service import AgentOutputService
 from src.business_services.lane.pin_service import LanePinService
@@ -28,6 +32,7 @@ from src.infra_services.activity_heartbeat import with_heartbeat
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
+from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
@@ -57,7 +62,21 @@ class JourneyRoster:
         return self._agents[(role, stance)]
 
 
-def journey_settings(branch_prefix: str) -> LaneSettings:
+_AUTHORITY = Path(__file__).resolve().parents[3] / "policy" / "delivery-authority.yaml"
+
+
+def journey_authority(approval: str = "window") -> Path:
+    """Mandate's delivery-authority policy with only the merge approval changed, so a journey can
+    walk the merge it tests (`window`: Mandate merges after the notice and its window; `person`:
+    the walk waits for a person's merge). Everything else is the real policy."""
+    text = _AUTHORITY.read_text("utf-8")
+    assert "  approval: person\n" in text, "the policy's merge approval line moved"
+    path = Path(tempfile.mkdtemp(prefix="lane-authority-")) / "delivery-authority.yaml"
+    path.write_text(text.replace("  approval: person\n", f"  approval: {approval}\n"), "utf-8")
+    return path
+
+
+def journey_settings(branch_prefix: str, approval: str = "window") -> LaneSettings:
     return LaneSettings(
         human_window_seconds=6,
         answer_timeout_seconds=120,
@@ -65,6 +84,7 @@ def journey_settings(branch_prefix: str) -> LaneSettings:
         poll_seconds=1.0,
         branch_prefix=branch_prefix,
         stamp_models=("scripted",),
+        authority_policy_file=journey_authority(approval),
     )
 
 
@@ -77,6 +97,7 @@ def assemble(
     agents: dict[tuple[str, str], str],
     settings: LaneSettings,
     holders: frozenset[str],
+    board: PaperclipProvisioningService,
 ) -> tuple[LaneService, StepService, Services]:
     services = Services(postgres)
     wiring = AssignmentWatchWiring(stamp=STAMP, holders=holders)
@@ -91,6 +112,7 @@ def assemble(
         role_service(services),
         AgentOutputService(paperclip, None),
         wiring,
+        board,
         settings,
     )
     forge = ForgeService(forge_github)
@@ -118,6 +140,7 @@ def assemble(
         postgres,
         WorkItemRepository(),
         wiring,
+        DeskService(DeskSettings()),
         settings,
     )
     return service, steps, services

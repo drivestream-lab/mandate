@@ -18,6 +18,7 @@ from src.business_services.gates.signoff_voiding_service import LabelClient
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.roles.role_service import RoleService
 from src.engine.gates.reviewers_rules import (
+    met_by_signing_app,
     HOLD_LABEL,
     NO,
     agent_hold_key,
@@ -180,6 +181,8 @@ class ReviewersService(BaseBusinessService):
         agents = await self._approving_agents(snapshot, rule, scope, roster, required)
         approvers = approving_people(snapshot.reviews, head)
         for line in required:
+            if met_by_signing_app(line, rule.holders, signer):
+                continue
             reason = missing_approvals(
                 line,
                 teams.get(line.team_slug or ""),

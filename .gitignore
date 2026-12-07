@@ -8,7 +8,7 @@
 .cursor/skills/
 
 # Local build output
-.venv/
+.venv
 __pycache__/
 logs/
 .env

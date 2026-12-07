@@ -88,7 +88,7 @@ def test_an_initiative_id_that_is_not_a_plain_id_is_refused(initiative: str) -> 
     with pytest.raises(ValueError):
         _paths(initiative)
     with pytest.raises(ContractRefusedError):
-        readiness_paths(_CONTRACT, initiative)
+        readiness_paths(_CONTRACT, initiative, "prd", "question-log")
 
 
 def test_a_template_without_exactly_one_id_is_refused() -> None:
@@ -99,11 +99,11 @@ def test_a_template_without_exactly_one_id_is_refused() -> None:
 
 
 def test_paths_are_derived_from_the_contracts_artifact_templates() -> None:
-    paths = readiness_paths(_CONTRACT, "INIT-A")
+    paths = readiness_paths(_CONTRACT, "INIT-A", "prd", "question-log")
     assert paths.prd_path == "docs/prd/INIT-A.md"
     assert paths.questions_path == "docs/readiness/INIT-A/questions.md"
     with pytest.raises(ContractRefusedError):
-        readiness_paths(parse_contract(CONTRACT_TEXT), "INIT-A")
+        readiness_paths(parse_contract(CONTRACT_TEXT), "INIT-A", "prd", "question-log")
 
 
 def test_nothing_is_recorded_for_a_malformed_record() -> None:
@@ -206,10 +206,27 @@ def test_a_blocks_line_or_a_table_outside_the_fences_is_refused_not_ignored() ->
         "| | Choice | Pros | Cons |\n| **A** | x | y | z |\n",
         "**Recommendation:** A\n",
         "- blocks: true\n",
+        "  answer: B\n",
+        "**blocks:** true\n",
+        "Blocks: yes\n",
+        "| blocks | true |\n",
     ):
         result = read_questions(fenced + "\n" + outside)
         assert result == "the question record has content outside its fenced yaml records", outside
     assert not isinstance(read_questions("# Questions\n\n" + fenced + "\n## More\n"), str)
+
+
+def test_in_the_question_block_form_blocks_outside_its_field_is_refused_not_ignored() -> None:
+    block = (
+        "## Q1 of 1 - Who owns it?\n- question: Who owns it?\n- scenario: s\n- example: e\n"
+        "- recommendation: A\n- options:\n  - A: t. Pros: p. Cons: c\n- raiser: challenger\n"
+        "- blocks: true\n- answer: \n- round: 1\n"
+    )
+    for extra in ("**blocks:** false\n", "Blocks: no\n", "| blocks | false |\n"):
+        result = read_questions(block + extra)
+        assert result == "the question record names blocks outside a question's `- blocks:` field"
+    prose = block.replace("- scenario: s", "- scenario: the outage blocks checkout")
+    assert not isinstance(read_questions(prose), str)
 
 
 def test_a_record_longer_than_the_byte_cap_is_refused() -> None:

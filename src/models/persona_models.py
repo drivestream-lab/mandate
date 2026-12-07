@@ -24,6 +24,12 @@ class PersonaStanceType(StrEnum):
     BUILDER = "builder"
     CHALLENGER = "challenger"
     DECIDER = "decider"
+    COORDINATOR = "coordinator"
+
+
+COORDINATOR_ROLE = "delivery-coordinator"
+"""Mandate's own role: the delivery coordinator. It is not a role of the delivery contract; every
+team reports to it, and it takes the delivery's operational calls."""
 
 
 class PersonaFrontmatter(BaseModel):

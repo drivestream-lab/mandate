@@ -14,7 +14,10 @@ pytestmark = pytest.mark.req("REQ-01")
 
 
 async def test_programme_is_created_from_the_configuration_at_a_commit(
-    programme_from_meta: ProgrammeFromMetaService, paperclip: PaperclipService, meta_commit: str
+    pinned_release: tuple[str, str, str],
+    programme_from_meta: ProgrammeFromMetaService,
+    paperclip: PaperclipService,
+    meta_commit: str,
 ) -> None:
     programme = await programme_from_meta.create_programme(META_REPO, meta_commit)
 
@@ -26,7 +29,10 @@ async def test_programme_is_created_from_the_configuration_at_a_commit(
         ("design-decider", "sandbox-design-decider"),
     ]
     assert config.decision_owners.release == "kd"
-    assert (config.workflow.contract, config.workflow.version) == ("sdd-delivery/v3", "v3.0.0-rc.5")
+    assert (config.workflow.contract, config.workflow.version) == (
+        "sdd-delivery/v3",
+        pinned_release[1],
+    )
     assert config.starting_rung is RungType.L0
     projects = {p.id: p for p in await paperclip.list_projects()}
     assert projects[programme.project_id].name == "mandate-sandbox"

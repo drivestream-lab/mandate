@@ -62,13 +62,14 @@ async def test_the_work_items_api_answers_starting_running_failed_and_unknown(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://lane"
         ) as http:
-            # A programme with no ready fleet, and a kind the lane does not walk, are refused.
+            # A programme with no ready fleet is refused, whatever the kind. Which kind the lane
+            # walks is the pin's to say, so the worker refuses another kind (below).
             refused = await http.post("/api/v1/work-items", json={"programme": lane.slug, **_BRIEF})
             assert refused.status_code == 409
             other = await http.post(
                 "/api/v1/work-items", json={"programme": lane.slug, "kind": "bug", "brief": "x"}
             )
-            assert other.status_code == 422
+            assert other.status_code == 409
             fleet = FleetRepository()
             async with lane.postgres.transaction() as session:
                 for name, repo in ((lane.slug, META_REPO), (f"{lane.slug}-gone", "no-such-repo")):
@@ -126,6 +127,22 @@ async def test_the_work_items_api_answers_starting_running_failed_and_unknown(
                 assert reason, gone
                 closed = await http.post(f"/api/v1/work-items/{bad_id}/resume")
                 assert closed.status_code == 409
+
+                # A kind the pin's lane does not walk ends failed, the reason naming the kind.
+                bug = await http.post(
+                    "/api/v1/work-items",
+                    json={"programme": lane.slug, "kind": "bug", "brief": _BRIEF["brief"]},
+                )
+                bug_id = bug.json()["work_item_id"]
+                why: object = None
+                deadline = time.monotonic() + 60
+                while time.monotonic() < deadline:
+                    seen_bug = (await http.get(f"/api/v1/work-items/{bug_id}")).json()
+                    if seen_bug["status"] == "failed":
+                        why = seen_bug["waiting_reason"]
+                        break
+                    await asyncio.sleep(1)
+                assert isinstance(why, str) and "the kind bug is not the one" in why, why
 
                 # An item the workflow gave up on is failed on its row, with the reason.
                 stored = await lane.service.intake(

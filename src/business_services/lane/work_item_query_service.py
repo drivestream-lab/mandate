@@ -10,7 +10,7 @@ from src.database.postgres.repository.fleet.fleet_repository import FleetReposit
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.infra_services.postgres_service import PostgresService
 from src.models.fleet_models import OnboardingStateType
-from src.models.lane_models import LaneStatusType, WorkItemView
+from src.models.lane_models import LaneState, LaneStatusType, WorkItemView
 
 
 class WorkItemQueryService(BaseBusinessService):
@@ -31,6 +31,12 @@ class WorkItemQueryService(BaseBusinessService):
                 return None
             known = await self._fleet.programme(session, programme)
         return None if known is None else known.meta_repo
+
+    async def stored_state(self, work_item_id: UUID) -> LaneState | None:
+        """The item's state as last stored, or None when it was never stored."""
+        async with self._postgres.get_session() as session:
+            stored = await self._items.lane(session, work_item_id)
+        return None if stored is None else stored.state
 
     async def view(self, work_item_id: UUID) -> WorkItemView | None:
         async with self._postgres.get_session() as session:

@@ -84,6 +84,8 @@ def catalogue() -> Catalogue:
 
 def personas() -> dict[str, str]:
     return {
-        f"personas/{path.name}": path.read_text(encoding="utf-8")
-        for path in sorted((ROOT / "personas").glob("*.md"))
+        f"personas/{path.relative_to(ROOT / 'personas')}": path.read_text(encoding="utf-8")
+        for path in sorted(
+            [*(ROOT / "personas").glob("*.md"), *(ROOT / "personas").glob("shared/*.md")]
+        )
     }

@@ -6,14 +6,16 @@ own are in FleetRefusalType. No IO.
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Collection, Mapping
 
 from src.engine.fleet.lane_rules import HarnessProfile
-from src.engine.personas.persona_rules import PersonaRefusedError, parse_persona
+from src.engine.personas.persona_rules import content_hash, PersonaRefusedError, parse_persona
 from src.models.fleet_models import (
     Catalogue,
     CatalogueRole,
+    CatalogueStance,
     FleetPlan,
     FleetRefusalType,
     FleetRefusedError,
@@ -22,13 +24,17 @@ from src.models.fleet_models import (
     PlannedAgent,
 )
 from src.models.gate_models import GateClassType
+from src.models.persona_models import COORDINATOR_ROLE as COORDINATOR_AGENT_ROLE
 from src.models.persona_models import PersonaStanceType
 from src.models.provisioning_models import CompanySkill
 from src.models.role_models import ContractRoles, RoleBudget, RoleCard
 
 _NAMESPACE = uuid.UUID("6f1d3f0e-5b7a-4c1e-9a52-0d9c2a7b1e11")
 COORDINATOR_ROLE = "delivery-coordinator"
-"""Mandate's own agent. It is not a role of the contract."""
+"""Mandate's relay agent's setup key (unchanged, so the relay keeps its id, key and rights). It is
+not a role of the contract."""
+RELAY_NAME = "mandate-relay"
+"""The relay's name in Paperclip: it carries and records for Mandate, and judges nothing."""
 
 
 def catalogue_digest(text: str) -> str:
@@ -85,6 +91,7 @@ def plan_fleet(
                 f"the lane needs {role} and the catalogue has no entry for it",
             )
     allowed = pinned_skills & frozenset(profile.requirements_skills)
+    shared = _shared_persona(catalogue, persona_texts)
     agents: list[PlannedAgent] = []
     cards: dict[str, RoleCard] = {}
     for role, entry in catalogue.roles.items():
@@ -104,8 +111,18 @@ def plan_fleet(
                     )
             assigned.update(setup.skills_from_role)
             agents.append(
-                _planned(
-                    programme, company_id, role, entry, stance, cards[role], persona_texts, roles
+                _with_shared(
+                    _planned(
+                        programme,
+                        company_id,
+                        role,
+                        entry,
+                        stance,
+                        cards[role],
+                        persona_texts,
+                        roles,
+                    ),
+                    shared,
                 )
             )
         for skill in sorted(lane.skills_of(role) - assigned):
@@ -113,13 +130,77 @@ def plan_fleet(
                 FleetRefusalType.ROLE_SKILL_UNASSIGNED,
                 f"{skill} is a skill of {role} on the lane and no stance holds it",
             )
+    if catalogue.coordinator is not None:
+        # The delivery coordinator: planned like a role agent with no skill, so it is hired,
+        # given its persona (with the shared one) and found by the roster like any other.
+        spec = catalogue.coordinator
+        entry = CatalogueRole(
+            paperclip_role=spec.paperclip_role,
+            runtime=spec.runtime,
+            model=spec.model,
+            adapter_config=spec.adapter_config,
+            stances={
+                PersonaStanceType.COORDINATOR: CatalogueStance(
+                    persona=spec.persona, skills_from_role=()
+                )
+            },
+            card=spec.card,
+        )
+        cards[COORDINATOR_AGENT_ROLE] = _checked_card(COORDINATOR_AGENT_ROLE, entry, lane)
+        agents.append(
+            _with_shared(
+                _planned(
+                    programme, company_id, COORDINATOR_AGENT_ROLE, entry,
+                    PersonaStanceType.COORDINATOR, cards[COORDINATOR_AGENT_ROLE],
+                    persona_texts, roles,
+                ),
+                shared,
+            )
+        )  # fmt: skip
     return FleetPlan(
         catalogue_version=catalogue.version,
         catalogue_digest=catalogue_text_digest,
         agents=tuple(agents),
         cards=cards,
-        coordinator_name=f"{programme} {COORDINATOR_ROLE}",
+        coordinator_name=f"{programme} {RELAY_NAME}",
         coordinator_setup_id=setup_id(company_id, programme, COORDINATOR_ROLE),
+    )
+
+
+def _shared_persona(
+    catalogue: Catalogue, persona_texts: Mapping[str, str]
+) -> tuple[str, str] | None:
+    """(version, text) of the catalogue's shared persona, or None when it names none."""
+    if catalogue.shared_persona is None:
+        return None
+    text = persona_texts.get(catalogue.shared_persona)
+    if text is None:
+        raise FleetRefusedError(
+            FleetRefusalType.NO_BASELINE_FOR_ROLE,
+            f"the shared persona {catalogue.shared_persona} is not there",
+        )
+    match = re.search(r"^version:\s*(\S+)\s*$", text, re.MULTILINE)
+    if match is None or not text.startswith("---"):
+        raise FleetRefusedError(
+            FleetRefusalType.NO_BASELINE_FOR_ROLE,
+            f"the shared persona {catalogue.shared_persona} has no version in its frontmatter",
+        )
+    return match.group(1), text
+
+
+def _with_shared(agent: PlannedAgent, shared: tuple[str, str] | None) -> PlannedAgent:
+    """The agent's persona with the shared persona appended: one text, one hash, and a version
+    naming both, so a run is traceable to the exact words it was given."""
+    if shared is None:
+        return agent
+    version, text = shared
+    combined = f"{agent.persona_text.rstrip()}\n\n{text}"
+    return agent.model_copy(
+        update={
+            "persona_text": combined,
+            "persona_hash": content_hash(combined),
+            "persona_version": f"{agent.persona_version}+shared.{version}",
+        }
     )
 
 

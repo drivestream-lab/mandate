@@ -5,9 +5,11 @@ provisioner's own grants, close the skill policy, import the pinned skills, crea
 set their persona, skills and least rights, test the runtime, mint the coordinator's key and
 resume. It reads every change back through the caller. The key is read from a file by path and is
 never logged; an error names the status and the path, never a header or a body that could hold a
-secret. It sets or reads no AI connection.
+secret. It sets or reads no AI connection. The lane uses it to recover an agent whose run failed:
+clear its error, or reset its session for one task.
 """
 
+import json
 from pathlib import Path
 from typing import TypeVar
 
@@ -22,6 +24,10 @@ from src.infra_services.paperclip_service import PaperclipError, check_release
 from src.logging import get_logger
 from src.models.paperclip_models import PaperclipHealth, SkillPolicy
 from src.models.provisioning_models import (
+    BudgetPolicyRequest,
+    CreateDeskProjectRequest,
+    DeskProject,
+    DeskWorkspaceRequest,
     AdapterTestReport,
     AdapterTestRequest,
     AgentDetail,
@@ -56,6 +62,7 @@ M = TypeVar("M", bound=BaseModel)
 _OBJECT = TypeAdapter(dict[str, JsonValue])
 _SKILLS = TypeAdapter(list[CompanySkill])
 _RULES = TypeAdapter(list[dict[str, JsonValue]])
+_DESK_PROJECTS = TypeAdapter(tuple[DeskProject, ...])
 
 
 class ProvisioningError(PaperclipError):
@@ -141,6 +148,11 @@ class PaperclipProvisioningService(BaseInfraService):
             raise ProvisioningError(200, path, "the rules are not readable") from error
         return self._validate(SkillPolicy, raw, path), rules
 
+    async def set_budget_policy(self, company_id: str, request: BudgetPolicyRequest) -> None:
+        await self._send(
+            "POST", f"/api/companies/{company_id}/budgets/policies", content=request.to_json()
+        )
+
     async def put_skill_policy(self, company_id: str, request: SkillPolicyRequest) -> None:
         await self._send(
             "PUT", f"/api/companies/{company_id}/skill-policy", content=request.to_json()
@@ -221,6 +233,24 @@ class PaperclipProvisioningService(BaseInfraService):
     async def resume(self, agent_id: str) -> None:
         await self._send("POST", f"/api/agents/{agent_id}/resume", content="{}")
 
+    async def agent_status(self, agent_id: str) -> str | None:
+        """The agent's status as Paperclip reports it (idle, running, error, paused...)."""
+        detail = await self.agent(agent_id)
+        return None if detail is None else detail.status
+
+    async def clear_error(self, agent_id: str) -> None:
+        """Put an agent that ended in error back to idle (the board's clear-error)."""
+        await self._send("POST", f"/api/agents/{agent_id}/clear-error", content="{}")
+
+    async def reset_session(self, agent_id: str, task_key: str) -> None:
+        """Drop the agent's runtime session for one task (an issue), so its next run starts fresh
+        from the task's thread and files instead of replaying a session that cannot recover."""
+        await self._send(
+            "POST",
+            f"/api/agents/{agent_id}/runtime-state/reset-session",
+            content=json.dumps({"taskKey": task_key}),
+        )
+
     async def instructions(self, agent_id: str, file_path: str) -> InstructionsFile | None:
         path = f"/api/agents/{agent_id}/instructions-bundle/file"
         response = await self._send("GET", path, params={"path": file_path}, allow={404})
@@ -255,6 +285,31 @@ class PaperclipProvisioningService(BaseInfraService):
             "POST", path, content=AdapterTestRequest(adapter_config=config).to_json()
         )
         return self._validate(AdapterTestReport, await self._json(response), path)
+
+    async def desk_projects(self, company_id: str) -> tuple[DeskProject, ...]:
+        """The company's projects with their workspaces (the board API)."""
+        path = f"/api/companies/{company_id}/projects"
+        response = await self._send("GET", path)
+        try:
+            return _DESK_PROJECTS.validate_json(response.content)
+        except ValidationError as error:
+            raise ProvisioningError(response.status_code, path, "not a project list") from error
+
+    async def create_desk_project(
+        self, company_id: str, request: CreateDeskProjectRequest
+    ) -> DeskProject:
+        path = f"/api/companies/{company_id}/projects"
+        return self._validate(
+            DeskProject,
+            await self._json(await self._send("POST", path, content=request.to_json())),
+            path,
+        )
+
+    async def update_desk_workspace(
+        self, project_id: str, workspace_id: str, request: DeskWorkspaceRequest
+    ) -> None:
+        path = f"/api/projects/{project_id}/workspaces/{workspace_id}"
+        await self._send("PATCH", path, content=request.to_json())
 
     async def read_workspace_file(self, issue_id: str, path: str) -> str | None:
         """A file of the issue's runtime workspace, by the board key and read only.

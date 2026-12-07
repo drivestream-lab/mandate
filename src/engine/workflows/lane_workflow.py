@@ -34,6 +34,8 @@ _SHORT = timedelta(minutes=5)
 _STEP = timedelta(hours=3)
 _HOLD_POLL = timedelta(seconds=5)
 _HOLD_POLL_MAX = timedelta(seconds=60)
+_MERGE_POLL_MAX = timedelta(seconds=15)
+"""A pull request left to a person is read more often: the walk goes on soon after the merge."""
 _WAITS_BEFORE_NEW_RUN = 120
 """A long wait for a person starts a new run now and then, so its history stays small."""
 _HEARTBEAT = timedelta(seconds=45)
@@ -106,6 +108,8 @@ class LaneWorkflow:
             return state
         if state.status is LaneStatusType.WAITING_FOR_HUMAN:
             state = await self._wait_for_a_person(state)
+            if state.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
+                return state  # a person cancelled the item on its escalation card
         plan = (
             await workflow.execute_activity(
                 ActivityNameType.LANE_BEGIN_BLOCK.value,
@@ -136,15 +140,22 @@ class LaneWorkflow:
     async def _wait_for_a_person(self, state: LaneState) -> LaneState:
         """Wait until a person resumes the item, or, for a hold, until the label is gone. The poll
         backs off, and after a while a new run takes over, so the history stays small."""
-        held = (state.waiting_reason or "").startswith("held")
+        # A hold is released when its label goes, an escalation when its card is answered, and a
+        # pull request left to a person when it is merged.
+        held = (
+            (state.waiting_reason or "").startswith("held")
+            or state.escalation is not None
+            or state.awaiting_merge
+        )
         interval = _HOLD_POLL
+        ceiling = _MERGE_POLL_MAX if state.awaiting_merge else _HOLD_POLL_MAX
         for _ in range(_WAITS_BEFORE_NEW_RUN):
             if self._resume:
                 break
             try:
                 await workflow.wait_condition(lambda: self._resume, timeout=interval)
             except TimeoutError:
-                interval = min(interval * 2, _HOLD_POLL_MAX)
+                interval = min(interval * 2, ceiling)
                 if (
                     held
                     and (

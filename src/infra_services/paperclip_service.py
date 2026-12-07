@@ -25,7 +25,12 @@ from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 from src.models.kernel_models import IdempotencyKey
 from src.models.paperclip_models import (
+    IssueUpdateRequest,
+    CardResponseRequest,
+    PaperclipCard,
     AssignRequest,
+    StatusRequest,
+    DocumentRequest,
     PaperclipRequest,
     CommentRequest,
     IssueRequest,
@@ -113,6 +118,7 @@ def _comment_request_id(key: IdempotencyKey) -> str:
 
 _JSON = {"Content-Type": "application/json"}
 _COMMENTS = TypeAdapter(list[PaperclipComment])
+_QUESTION_CARDS = TypeAdapter(list[PaperclipCard])
 _CARDS = TypeAdapter(list[dict[str, object]])
 _PROJECTS = TypeAdapter(list[PaperclipProject])
 _AGENTS = TypeAdapter(list[PaperclipAgent])
@@ -246,7 +252,8 @@ class PaperclipService(BaseInfraService):
             title=issue.title,
             description=issue.description,
             idempotency_key=key.value,
-            project_id=self._settings.project_id,
+            project_id=issue.project_id or self._settings.project_id,
+            parent_id=issue.parent_id,
         )
         path = f"/api/companies/{self._settings.company_id}/issues"
         response = await self._write(run, path, key, body)
@@ -383,6 +390,52 @@ class PaperclipService(BaseInfraService):
         path = f"/api/issues/{issue_id}/activity"
         return self._parse_list(_ACTIVITY, await self._read(path), path)
 
+    async def list_cards(self, issue_id: str) -> list[PaperclipCard]:
+        """The question cards (issue-thread interactions) of one issue."""
+        path = f"/api/issues/{issue_id}/interactions"
+        response = await self._read(path)
+        try:
+            return _QUESTION_CARDS.validate_json(response.content)
+        except ValueError as error:
+            raise PaperclipError(f"unexpected answer from Paperclip for {path}") from error
+
+    async def answer_card(
+        self,
+        run: PaperclipRun,
+        work_item_id: str,
+        step: str,
+        issue_id: str,
+        card_id: str,
+        answer: CardResponseRequest,
+    ) -> None:
+        """Answer a question card inside one of Mandate's runs (Paperclip lets an agent answer a
+        `not_creator` card only with its own run id)."""
+        key = derive_idempotency_key(work_item_id, f"{step}:card")
+        path = f"/api/issues/{issue_id}/interactions/{card_id}/respond"
+        await self._write(run, path, key, answer)
+
+    async def reopen_issue(
+        self, run: PaperclipRun, work_item_id: str, step: str, issue_id: str
+    ) -> None:
+        """Hand a blocked or in-review issue back to its assignee as a todo, which wakes it."""
+        key = derive_idempotency_key(work_item_id, f"{step}:reopen")
+        path = f"/api/issues/{issue_id}"
+        await self._write(
+            run, path, key, StatusRequest(status=IssueStatusType.TODO), method="PATCH"
+        )
+
+    async def update_issue(
+        self,
+        run: PaperclipRun,
+        work_item_id: str,
+        step: str,
+        issue_id: str,
+        update: IssueUpdateRequest,
+    ) -> None:
+        """Rewrite an issue's description (and status), inside one of Mandate's runs."""
+        key = derive_idempotency_key(work_item_id, step)
+        await self._write(run, f"/api/issues/{issue_id}", key, update, method="PATCH")
+
     async def list_comments(self, issue_id: str) -> list[PaperclipComment]:
         path = f"/api/issues/{issue_id}/comments"
         response = await self._read(path)
@@ -414,6 +467,30 @@ class PaperclipService(BaseInfraService):
         """The documents attached to an issue (untrusted: whoever the issue lets attach)."""
         path = f"/api/issues/{issue_id}/documents"
         return self._parse_list(_DOCUMENTS, await self._read(path), path)
+
+    async def attach_document(
+        self,
+        run: PaperclipRun,
+        work_item_id: str,
+        step: str,
+        issue_id: str,
+        key: str,
+        title: str,
+        body: str,
+    ) -> None:
+        """Attach a document under a new key. A key that is already there is left as it is, so a
+        retry never overwrites what an agent may have started from it."""
+        if await self.read_document(issue_id, key) is not None:
+            return
+        idempotency = derive_idempotency_key(work_item_id, f"{step}:document:{key}")
+        path = f"/api/issues/{issue_id}/documents/{quote(key, safe='')}"
+        await self._write(
+            run,
+            path,
+            idempotency,
+            DocumentRequest(title=title[:200], body=body, change_summary="Input from Mandate"),
+            method="PUT",
+        )
 
     async def read_document(self, issue_id: str, key: str) -> PaperclipDocument | None:
         """One document by key, or None when the issue has none."""

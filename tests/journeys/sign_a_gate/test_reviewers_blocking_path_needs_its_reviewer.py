@@ -1,7 +1,7 @@
 """Journey: a change under a blocking REVIEWERS path passes mandate/gate-decision only when that
 path's reviewer decided on the head.
 
-Real sandbox pull request (docs/prd/ is blocking in the sandbox REVIEWERS, read from develop),
+Real sandbox pull request (docs/spec/ is blocking and team-owned in the sandbox REVIEWERS, read from develop),
 signed by the gate holder, checked by Mandate's own App. The reviewer here is a hired role agent
 bound to the platform-engineer team by the sandbox harness config, read at a pinned meta commit
 that carries the role cards. No person account takes part: an approval from an account that is
@@ -46,7 +46,7 @@ async def test_an_approval_from_an_account_that_is_not_a_team_member_counts_for_
 ) -> None:
     services = reviewers_services(postgres, github_app)
     pull = sandbox_desk.open_pull_request("reviewers-stranger")
-    pull.author_pushes("docs/prd/reviewers-stranger")
+    pull.author_pushes(f"{PATTERN}reviewers-stranger")
     pull.signer_signs()
     pull.mandate_approves()
 
@@ -84,7 +84,7 @@ async def test_a_change_under_a_blocking_path_needs_a_hired_agent_of_its_team_on
     await produced_by(services, programme, author)
 
     pull = sandbox_desk.open_pull_request("reviewers-agent")
-    pull.author_pushes("docs/prd/reviewers-agent")
+    pull.author_pushes(f"{PATTERN}reviewers-agent")
     pull.signer_signs()
     head = pull.head_sha()
     key = approve_key(pull.ref, head)

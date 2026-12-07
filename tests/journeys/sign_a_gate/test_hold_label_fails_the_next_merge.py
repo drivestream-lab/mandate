@@ -15,6 +15,7 @@ from src.models.signoff_models import GateDecisionStateType
 from tests.journeys.journey_support import SandboxGitHub
 from tests.journeys.sign_a_gate.conftest import GATE_RULE, BoardUser, SandboxDesk
 from tests.journeys.sign_a_gate.reviewers_support import (
+    PATTERN,
     GATE_ROLE,
     agent_decides,
     approve_key,
@@ -53,7 +54,7 @@ async def test_a_recorded_no_holds_the_merge_across_heads_until_the_reviewer_wit
     reviewer = await hired_agent(services, desk, paperclip, board_user, "Reviewer", card)
 
     pull = sandbox_desk.open_pull_request("reviewers-hold")
-    pull.author_pushes("docs/prd/reviewers-hold")
+    pull.author_pushes(f"{PATTERN}reviewers-hold")
     pull.signer_signs()
 
     async def check() -> tuple[GateDecisionStateType, str]:
@@ -85,7 +86,7 @@ async def test_a_recorded_no_holds_the_merge_across_heads_until_the_reviewer_wit
     assert HOLD in await labels()
 
     # A new head, signed again and approved again, is still held: a no stands across heads.
-    pull.author_pushes("docs/prd/reviewers-hold-again")
+    pull.author_pushes(f"{PATTERN}reviewers-hold-again")
     pull.review(signer_token, "APPROVE", pull.attestation())
     await agent_decides(
         services, reviewer, GATE_ROLE, approve_key(pull.ref, pull.head_sha()), "approve"

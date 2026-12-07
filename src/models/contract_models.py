@@ -3,7 +3,7 @@
 Everything here is read from delivery-contract.yaml and workflow.yaml at the pinned ref. Mandate's
 code names no gate, kind, role, label, artifact or attestation key; it holds what the files say.
 
-The models describe prayog-skills v3.0.0-rc.5 and refuse any key they do not describe, naming it
+The models describe prayog-skills v3.0.0-rc.6 and refuse any key they do not describe, naming it
 (extra="forbid"): a release that adds a field is a decision for a person, never silently ignored.
 """
 
@@ -36,7 +36,7 @@ class MergeGate(_Pinned):
 
 
 class ArtifactLifecycleType(StrEnum):
-    """How long an artifact lives (rc.5): walk-time papers leave develop at `drop-at`, others stay,
+    """How long an artifact lives (rc.5 and after): walk-time papers leave develop at `drop-at`, others stay,
     and evidence-off-tree is never a repo file."""
 
     WALK_TIME = "walk-time"
@@ -57,6 +57,7 @@ class Artifact(_Pinned):
     drop_at: str | None = Field(default=None, alias="drop-at", min_length=1)
     n_max: int | None = Field(default=None, alias="n-max", ge=1)
     fold_into: str | None = Field(default=None, alias="fold-into", min_length=1)
+    supersedes_field: str | None = Field(default=None, alias="supersedes-field", min_length=1)
 
 
 class DerivedLabels(_Pinned):
@@ -207,6 +208,45 @@ class ContractGithub(_Pinned):
     review_roles: dict[str, ReviewRole]
 
 
+class Lane(_Pinned):
+    """A persona-scoped skill set (rc.6): its personas are contract roles, its judge grades the
+    lane's artifacts in a fresh context."""
+
+    personas: tuple[str, ...]
+    skills: tuple[str, ...]
+    judge: str | None = None
+
+
+class DecisionAskType(StrEnum):
+    """When a decision's owner is asked (rc.6 `decision_kinds`)."""
+
+    ALWAYS = "always"
+    ON_FAIL = "on-fail"
+
+
+class DecisionKind(_Pinned):
+    """A kind of decision, the lane it belongs to and the persona that owns it."""
+
+    lane: str = Field(min_length=1)
+    owner: str = Field(min_length=1)
+    ask: DecisionAskType
+
+
+class ManifestSpine(_Pinned):
+    """The shared manifest vocabularies every lane's manifest uses (rc.6)."""
+
+    source_stages: dict[str, str]
+    vocab: dict[str, tuple[str, ...]]
+
+
+class HandoffRule(_Pinned):
+    """The handoff every manifest ends with (rc.6): `next` is the workflow target of
+    (stage, outcome), and readiness maps its `recommend.action` to an outcome."""
+
+    fields: tuple[str, ...]
+    readiness_outcome: dict[str, str] = Field(default_factory=dict)
+
+
 class DeliveryContract(_Pinned):
     """delivery-contract.yaml."""
 
@@ -222,6 +262,10 @@ class DeliveryContract(_Pinned):
     repo_roles: tuple[str, ...] = ()
     enforcement_profiles: tuple[str, ...] = ()
     roles: ContractRoles
+    lanes: dict[str, Lane] = Field(default_factory=dict)
+    decision_kinds: dict[str, DecisionKind] = Field(default_factory=dict)
+    manifest: ManifestSpine | None = None
+    handoff: HandoffRule | None = None
     kinds: tuple[str, ...]
     attributes: tuple[str, ...]
     merge_gates: dict[str, MergeGate]
@@ -297,6 +341,7 @@ class WorkflowNode(_Pinned):
     """
 
     type: WorkflowNodeType
+    lane: str | None = None
     profile: str | None = None
     dispatch: str | None = None
     forge: NodeForge | None = None

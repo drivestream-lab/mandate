@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from src.business_services.programmes.programme_readiness_service import ProgrammeReadinessService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
@@ -24,7 +25,16 @@ from tests.journeys.hire_a_role.support import role_service
 from tests.journeys.sign_a_gate.support import Services
 
 pytestmark = pytest.mark.req("REQ-05")
-_PERSONAS = Path(__file__).resolve().parents[3] / "personas"
+_ROOT = Path(__file__).resolve().parents[3]
+_PERSONAS = _ROOT / "personas"
+
+
+def _shared_persona() -> str:
+    """The team practice every agent is given after its own persona, as the catalogue names it."""
+    catalogue = yaml.safe_load((_ROOT / "fleet" / "catalogue.yaml").read_text(encoding="utf-8"))
+    return (_ROOT / str(catalogue["shared_persona"])).read_text(encoding="utf-8")
+
+
 _HOLDER = "harness-user"
 
 
@@ -51,6 +61,7 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         assert done.state is OnboardingStateType.READY, (done.reason, done.detail)
         assert set(done.agent_ids) == {
             "delivery-coordinator",
+            "delivery-coordinator.coordinator",
             "product-manager.builder",
             "product-manager.challenger",
             "intent-decider.decider",
@@ -69,7 +80,8 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
             agent_id = done.agent_ids[key]
             live = await paperclip.instructions(agent_id, "AGENTS.md")
             assert live is not None
-            assert live.content == (_PERSONAS / file_name).read_text(encoding="utf-8")
+            persona = (_PERSONAS / file_name).read_text(encoding="utf-8")
+            assert live.content == f"{persona.rstrip()}\n\n{_shared_persona()}"
             held = await paperclip.agent_skills(agent_id)
             assert {e.key.rsplit("/", 1)[-1] for e in held.entries if e.desired} == skills
             agent = await paperclip.agent(agent_id)
@@ -133,6 +145,7 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         )
         assigned = await _assignments(services, {_HOLDER})
         assert sorted(a.role for a in assigned) == [
+            "delivery-coordinator",
             "intent-decider",
             "product-manager",
             "product-manager",

@@ -1,6 +1,7 @@
 """Pieces of the fleet enrolment journeys: a provisioner in a real Paperclip company, the
 service over real GitHub and a real database, and readers of what Paperclip holds."""
 
+import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -152,6 +153,14 @@ async def enrolment_service(
         settings,
     )
     return service, provisioning, services
+
+
+def catalogue_version_line() -> str:
+    """The catalogue's own `version:` line as it stands, so a journey never names a version."""
+    text = (ROOT / "fleet" / "catalogue.yaml").read_text(encoding="utf-8")
+    found = re.search(r"^version: \S+$", text, re.MULTILINE)
+    assert found is not None, "the catalogue has no version line"
+    return found.group(0)
 
 
 def catalogue_variant(directory: Path, name: str, old: str, new: str) -> Path:

@@ -9,6 +9,7 @@ and the forge App, never Mandate's, authored every commit. A person's comment or
 read again before the decision and before the merge; either one stops it.
 """
 
+import asyncio
 from dataclasses import dataclass
 from uuid import UUID
 from datetime import UTC, datetime
@@ -20,28 +21,30 @@ from src.business_services.gates.artifact_digest_reading import recompute_digest
 from src.business_services.gates.gate_decision_check_service import ReadinessRequirement
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
+from src.business_services.lane.item_files import read_item_files
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
 from src.business_services.release.merge_service import MergeService, MergeStateType
 from src.engine.gates.merge_rules import APPROVE_CHOICE, merge_decision_record
-from src.engine.lane.decision_rules import AllowedStamp, offered_options
-from src.engine.lane.lane_rules import visit_cap
+from src.engine.lane.decision_rules import ESCALATE, AllowedStamp
+from src.engine.lane.lane_rules import BRIEF_INPUT, artifacts_present, brief_document
 from src.engine.workflows.contract_rules import readiness_paths
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import PinnedContract
 from src.models.reviewers_models import ReviewersProgramme
+from src.models.policy_models import GatePolicy, MergeApprovalType, MergePolicy
+from src.models.gate_models import BriefOption
 from src.models.gate_models import PullRequestRef
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     DecisionContext,
     DecisionOutcomeType,
-    DecisionPointType,
     HumanState,
     LaneState,
     NoticePosted,
-    ReadinessFacts,
+    LaneFacts,
 )
 from src.models.ledger_models import RungType
 from src.models.signoff_models import (
@@ -53,6 +56,7 @@ from src.models.signoff_models import (
 )
 
 GATE_ID = GateIdType.PRD
+SIGN = "sign"
 HOLD_REASON = "a person stepped in or the item is held"
 
 
@@ -66,6 +70,8 @@ class GateResult:
     merge_commit: str | None = None
     hard: bool = False
     """True for a stop no person can fix by waiting: the rung is wrong (`left_to_merger`)."""
+    awaiting_merge: bool = False
+    """Signed and approved, left for a person to merge (merge policy `person`)."""
 
 
 class PrdGateService(BaseBusinessService):
@@ -104,34 +110,59 @@ class PrdGateService(BaseBusinessService):
         stamp: VersionStamp,
         allowed: AllowedStamp,
         visit: int,
+        gate: GatePolicy,
+        merge: MergePolicy,
+        brief: str | None = None,
+        cap: int = 1,
     ) -> GateResult:
         if state.pr_number is None:
             return GateResult(False, "the gate has no pull request")
         ref = PullRequestRef(repo=meta_repo, number=state.pr_number)
-        paths = readiness_paths(pin.contract, state.initiative_id)
+        merged_by_person = await self._github.merged_commit(ref)
+        if merged_by_person is not None:
+            # The pull request was merged (by a person, under merge policy `person`).
+            return GateResult(True, "merged by a person", None, merged_by_person)
+        paths = readiness_paths(pin.contract, state.initiative_id, gate.promoted, gate.questions)
         head1 = await self._forge_github.read_branch_tip(meta_repo, state.branch)
 
         if (stop := await self._stopped(ctx, notice, ref)) is not None:
             return GateResult(False, stop)
-        recorded = await self._facts.record_facts(self._github, meta_repo, head1, paths, stamp)
+        # The facts are the question record as the branch had it. A gate run again after an
+        # earlier one dropped the readiness papers reads them from the commit before the drop.
+        facts_at = head1
+        if paths.questions_path not in await self._forge_github.read_tree_files(meta_repo, head1):
+            before = await self._forge_github.commit_before_removal(
+                meta_repo, state.branch, paths.questions_path
+            )
+            facts_at = before or head1
+        recorded = await self._facts.record_facts(self._github, meta_repo, facts_at, paths, stamp)
 
-        drop = await self._forge.commit_drop(
-            pin, meta_repo, state.branch, base, state.work_item_id, state.initiative_id,
-            "prd", visit, "prd-gate",
+        drop = (
+            await self._forge.commit_drop(
+                pin, meta_repo, state.branch, base, state.work_item_id, state.initiative_id,
+                state.node, visit, gate.drops_at,
+            )
+            if gate.drops_at
+            else None
         )  # fmt: skip
         head2 = drop.sha if drop is not None else head1
         files = await self._forge_github.read_tree_files(meta_repo, head2)
-        facts = ReadinessFacts(
-            promoted_prd_present=paths.prd_path in files,
-            unanswered_blocking=recorded.unanswered_blocking,
-            candidates=(),
-            rounds_used=max(state.rounds.values(), default=0),
-            max_rounds=pin.workflow.defaults.max_rounds or pin.contract.defaults.max_rounds or 1,
-            red_team_done=True,
+        facts = LaneFacts(
+            node=state.node,
+            committed_at=head2,
+            artifacts=artifacts_present(pin.contract, state.initiative_id, files),
             visits=state.total_visits,
-            visit_cap=visit_cap(pin.contract, pin.workflow),
+            visit_cap=cap,
         )
-        options = offered_options(DecisionPointType.SIGN_GATE, facts, 1)
+        # Until the pin's own validators judge this gate (W2-T7), sign is offered only with the
+        # promoted PRD on the head and no blocking question unanswered, as sign-gate requires.
+        signable = paths.prd_path in files and recorded.unanswered_blocking == 0
+        options = (
+            *((BriefOption(option_id=SIGN, description="Sign the gate", impact="The PR merges"),)
+              if signable else ()),
+            BriefOption(option_id=ESCALATE, description="Stop and hand this to a person",
+                        impact="The item waits for a human"),
+        )  # fmt: skip
         decide_ctx = ctx.model_copy(update={"head_sha": head2})
         if (stop := await self._stopped(decide_ctx, notice, ref)) is not None:
             return GateResult(False, stop, head2)
@@ -140,8 +171,17 @@ class PrdGateService(BaseBusinessService):
             f"Whether to sign the prd gate for {state.initiative_id} on {head2}",
             "Sign the PRD gate",
             stamp_check=True, allowed=allowed,
+            inputs={
+                **({BRIEF_INPUT: brief_document(brief)} if brief else {}),
+                # The readiness papers as they were before the gate dropped them, so the decider
+                # can check the challenger's findings; the head's own files on top.
+                **await read_item_files(
+                    self._forge_github, meta_repo, facts_at, state.initiative_id
+                ),
+                **await read_item_files(self._forge_github, meta_repo, head2, state.initiative_id),
+            },
         )  # fmt: skip
-        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != "sign":
+        if outcome.kind is not DecisionOutcomeType.ACTED or outcome.option != SIGN or not signable:
             return GateResult(
                 False, outcome.refusal or f"the decider chose {outcome.option}", head2
             )
@@ -189,8 +229,8 @@ class PrdGateService(BaseBusinessService):
             stamp,
             "the deciding role changed its decision",
         )
-        # The producers REVIEWERS compares the signer with are the agents of the item's hops, read
-        # from the ledger (a decision issue is not a hop, so the decider is never one of them).
+        # REVIEWERS on develop is always followed. The producers it compares the signer with are
+        # the agents of the item's hops, read from the ledger (a decision issue is not a hop).
         reviewers = ReviewersProgramme(
             meta_repo=meta_repo,
             meta_commit=await self._forge_github.read_branch_tip(meta_repo, base),
@@ -198,6 +238,19 @@ class PrdGateService(BaseBusinessService):
             work_item_id=UUID(state.work_item_id),
             holders=self._wiring.holders,
         )
+        if merge.approval is MergeApprovalType.WINDOW:
+            # Policy: the gate's sign merges after a notice and the window, unless a person
+            # comments on the item or holds it (the label on the item or the pull request).
+            merge_ctx = decide_ctx.model_copy(update={"node": f"{decide_ctx.node}-merge"})
+            posted = await self._decisions.post_notice(
+                merge_ctx,
+                f"Merging pull request #{ref.number} ({state.initiative_id}) on the gate's sign in "
+                f"{merge.window_seconds}s unless you intervene: comment here, or put the hold "
+                "label on this issue or the pull request.",
+            )
+            await asyncio.sleep(merge.window_seconds)
+            if (stop := await self._stopped(merge_ctx, posted, ref)) is not None:
+                return GateResult(False, stop, head2)
         settled = await self._merges.settle(
             self._github,
             ref,
@@ -205,9 +258,21 @@ class PrdGateService(BaseBusinessService):
             stamp,
             readiness=ReadinessRequirement(self._facts, paths),
             reviewers=reviewers,
+            merge=merge.approval is not MergeApprovalType.PERSON,
         )
         if settled.state is MergeStateType.MERGED:
             return GateResult(True, settled.reason, head2, settled.merge_commit)
+        if settled.state is MergeStateType.SIGNED:
+            url = f"https://github.com/{self._github.owner}/{meta_repo}/pull/{ref.number}"
+            await self._decisions.post_notice(
+                decide_ctx.model_copy(update={"node": f"{decide_ctx.node}-ready"}),
+                f"Pull request [#{ref.number}]({url}) ({state.initiative_id}) is signed by the "
+                f"{ctx.decider_role} and approved by Mandate's App; every check is green. It is "
+                "ready for you to merge. The walk goes on when it is merged.",
+            )
+            return GateResult(
+                False, f"ready for a person to merge #{ref.number}", head2, awaiting_merge=True
+            )
         return GateResult(
             False,
             f"{settled.state.value}: {settled.reason}",

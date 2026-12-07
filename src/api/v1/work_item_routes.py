@@ -25,7 +25,6 @@ from src.models.lane_models import (
 )
 
 router = APIRouter(tags=["Work items"])
-LANE_KIND = "initiative"
 
 
 class WorkItemRefusedError(BaseAppException):
@@ -35,10 +34,6 @@ class WorkItemRefusedError(BaseAppException):
 
 @router.post("/work-items", status_code=202, response_model=WorkItemView)
 async def create_work_item(body: NewWorkItemRequest) -> WorkItemView:
-    if body.kind != LANE_KIND:
-        raise WorkItemRefusedError(
-            "kind-not-walked", f"this lane walks {LANE_KIND}, not {body.kind}"
-        )
     meta_repo = await provide_service(WorkItemQueryService).meta_repo_if_ready(body.programme)
     if meta_repo is None:
         raise WorkItemRefusedError(
@@ -76,7 +71,17 @@ async def resume_work_item(work_item_id: UUID) -> dict[str, str]:
     except LaneUnknownError as error:
         raise NotFoundError("work item", work_item_id) from error
     except LaneClosedError as error:
-        raise WorkItemRefusedError(
-            "work-item-closed", f"{work_item_id} has ended; it cannot be resumed", 409
-        ) from error
+        # A failed item is revived from its stored state; one that ended otherwise cannot be.
+        stored = await provide_service(WorkItemQueryService).stored_state(work_item_id)
+        if stored is None or stored.status is not LaneStatusType.FAILED:
+            raise WorkItemRefusedError(
+                "work-item-closed", f"{work_item_id} has ended; it cannot be resumed", 409
+            ) from error
+        try:
+            await provide_service(TemporalLaneClient).revive(stored)
+        except LaneClosedError as again:
+            raise WorkItemRefusedError(
+                "work-item-closed", f"{work_item_id} has ended; it cannot be resumed", 409
+            ) from again
+        return {"work_item_id": str(work_item_id), "resume": "revived"}
     return {"work_item_id": str(work_item_id), "resume": "sent"}

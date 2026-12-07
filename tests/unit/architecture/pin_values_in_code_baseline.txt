@@ -1,0 +1,8 @@
+# Pin values still named in src/ (file:literal). Only shrinks. The lane engine is at zero (W2-T0, 4 Dec 2026); the W1 gate ids in signoff_models move to the pin in W2-T7.
+models/signoff_models.py:closure
+models/signoff_models.py:outline
+models/signoff_models.py:prd
+models/signoff_models.py:release
+models/signoff_models.py:rollout
+models/signoff_models.py:spec
+models/signoff_models.py:wave

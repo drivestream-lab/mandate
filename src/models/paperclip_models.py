@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -153,6 +154,7 @@ class PaperclipRunRecord(_PaperclipRecord):
     agent_id: str
     status: RunStatusType
     started_at: datetime | None = None
+    created_at: datetime | None = None
 
 
 class PaperclipActivity(_PaperclipRecord):
@@ -178,11 +180,41 @@ class PaperclipComment(_PaperclipRecord):
     created_at: datetime | None = None
 
 
+class CardOption(_PaperclipRecord):
+    id: str
+    label: str = ""
+
+
+class CardQuestion(_PaperclipRecord):
+    id: str
+    prompt: str = ""
+    options: tuple[CardOption, ...] = ()
+
+
+class CardPayload(_PaperclipRecord):
+    title: str | None = None
+    questions: tuple[CardQuestion, ...] = ()
+
+
+class PaperclipCard(_PaperclipRecord):
+    """An issue-thread interaction (a question card) as Paperclip holds it."""
+
+    id: str
+    kind: str
+    status: str
+    requested_resolver_policy: str | None = None
+    title: str | None = None
+    summary: str | None = None
+    created_by_agent_id: str | None = None
+    payload: CardPayload | None = None
+
+
 class QuestionAnswer(_PaperclipRecord):
     """The options chosen for one question."""
 
     question_id: str
     option_ids: tuple[str, ...]
+    other_text: str | None = None
 
 
 class QuestionResult(_PaperclipRecord):
@@ -280,12 +312,16 @@ class PaperclipProject(_PaperclipRecord):
 
 
 class QuestionOption(BaseModel):
-    """One option of a question."""
+    """One option of a question. A free-text option shows a text box; what the person types comes
+    back as the answer's `otherText`."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, frozen=True, extra="forbid"
+    )
 
     id: str = Field(min_length=1)
     label: str = Field(min_length=1)
+    free_text: bool | None = None
 
 
 class NewIssue(BaseModel):
@@ -295,6 +331,11 @@ class NewIssue(BaseModel):
 
     title: str = Field(min_length=1, max_length=240)
     description: str = ""
+    project_id: str | None = None
+    """The project to file it in (a desk, so its agent works in that repo's folder)."""
+    parent_id: str | None = None
+    """The initiative's issue: every task of an item is its child, so a person sees them all in
+    one place."""
 
 
 class NewQuestion(BaseModel):
@@ -337,6 +378,34 @@ class IssueRequest(PaperclipRequest):
     description: str
     idempotency_key: str
     project_id: str | None = None
+    parent_id: str | None = None
+    allow_duplicate: Literal[True] = True
+    """Always sent. Without it the pinned Paperclip returns an existing open issue of the same
+    title and parent made in the last 48 hours instead of filing this one (`recent_open_title`),
+    so another item's issue would silently become this item's. A replay is matched by the
+    idempotency key, which Paperclip honours either way."""
+
+
+class DocumentRequest(PaperclipRequest):
+    """Attach a document to an issue (a new key only; Mandate never rewrites a document)."""
+
+    title: str
+    format: str = "markdown"
+    body: str
+    change_summary: str | None = None
+
+
+class IssueUpdateRequest(PaperclipRequest):
+    """Rewrite an issue's description, and set its status when given (the initiative's summary)."""
+
+    description: str
+    status: IssueStatusType | None = None
+
+
+class StatusRequest(PaperclipRequest):
+    """Set an issue's status (Mandate hands a stopped step back to its agent as a todo)."""
+
+    status: IssueStatusType
 
 
 class AssignRequest(PaperclipRequest):
@@ -406,6 +475,19 @@ class ProjectRequest(PaperclipRequest):
 
     name: str
     description: str
+
+
+class CardAnswer(PaperclipRequest):
+    question_id: str
+    option_ids: tuple[str, ...] = ()
+    other_text: str | None = None
+
+
+class CardResponseRequest(PaperclipRequest):
+    """Answer a question card (the board's or an eligible agent's response)."""
+
+    answers: tuple[CardAnswer, ...]
+    summary_markdown: str | None = None
 
 
 class SkillEvaluationRequest(PaperclipRequest):

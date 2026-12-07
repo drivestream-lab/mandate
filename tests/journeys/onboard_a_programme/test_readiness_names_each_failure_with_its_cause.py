@@ -58,7 +58,7 @@ async def test_a_ready_programme_has_no_failures_and_may_start(
 
 
 async def test_each_failure_is_shown_with_its_cause_and_nothing_starts(
-    readiness: ProgrammeReadinessService, programme: Programme
+    pinned_release: tuple[str, str, str], readiness: ProgrammeReadinessService, programme: Programme
 ) -> None:
     broken = _broken(programme)
 
@@ -75,7 +75,7 @@ async def test_each_failure_is_shown_with_its_cause_and_nothing_starts(
     assert by_check[ReadinessCheckType.REPOSITORY_ACCESS].subject == "mandate-no-such-repo"
     assert "404" in by_check[ReadinessCheckType.REPOSITORY_ACCESS].cause
     assert (
-        "at v3.0.0-rc.5, the programme pins sdd-delivery/v2 from drivestream-lab/prayog-skills at v9.9.9"
+        f"at {pinned_release[1]}, the programme pins sdd-delivery/v2 from {pinned_release[0]} at v9.9.9"
         in by_check[ReadinessCheckType.WORKFLOW].cause
     )
     with pytest.raises(ProgrammeNotReadyError) as stopped:

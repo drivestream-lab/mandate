@@ -83,8 +83,10 @@ def test_advisory_fields_that_disagree_with_the_pin_are_recorded_not_followed() 
 
 
 def test_only_the_paths_a_node_produces_are_includable() -> None:
-    allowed = allowed_paths(_CONTRACT, _WORKFLOW.nodes["write-prd"], "ab")
+    allowed = allowed_paths(_CONTRACT, _WORKFLOW.nodes["write-prd"], "ab", ("prd-candidate",))
     assert "docs/prd/ab.md" in allowed and "docs/prd/ab/4.md" in allowed
+    # Without the forge policy's extra artifact, only the node's own `produces` is includable.
+    assert allowed_paths(_CONTRACT, _WORKFLOW.nodes["write-prd"], "ab") == {"docs/prd/ab.md"}
     assert "docs/prd/ab/5.md" not in allowed
     accepted, refused = split_includable(
         [
@@ -133,14 +135,14 @@ def test_the_initiative_id_follows_the_contract_naming_rule() -> None:
 
 
 def test_the_visit_cap_is_derived_from_the_contract_maxima() -> None:
-    cap = visit_cap(_CONTRACT, _WORKFLOW)
-    assert cap == 4 + 4 * (1 + 2 * 3) + 1 + 3
+    cap = visit_cap(_CONTRACT, _WORKFLOW, 5)
+    assert cap == 5 * 4 * (1 + 3) + 3  # nodes of the lane x n-max x (1 + max-rounds) + attempts
     assert cap > 3 * 4 * 2  # room for every round of every candidate
 
 
-def test_a_drop_that_would_delete_the_promoted_prd_is_refused() -> None:
-    with pytest.raises(LaneRefusedError):
-        drop_paths(_CONTRACT, "closure", "ab", ["docs/prd/ab.md"])
+def test_the_promoted_prd_is_dropped_only_where_the_contract_drops_it() -> None:
+    assert drop_paths(_CONTRACT, "promote", "ab", ["docs/prd/ab.md"]) == ()
+    assert drop_paths(_CONTRACT, "closure", "ab", ["docs/prd/ab.md"]) == ("docs/prd/ab.md",)
 
 
 def _hop(paths: list[str]) -> Handoff:
@@ -154,23 +156,20 @@ def _hop(paths: list[str]) -> Handoff:
     return parsed
 
 
-def test_a_hop_commits_only_what_its_mode_may_write() -> None:
+def test_a_hop_commits_only_its_produces_and_the_policys_extra_artifacts() -> None:
     from src.engine.lane.lane_rules import workspace_commit_plan
 
     candidate, promoted = "docs/prd/ab/1.md", "docs/prd/ab.md"
     both = {candidate: "c", promoted: "p"}
 
-    def plan(paths: list[str], only: str) -> tuple[dict[str, str], tuple[str, ...]]:
+    def plan(paths: list[str], also: tuple[str, ...]) -> tuple[dict[str, str], tuple[str, ...]]:
         return workspace_commit_plan(
-            _CONTRACT, _WORKFLOW, "write-prd", "ab", _hop(paths), both, frozenset({only})
+            _CONTRACT, _WORKFLOW, "write-prd", "ab", _hop(paths), both, also
         )
 
-    # A draft or revise hop writes its candidate; naming the promoted PRD is refused, and nothing
-    # is committed.
-    assert plan([candidate], candidate) == ({candidate: "c"}, ())
-    files, refusals = plan([candidate, promoted], candidate)
-    assert files == {} and any(promoted in r for r in refusals)
-    # Only a promote hop writes the promoted PRD.
-    assert plan([promoted], promoted) == ({promoted: "p"}, ())
-    files, refusals = plan([candidate], promoted)
-    assert files == {} and refusals
+    # The agent picks its mode; Mandate commits whatever it wrote within the allowed artifacts.
+    assert plan([candidate, promoted], ("prd-candidate",)) == ({candidate: "c", promoted: "p"}, ())
+    # A candidate is refused when the policy does not name the extra artifact, and nothing is
+    # committed.
+    files, refusals = plan([candidate], ())
+    assert files == {} and any(candidate in r for r in refusals)

@@ -21,9 +21,11 @@ from tests.journeys.hire_a_role.conftest import (
 )
 from tests.journeys.onboard_a_programme.conftest import role_agents
 from tests.journeys.journey_support import (
+    SANDBOX_REPOS,
     AppCredentials,
     RunNamespace,
     SandboxGitHub,
+    at_sandbox_pin,
     repository_access_as_the_test_app,
 )
 from tests.journeys.assignment_watch.support import META_REPO, commit_role_cards
@@ -49,7 +51,10 @@ def meta_commit(
     sandbox_github: SandboxGitHub,
 ) -> str:
     """A run-branch commit of the meta repo with the programme configuration and every role card."""
-    config = (_FIXTURE / "sandbox_meta_config" / "programme.yaml").read_bytes()
+    config = at_sandbox_pin(
+        (_FIXTURE / "sandbox_meta_config" / "programme.yaml").read_bytes(),
+        test_app_credentials.installation_token(SANDBOX_REPOS),
+    )
     return commit_role_cards(test_app_credentials, run_namespace, config)
 
 

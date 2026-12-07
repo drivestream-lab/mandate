@@ -2,9 +2,11 @@
 
 import asyncio
 import time
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import httpx
+from sqlalchemy import text
 
 from src.engine.workflows.lane_workflow import LaneInput
 from src.models.lane_models import LaneState, LaneStatusType, NewWorkItemRequest
@@ -83,7 +85,21 @@ async def assert_nothing_twice(lane: Lane, item: str, state: LaneState, token: s
     assert len(steps) == len(set(steps)), steps
     base = "/repos/drivestream-lab/" + META_REPO
     pulls = github_get(token, f"{base}/pulls?state=all&head=drivestream-lab:{state.branch}").json()
-    assert len(pulls) == 1, [p["number"] for p in pulls]
+    # Each journey test has its own database, so an earlier test of the run may have minted the
+    # same initiative id and used the same branch: only pull requests opened after this item was
+    # stored are this item's.
+    async with lane.postgres.get_session() as session:
+        row = await session.execute(
+            text("SELECT created_at FROM runner.work_items WHERE work_item_id = :id"),
+            {"id": UUID(item)},
+        )
+        started: datetime = row.scalar_one()
+    mine = [
+        p["number"]
+        for p in pulls
+        if datetime.fromisoformat(str(p["created_at"]).replace("Z", "+00:00")) >= started
+    ]
+    assert mine == [state.pr_number], (mine, [p["number"] for p in pulls])
     commits = github_get(token, f"{base}/compare/develop...{state.branch}").json()["commits"]
     trailers = [
         (line.split(": ", 1)[1] if ": " in line else line)

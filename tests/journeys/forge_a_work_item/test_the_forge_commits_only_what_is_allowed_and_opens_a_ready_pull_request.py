@@ -126,7 +126,7 @@ async def test_a_hop_is_committed_once_with_deletes_and_only_allowed_paths(
         _PIN, _REPO, branch, "develop", item, "forge-ab", "write-prd", 1,
         _handoff("write-prd", "pass", ["docs/prd/forge-ab/1.md"]),
         {"docs/prd/forge-ab/1.md": prd},
-        drop_at="write-prd",
+        drops=("write-prd",), also=("prd-candidate",),
     )  # fmt: skip
     assert second is not None and second.created and second.sha != first.sha
     files = await forge.read_tree_files(_REPO, branch)

@@ -57,10 +57,27 @@ def test_the_pm_lane_plans_the_builder_the_challenger_and_the_decider() -> None:
         ("product-manager", "builder", ("write-outline", "write-prd")),
         ("product-manager", "challenger", ("run-readiness",)),
         ("intent-decider", "decider", ("sign-gate",)),
+        ("delivery-coordinator", "coordinator", ()),
     ]
-    assert {a.model for a in plan.agents} == {"claude-haiku-5-5"}
-    assert plan.coordinator_name == "mandate-sandbox delivery-coordinator"
-    assert len({a.setup_id for a in plan.agents}) == 3
+    models = {a.role: a.model for a in plan.agents}
+    assert models["product-manager"] == "claude-sonnet-5-5"  # KD, 5 Dec 2026
+    assert models["intent-decider"] == "claude-haiku-5-5"
+    coordinator = plan.agents[-1]
+    assert coordinator.model == "claude-sonnet-5-5"  # KD, 5 Dec 2026: Sonnet for the DC only
+    assert coordinator.name == "mandate-sandbox delivery-coordinator coordinator"
+    # The relay keeps its setup id (so its key and rights), under its new name.
+    assert plan.coordinator_name == "mandate-sandbox mandate-relay"
+    assert plan.coordinator_setup_id not in {a.setup_id for a in plan.agents}
+    assert len({a.setup_id for a in plan.agents}) == 4
+
+
+def test_every_agent_gets_the_shared_persona_with_a_version_naming_both() -> None:
+    plan = _plan()
+    for agent in plan.agents:
+        assert "# How this team works (every role)" in agent.persona_text
+        assert agent.persona_version.endswith("+shared.0.5.0")
+    builder = next(a for a in plan.agents if a.stance.value == "builder")
+    assert builder.persona_version == "0.2.0+shared.0.5.0"
 
 
 def test_a_role_that_is_not_in_the_contract_is_unknown() -> None:

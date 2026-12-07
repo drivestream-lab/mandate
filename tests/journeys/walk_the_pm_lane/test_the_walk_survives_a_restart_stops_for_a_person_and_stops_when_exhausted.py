@@ -9,9 +9,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 import pytest
+import yaml
 
 from src.business_services.roles.role_service import RefusedError
 from src.engine.lane.lane_rules import LaneRefusedError
@@ -88,6 +90,14 @@ async def test_a_worker_killed_hard_mid_walk_resumes_and_makes_nothing_twice(
     await assert_nothing_twice(lane, item, done, token)
 
 
+async def _comments(lane: Lane, issue_id: str) -> list[str]:
+    """Who wrote each comment on the item's issue, and when: what a failure needs to be read."""
+    return [
+        f"{c.created_at} {c.author_type} agent={c.author_agent_id} {c.body[:60]!r}"
+        for c in await lane.paperclip.list_comments(issue_id)
+    ]
+
+
 async def test_a_comment_from_a_person_stops_the_walk_before_any_agent_is_asked(
     lane: Lane,
 ) -> None:
@@ -101,12 +111,18 @@ async def test_a_comment_from_a_person_stops_the_walk_before_any_agent_is_asked(
                 break
             await asyncio.sleep(1)
         assert state is not None
-        await asyncio.sleep(2)  # the notice is up before the person writes
+        # The person writes once Mandate's notice of the first step is up, inside its window.
+        while time.monotonic() < deadline:
+            listed = await lane.paperclip.list_comments(state.item_issue_id)
+            if any(c.author_agent_id for c in listed):
+                break
+            await asyncio.sleep(0.5)
         lane.board_comment(state.item_issue_id, "Hold on, let me read the brief first.")
         done = await until(lane, item, _STOPPED, 180)
-    assert done.status is LaneStatusType.WAITING_FOR_HUMAN
-    assert done.waiting_reason == "a person commented after the notice"
-    assert done.node == "write-outline" and done.total_visits == 0
+    seen = await _comments(lane, done.item_issue_id)
+    assert done.status is LaneStatusType.WAITING_FOR_HUMAN, seen
+    assert done.waiting_reason == "a person commented after the notice", seen
+    assert done.node == "write-outline" and done.total_visits == 0, (done.history, seen)
     mine = [
         i
         for i in await lane.paperclip.list_issues()
@@ -115,14 +131,35 @@ async def test_a_comment_from_a_person_stops_the_walk_before_any_agent_is_asked(
     assert mine == []  # no decision issue and no step issue was filed
 
 
+def _pinned_max_rounds() -> int:
+    """max-rounds as the rc.6 pin states it (the workflow's default first, else the contract's),
+    from the pinned files the lane fixtures copy, so the assertion never names the number."""
+    pinned = Path(__file__).resolve().parents[2] / "fixtures" / "lane-rc6"
+    for name in ("workflow.yaml", "delivery-contract.yaml"):
+        raw = cast("dict[str, object]", yaml.safe_load((pinned / name).read_text("utf-8")))
+        defaults = cast("dict[str, object]", raw.get("defaults") or {})
+        rounds = defaults.get("max-rounds")
+        if isinstance(rounds, int):
+            return rounds
+    raise AssertionError("the pin states no max-rounds")
+
+
 async def test_readiness_that_never_settles_stops_at_escalate(stuck_lane: Lane) -> None:
     lane = stuck_lane
     async with make_worker(lane.client, lane.queue, lane.service):
         item = await start(lane)
         done = await until(lane, item, _STOPPED, 540)
-    assert done.status is LaneStatusType.WAITING_FOR_HUMAN, done.history
-    assert done.waiting_reason is not None and "decider-unsure" in done.waiting_reason
-    assert done.rounds == {"1": 3}, done.rounds
+    seen = await _comments(lane, done.item_issue_id)
+    assert done.status is LaneStatusType.WAITING_FOR_HUMAN, (done.history, seen)
+    # The pin's round limit stops it (contract max-rounds, on-exhausted escalate), not a guess.
+    reason = done.waiting_reason or ""
+    assert "round limit" in reason and "run-readiness>needs-input" in reason, (reason, seen)
+    # The walk stops on the first take past the limit, so the edge was taken exactly limit + 1
+    # times, and the reason names the same limit.
+    limit = _pinned_max_rounds()
+    edge = "run-readiness>needs-input"
+    assert done.edges.get(edge, 0) == limit + 1, (limit, done.edges)
+    assert f"`{edge}` {limit + 1} times" in reason and f"max-rounds is {limit}" in reason, reason
 
 
 async def test_an_agent_that_is_not_hired_and_a_kind_the_lane_does_not_walk_are_refused(
