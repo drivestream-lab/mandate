@@ -1,0 +1,141 @@
+"""mandate/gate-decision on H' (design 5.5, section 10): every condition, failing closed."""
+
+import pytest
+
+from src.engine.gates.merge_gate_rules import gate_decision_verdict
+from src.models.merge_gate_models import (
+    GateConditionType,
+    GateDecisionFacts,
+    SpecUpstream,
+)
+from src.models.pin_script_models import AttestUpstream, CheckVerdictType
+from src.models.reviewers_models import ChangedFiles
+from src.models.signoff_models import ReviewStateType
+from tests.unit.engine.gates.merge_gate_support import (
+    H,
+    ITEM,
+    PIN,
+    approve,
+    check,
+    facts,
+    record,
+)
+
+pytestmark = pytest.mark.req("REQ-63")
+
+OTHER = "3" * 40
+
+
+def failed(given: GateDecisionFacts) -> set[GateConditionType]:
+    return {failure.condition for failure in gate_decision_verdict(PIN, given).failures}
+
+
+def test_a_signed_prd_gate_with_every_condition_held_passes() -> None:
+    assert gate_decision_verdict(PIN, facts()).passed
+
+
+@pytest.mark.req("REQ-121")
+def test_the_hold_label_fails_the_check() -> None:
+    # The hold journey's case: a signed gate that otherwise passes fails while hold is on.
+    verdict = gate_decision_verdict(PIN, facts(labels=("hold", "prd/approved")))
+    assert not verdict.passed
+    assert [f.condition for f in verdict.failures] == [GateConditionType.HOLD]
+
+
+@pytest.mark.req("REQ-121")
+def test_a_blocking_path_needs_its_own_deciders_attestation() -> None:
+    # The REVIEWERS journeys' case: a closure gate signed by its housekeeping decider does not
+    # meet docs/spec/'s blocking line (design-decider), nor does a gate nobody signed.
+    closure = facts(
+        gate="closure",
+        reviews=(approve(record(gate="closure", role="housekeeping-decider")),),
+        re_attest=record(gate="closure", role="housekeeping-decider"),
+        facts_check=check(node="closure"),
+        reviewers=facts().reviewers.model_copy(update={"repo_role": "service"}),
+        changed=ChangedFiles(paths=("docs/spec/reviewers-hold",), complete=True),
+        includable=("docs/spec/",),
+    )
+    verdict = gate_decision_verdict(PIN, closure)
+    assert [f.condition for f in verdict.failures] == [GateConditionType.REVIEWERS]
+    assert "docs/spec/" in verdict.failures[0].reason
+    assert GateConditionType.REVIEWERS in failed(closure.model_copy(update={"reviews": ()}))
+
+
+@pytest.mark.parametrize(
+    ("reviews", "why"),
+    [
+        ((), "no Approve"),
+        ((approve(reviewer="mandate-test-2[bot]"),), "the forge App is not the gate App"),
+        ((approve(state=ReviewStateType.DISMISSED),), "dismissed"),
+        ((approve(), approve(state=ReviewStateType.DISMISSED, review_id=11)), "later dismissal"),
+        ((approve(commit=H),), "on another head"),
+        ((approve(record(gate="spec")),), "for another gate"),
+        ((approve(record(role="design-decider")),), "not the gate's decider"),
+    ],
+)
+def test_only_the_gate_apps_standing_approve_on_the_head_counts(
+    reviews: tuple[object, ...], why: str
+) -> None:
+    assert GateConditionType.GATE_APPROVE in failed(facts(reviews=reviews)), why
+
+
+def test_an_approve_without_an_attestation_fails() -> None:
+    bare = approve().model_copy(update={"attestation": None})
+    assert GateConditionType.GATE_APPROVE in failed(facts(reviews=(bare,)))
+
+
+def test_a_re_attest_that_differs_or_is_missing_fails() -> None:
+    assert GateConditionType.RE_ATTEST in failed(facts(re_attest=None))
+    assert GateConditionType.RE_ATTEST in failed(facts(re_attest=record(digest="e" * 64)))
+
+
+def test_the_facts_head_must_be_the_parent_and_pass_check_py() -> None:
+    assert GateConditionType.FACTS_HEAD in failed(facts(head_parent=OTHER))
+    assert GateConditionType.FACTS_HEAD in failed(facts(facts_check=None))
+    assert GateConditionType.FACTS_HEAD in failed(facts(facts_check=check(CheckVerdictType.FAIL)))
+    assert GateConditionType.FACTS_HEAD in failed(facts(facts_check=check(node="spec")))
+
+
+def test_reviewers_must_be_read_from_the_base_branch() -> None:
+    from_head = facts().reviewers.model_copy(update={"read_from": "prd/INIT-7"})
+    assert GateConditionType.REVIEWERS in failed(facts(reviewers=from_head))
+
+
+def test_a_path_outside_includable_and_drop_or_an_incomplete_list_fails() -> None:
+    wider = ChangedFiles(paths=(f"docs/prd/{ITEM}.md", "src/app.py"), complete=True)
+    assert GateConditionType.DIFF_SCOPE in failed(facts(changed=wider))
+    partial = ChangedFiles(paths=(f"docs/prd/{ITEM}.md",), complete=False)
+    assert GateConditionType.DIFF_SCOPE in failed(facts(changed=partial))
+
+
+def test_an_ungoverned_base_or_unknown_gate_fails() -> None:
+    assert GateConditionType.UNGOVERNED_BRANCH in failed(facts(base_ref="feature/x"))
+    assert failed(facts(gate="outline")) == {GateConditionType.UNKNOWN_GATE}
+
+
+META = "drivestream-lab/mandate-sandbox-meta"
+PRD_HEAD = "4" * 40
+
+
+def spec_facts(upstream: SpecUpstream | None, named: str = META) -> GateDecisionFacts:
+    signed = record(gate="spec", role="design-decider").model_copy(
+        update={
+            "upstream_heads": [
+                AttestUpstream.model_validate({"repo": named, "pull-request": 4, "head": PRD_HEAD})
+            ]
+        }
+    )
+    return facts(gate="spec", reviews=(approve(signed),), re_attest=signed, upstream=upstream)
+
+
+def test_the_spec_gates_upstream_is_the_merged_prd_at_its_attested_head() -> None:
+    good = SpecUpstream(prd_source_repo=META, merged=True, latest_attested_head=PRD_HEAD)
+    assert GateConditionType.UPSTREAM not in failed(spec_facts(good))
+    for bad in (
+        None,
+        good.model_copy(update={"merged": False}),
+        good.model_copy(update={"latest_attested_head": OTHER}),
+        good.model_copy(update={"latest_attested_head": None}),
+    ):
+        assert GateConditionType.UPSTREAM in failed(spec_facts(bad))
+    assert GateConditionType.UPSTREAM in failed(spec_facts(good, named="drivestream-lab/other"))
