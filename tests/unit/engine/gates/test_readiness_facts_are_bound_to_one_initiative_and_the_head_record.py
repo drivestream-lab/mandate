@@ -45,13 +45,7 @@ blocks: true
 answer: "{answer}"
 round: 1
 """
-_CONTRACT = parse_contract(
-    CONTRACT_TEXT.replace(
-        '  prd: {role: meta, path: "docs/prd/{id}.md"}\n',
-        '  prd: {role: meta, path: "docs/prd/{id}.md"}\n'
-        '  question-log: {role: meta, path: "docs/readiness/{id}/questions.md"}\n',
-    )
-)
+_CONTRACT = parse_contract(CONTRACT_TEXT)
 _PRD = "docs/prd/{id}.md"
 _LOG = "docs/readiness/{id}/questions.md"
 
@@ -103,7 +97,7 @@ def test_paths_are_derived_from_the_contracts_artifact_templates() -> None:
     assert paths.prd_path == "docs/prd/INIT-A.md"
     assert paths.questions_path == "docs/readiness/INIT-A/questions.md"
     with pytest.raises(ContractRefusedError):
-        readiness_paths(parse_contract(CONTRACT_TEXT), "INIT-A", "prd", "question-log")
+        readiness_paths(_CONTRACT, "INIT-A", "prd", "question-ledger")
 
 
 def test_nothing_is_recorded_for_a_malformed_record() -> None:

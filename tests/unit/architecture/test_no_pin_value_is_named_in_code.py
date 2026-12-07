@@ -1,7 +1,7 @@
 """Mandate's code names no value the pinned release defines (KD, 4 Dec 2026).
 
 Every node id, outcome, artifact, lane, persona, role, decision kind, kind, merge gate and
-manifest action of the rc.6 fixture is read from the pin's own files, and every string constant
+manifest action of the rc.7 fixture is read from the pin's own files, and every string constant
 in `src/` that is exactly one of them (or a `docs/...` path of the pin's artifacts) is reported.
 The sources of truth are the pin's `delivery-contract.yaml` and `workflow.yaml`, the agents'
 prompts, and Mandate's forge and policy files; code only names the pin's schema keys.
@@ -24,7 +24,7 @@ import yaml
 pytestmark = pytest.mark.req("REQ-23")
 
 _ROOT = Path(__file__).parents[3]
-_FIXTURE = _ROOT / "tests" / "fixtures" / "lane-rc6"
+_FIXTURE = _ROOT / "tests" / "fixtures" / "lane-rc7"
 _PATH = re.compile(r"docs/(?:prd|readiness|outline|spec|grounding)\b")
 
 ALLOWED: dict[tuple[str, str], str] = {

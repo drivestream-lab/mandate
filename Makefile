@@ -1,11 +1,11 @@
-.PHONY: setup check check-ci format format-check lint lint-check types layers test journeys run deploy deploy-down verify integration
+.PHONY: setup check check-ci deadcode format format-check lint lint-check types layers test journeys run deploy deploy-down verify integration
 
 setup:
 	@bash scripts/setup_dev.sh
 
-check: format lint types layers
+check: format lint types layers deadcode
 
-check-ci: format-check lint-check types layers
+check-ci: format-check lint-check types layers deadcode
 
 format:
 	.venv/bin/black --line-length 100 src/ tests/
@@ -24,6 +24,10 @@ types:
 
 layers:
 	.venv/bin/lint-imports
+
+# Dead code (vulture): settings in pyproject [tool.vulture], kept findings in vulture_whitelist.py.
+deadcode:
+	.venv/bin/vulture
 
 test:
 	.venv/bin/pytest tests/unit/ tests/properties/ -v --require-req-coverage

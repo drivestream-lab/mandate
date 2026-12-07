@@ -3,10 +3,10 @@
 No IO: the caller reads the two files from the pinned ref. A contract is refused, with the cause,
 when it is not for the pinned name, names a workflow file other than the one read, uses a block
 Mandate cannot run, or has a merge gate that points at a decider or an upstream gate it does not
-define, or lacks what prayog-skills v3.0.0-rc.5 gives the PRD lane: artifact lifecycles with the
-step or gate that drops each walk-time paper, PRD candidates and the promoted PRD, the question
-record with its options, and ready pull requests. A key the models do not describe is refused
-by name when the file loads. Nothing falls back to a default.
+define, or whose parts do not agree: a walk-time paper with no drop point, a drop point that no
+workflow step and outcome carries out, a handoff read from an artifact the contract lacks, or a
+pull request asked for as a draft. A key the rc.7 models do not describe is refused by name when
+the file loads. Nothing falls back to a default.
 """
 
 from collections.abc import Iterator
@@ -72,6 +72,7 @@ def contract_refusals(
             causes.append(f"merge gate {gate_id} has upstream {gate.upstream}, which is not a gate")
     causes.extend(_node_refusals(contract, workflow))
     causes.extend(_lifecycle_refusals(contract))
+    causes.extend(_drop_point_refusals(contract, workflow))
     causes.extend(_ready_pull_request_refusals(workflow))
     cycle = _upstream_cycle(contract)
     if cycle:
@@ -105,33 +106,47 @@ def _node_refusals(contract: DeliveryContract, workflow: WorkflowDefinition) -> 
             yield f"external action {node_id} has no owner"
         if node.lane is not None and node.lane not in contract.lanes:
             yield f"node {node_id} is in lane {node.lane}, which the contract does not define"
+        handoff = node.handoff_from
+        sources = handoff.items() if isinstance(handoff, dict) else [("", handoff)]
+        for outcome, artifact in sorted((o, a) for o, a in sources if a is not None):
+            if artifact not in contract.artifacts:
+                yield f"node {node_id} reads its handoff from {artifact}, which is not an artifact"
+            if outcome and outcome not in node.outcomes:
+                yield f"node {node_id} reads a handoff for {outcome}, which is not its outcome"
 
 
 def _lifecycle_refusals(contract: DeliveryContract) -> Iterator[str]:
     """What every artifact's lifetime and every close.drop entry must agree with. Nothing here asks
     for a particular artifact: the lanes' own artifacts are the pin's business."""
     for name, artifact in sorted(contract.artifacts.items()):
-        if artifact.lifecycle is None:
-            yield f"artifact {name} has no lifetime setting"
-        elif artifact.lifecycle is ArtifactLifecycleType.WALK_TIME and artifact.drop_at is None:
+        if artifact.lifecycle is ArtifactLifecycleType.WALK_TIME and artifact.drop_at is None:
             yield f"walk-time artifact {name} has no drop-at"
         if "{n}" in artifact.path and artifact.n_max is None:
             yield f"artifact {name} is numbered ({{n}}) but has no n-max"
-    if contract.close is None:
-        yield "the contract has no close rules, so nothing says which sign drops which papers"
-    else:
-        for drop_at, dropped in sorted(contract.close.drop.items()):
-            for name in dropped:
-                if _is_superseded_paper(contract, name):
-                    continue
-                artifact = contract.artifacts.get(name)
-                if artifact is None:
-                    yield f"close drops {name} at {drop_at}, which is not an artifact"
-                elif artifact.drop_at != drop_at:
-                    yield (
-                        f"close drops {name} at {drop_at}, but the artifact says it is "
-                        f"dropped at {artifact.drop_at}"
-                    )
+    for drop_at, dropped in sorted(contract.close.drop.items()):
+        if drop_at not in contract.close.drop_points:
+            yield f"close drops papers at {drop_at}, which no drop point carries out"
+        for name in dropped:
+            if _is_superseded_paper(contract, name):
+                continue
+            artifact = contract.artifacts.get(name)
+            if artifact is None:
+                yield f"close drops {name} at {drop_at}, which is not an artifact"
+            elif artifact.drop_at != drop_at:
+                yield (
+                    f"close drops {name} at {drop_at}, but the artifact says it is "
+                    f"dropped at {artifact.drop_at}"
+                )
+
+
+def _drop_point_refusals(contract: DeliveryContract, workflow: WorkflowDefinition) -> Iterator[str]:
+    """Each drop point is carried out by one workflow node and one of its outcomes."""
+    for point, step in sorted(contract.close.drop_points.items()):
+        node = workflow.nodes.get(step.node)
+        if node is None:
+            yield f"drop point {point} is carried out by {step.node}, which is not a node"
+        elif step.outcome not in node.outcomes:
+            yield f"drop point {point} names outcome {step.outcome}, which {step.node} lacks"
 
 
 _SUPERSEDED_PREFIX = "superseded-"

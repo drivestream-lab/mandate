@@ -9,7 +9,8 @@ entrypoints:
   development: write-spec
 
 defaults:
-  max-rounds: 3
+  # A failing step is retried at most max-attempts times (per step, per
+  # item). Author-judge loops declare their own `loop` on the node.
   max-attempts: 3
   on-exhausted: escalate
 
@@ -32,7 +33,7 @@ kinds:
       - block: step
         skill: write-prd
         role: product-manager
-        produces: [prd]
+        produces: [prd-candidate, prd]
         next: run-readiness
       - block: review
         skill: run-readiness
@@ -46,7 +47,7 @@ kinds:
         blocking: true
         decider: intent-decider
         skill: sign-gate
-        merge: meta-into-develop
+        merge: meta-into-integration
         next: per-repo
       - block: parallel
         id: per-repo
@@ -55,18 +56,18 @@ kinds:
         body:
           - block: review
             skill: ground-prd
-            role: principal-engineer
-            produces: [grounding-report, grounding-questions]
+            role: tech-lead
+            produces: [grounding-report, grounding-questions, grounding-prd]
             next: write-spec
           - block: step
             skill: write-spec
             role: tech-lead
-            produces: [spec, work-manifest]
+            produces: [spec, work-manifest, spec-questions, adr]
             next: write-tests
           - block: step
             skill: write-tests
             role: quality-engineer
-            produces: [tests]
+            produces: [test-cases]
             next: review-spec
           - block: review
             skill: review-spec
@@ -79,7 +80,7 @@ kinds:
             blocking: true
             decider: design-decider
             skill: sign-gate
-            merge: service-into-develop
+            merge: service-into-integration
             next: wave-loop
           - block: loop
             id: wave-loop
@@ -89,7 +90,7 @@ kinds:
               - block: step
                 skill: build-wave
                 role: software-engineer
-                produces: [code-change]
+                produces: [code-change, tests]
                 next: review-code
               - block: review
                 skill: review-code
@@ -107,7 +108,7 @@ kinds:
                 decider: release-decider
                 skill: sign-gate
                 evidence: required
-                merge: service-into-develop
+                merge: service-into-integration
       - block: gate
         id: release
         class: verification
@@ -115,7 +116,7 @@ kinds:
         decider: release-decider
         skill: sign-gate
         evidence: required
-        merge: any-into-main
+        merge: any-into-release
         next: closure
       - block: gate
         id: closure
@@ -123,7 +124,7 @@ kinds:
         blocking: true
         decider: housekeeping-decider
         skill: sign-gate
-        merge: any-into-develop
+        merge: any-into-integration
         next: stop
       - block: stop
         id: stop
@@ -136,18 +137,18 @@ kinds:
         next: ground-prd
       - block: review
         skill: ground-prd
-        role: principal-engineer
-        produces: [grounding-report, grounding-questions]
+        role: tech-lead
+        produces: [grounding-report, grounding-questions, grounding-prd]
         next: write-spec
       - block: step
         skill: write-spec
         role: tech-lead
-        produces: [spec, work-manifest]
+        produces: [spec, work-manifest, spec-questions, adr]
         next: write-tests
       - block: step
         skill: write-tests
         role: quality-engineer
-        produces: [tests]
+        produces: [test-cases]
         next: review-spec
       - block: review
         skill: review-spec
@@ -160,7 +161,7 @@ kinds:
         blocking: true
         decider: design-decider
         skill: sign-gate
-        merge: service-into-develop
+        merge: service-into-integration
         next: wave-loop
       - block: loop
         id: wave-loop
@@ -170,7 +171,7 @@ kinds:
           - block: step
             skill: build-wave
             role: software-engineer
-            produces: [code-change]
+            produces: [code-change, tests]
             next: review-code
           - block: review
             skill: review-code
@@ -188,7 +189,7 @@ kinds:
             decider: release-decider
             skill: sign-gate
             evidence: required
-            merge: service-into-develop
+            merge: service-into-integration
       - block: stop
         id: stop
         reason: enhancement-complete
@@ -201,12 +202,12 @@ kinds:
       - block: step
         skill: write-tests
         role: quality-engineer
-        produces: [tests]
+        produces: [test-cases]
         next: write-spec
       - block: step
         skill: write-spec
         role: tech-lead
-        produces: [spec, work-manifest]
+        produces: [spec, work-manifest, spec-questions, adr]
         next: review-spec
       - block: review
         skill: review-spec
@@ -219,7 +220,7 @@ kinds:
         blocking: true
         decider: design-decider
         skill: sign-gate
-        merge: service-into-develop
+        merge: service-into-integration
         next: wave-loop
       - block: loop
         id: wave-loop
@@ -229,7 +230,7 @@ kinds:
           - block: step
             skill: build-wave
             role: software-engineer
-            produces: [code-change]
+            produces: [code-change, tests]
             next: review-code
           - block: review
             skill: review-code
@@ -247,7 +248,7 @@ kinds:
             decider: release-decider
             skill: sign-gate
             evidence: required
-            merge: service-into-develop
+            merge: service-into-integration
       - block: stop
         id: stop
         reason: bug-complete
@@ -260,7 +261,7 @@ kinds:
       - block: step
         skill: build-wave
         role: software-engineer
-        produces: [code-change]
+        produces: [code-change, tests]
         next: review-code
       - block: review
         skill: review-code
@@ -278,7 +279,7 @@ kinds:
         decider: release-decider
         skill: sign-gate
         evidence: required
-        merge: service-into-develop
+        merge: service-into-integration
         next: stop
       - block: stop
         id: stop
@@ -308,12 +309,12 @@ kinds:
       - block: step
         skill: write-tests
         role: quality-engineer
-        produces: [tests]
+        produces: [test-cases]
         next: build-wave
       - block: step
         skill: build-wave
         role: software-engineer
-        produces: [code-change]
+        produces: [code-change, tests]
         next: review-code
       - block: review
         skill: review-code
@@ -331,7 +332,7 @@ kinds:
         decider: release-decider
         skill: sign-gate
         evidence: required
-        merge: service-into-develop
+        merge: service-into-integration
         next: stop
       - block: stop
         id: stop
@@ -349,7 +350,7 @@ kinds:
         decider: release-decider
         skill: sign-gate
         evidence: required
-        merge: service-into-main
+        merge: service-into-release
         next: stop
       - block: stop
         id: stop
@@ -371,7 +372,7 @@ kinds:
         blocking: true
         decider: design-decider
         skill: sign-gate
-        merge: service-into-develop
+        merge: service-into-integration
         next: wave-loop
       - block: loop
         id: wave-loop
@@ -381,7 +382,7 @@ kinds:
           - block: step
             skill: build-wave
             role: software-engineer
-            produces: [code-change]
+            produces: [code-change, tests]
             next: review-code
           - block: review
             skill: review-code
@@ -399,7 +400,7 @@ kinds:
             decider: release-decider
             skill: sign-gate
             evidence: required
-            merge: service-into-develop
+            merge: service-into-integration
       - block: stop
         id: stop
         reason: data-migration-complete
@@ -412,7 +413,7 @@ kinds:
       - block: step
         skill: write-spec
         role: tech-lead
-        produces: [spec, work-manifest]
+        produces: [spec, work-manifest, spec-questions, adr]
         next: spec
       - block: gate
         id: spec
@@ -420,7 +421,7 @@ kinds:
         blocking: true
         decider: design-decider
         skill: sign-gate
-        merge: service-into-develop
+        merge: service-into-integration
         next: wave-loop
       - block: loop
         id: wave-loop
@@ -430,7 +431,7 @@ kinds:
           - block: step
             skill: build-wave
             role: software-engineer
-            produces: [code-change]
+            produces: [code-change, tests]
             next: review-code
           - block: review
             skill: review-code
@@ -448,7 +449,7 @@ kinds:
             decider: release-decider
             skill: sign-gate
             evidence: required
-            merge: service-into-develop
+            merge: service-into-integration
       - block: stop
         id: stop
         reason: deprecation-complete
@@ -482,13 +483,15 @@ nodes:
     decider: release-decider
     skill: sign-gate
     evidence: required
-    merge: service-into-main
+    merge: service-into-release
     outcomes:
       pass: stop
       failed: stop
 
   write-outline:
     type: skill
+    validator: outline_lint.py   # check: scripts/check.py write-outline <id>
+    handoff_from: outline   # the artifact whose manifest carries this step's handoff
     lane: pm
     profile: meta-pm
     dispatch: manual
@@ -512,12 +515,14 @@ nodes:
 
   write-prd:
     type: skill
+    validator: prd_lint.py   # check: scripts/check.py write-prd <id>
+    handoff_from: { pass: prd-candidate, findings: prd-candidate, promoted: prd }   # the artifact whose manifest carries this step's handoff
     lane: pm
     profile: meta-pm
     dispatch: manual
     forge:
       commit_workspace: required
-    produces: [prd]
+    produces: [prd-candidate, prd]
     outcomes:
       pass: run-readiness
       promoted: prd-pr-action
@@ -526,16 +531,20 @@ nodes:
 
   run-readiness:
     type: skill
+    validator: readiness_lint.py   # check: scripts/check.py run-readiness <id>
+    handoff_from: readiness-report   # the artifact whose manifest carries this step's handoff
     lane: pm
     profile: meta-pm
     dispatch: manual
     forge:
       commit_workspace: required
     produces: [readiness-report, question-log]
+    loop: { max-rounds: 5, on-exhausted: escalate }
     outcomes:
       pass: write-prd
       findings: write-prd
       needs-input: run-readiness
+      reshape: write-outline
       failed: stop
 
   prd-pr-action:
@@ -544,9 +553,9 @@ nodes:
     provider: github
     authorization: explicit
     forge:
-      action: open_draft_pr
+      action: open_pr
       draft: false
-      apply_labels: [prd/revised]
+      revise_labels: [prd/revised]   # only when the PR already exists (an update after review), never on the first open
       requires: [title]
     outcomes:
       pass: prd
@@ -554,23 +563,28 @@ nodes:
 
   prd:
     type: gate
+    validator: prd_gate.py   # check: scripts/check.py prd <id> (with walk_check)
     class: intent
     blocking: true
     decider: intent-decider
     skill: sign-gate
-    merge: meta-into-develop
+    merge: meta-into-integration
+    forge:
+      sync_board: required
     outcomes:
       pass: ground-prd
       failed: stop
 
   ground-prd:
     type: skill
+    validator: ground_lint.py   # check: scripts/check.py ground-prd <id>
+    handoff_from: grounding-report   # the artifact whose manifest carries this step's handoff
     lane: spec
     profile: app
     dispatch: manual
     forge:
       commit_workspace: required
-    produces: [grounding-report, grounding-questions]
+    produces: [grounding-report, grounding-questions, grounding-prd]
     outcomes:
       pass: write-spec
       out: stop
@@ -580,38 +594,47 @@ nodes:
 
   write-spec:
     type: skill
+    validator: spec_lint.py   # check: scripts/check.py write-spec <id>
+    handoff_from: spec   # the artifact whose manifest carries this step's handoff
     lane: spec
     profile: app
     dispatch: orchestrated
     forge:
       commit_workspace: required
-    produces: [spec, work-manifest]
+    produces: [spec, work-manifest, spec-questions, adr]
     outcomes:
       pass: write-tests
       failed: stop
 
   write-tests:
     type: skill
+    validator: tests_lint.py   # check: scripts/check.py write-tests <id>
+    handoff_from: test-cases   # the artifact whose manifest carries this step's handoff
     lane: spec
     profile: app
     dispatch: manual
     forge:
       commit_workspace: required
-    produces: [tests]
+    produces: [test-cases]
     outcomes:
       pass: review-spec
       failed: stop
 
   review-spec:
     type: skill
+    validator: review_lint.py   # check: scripts/check.py review-spec <id>
+    handoff_from: spec-review   # the artifact whose manifest carries this step's handoff
     lane: spec
     profile: app
     dispatch: manual
+    produces: [spec-review]
     forge:
       commit_workspace: optional
+    loop: { max-rounds: 5, on-exhausted: escalate }
     outcomes:
       pass: spec-pr-action
       findings: write-spec
+      product: write-prd
       failed: stop
 
   spec-pr-action:
@@ -620,9 +643,9 @@ nodes:
     provider: github
     authorization: automated
     forge:
-      action: open_draft_pr
+      action: open_pr
       draft: false
-      apply_labels: [spec/revised]
+      revise_labels: [spec/revised]   # only when the PR already exists (an update after review), never on the first open
       requires: [title]
     outcomes:
       pass: spec
@@ -630,11 +653,14 @@ nodes:
 
   spec:
     type: gate
+    validator: spec_gate.py   # check: scripts/check.py spec <id> (with walk_check)
     class: design
     blocking: true
     decider: design-decider
     skill: sign-gate
-    merge: service-into-develop
+    merge: service-into-integration
+    forge:
+      sync_board: required
     outcomes:
       pass: build-wave
       failed: stop
@@ -646,7 +672,7 @@ nodes:
     dispatch: orchestrated
     forge:
       commit_workspace: required
-    produces: [code-change]
+    produces: [code-change, tests]
     outcomes:
       pass: review-code
       failed: stop
@@ -680,9 +706,10 @@ nodes:
     provider: github
     authorization: automated
     forge:
-      action: open_draft_pr
+      sync_board: required
+      action: open_pr
       draft: false
-      apply_labels: [wave/revised]
+      revise_labels: [wave/revised]   # only when the PR already exists (an update after review), never on the first open
       requires: [title, head_ref, base_ref]
     outcomes:
       pass: wave
@@ -695,7 +722,9 @@ nodes:
     decider: release-decider
     skill: sign-gate
     evidence: required
-    merge: service-into-develop
+    merge: service-into-integration
+    forge:
+      sync_board: required
     outcomes:
       pass: release
       findings: build-wave
@@ -708,7 +737,7 @@ nodes:
     decider: release-decider
     skill: sign-gate
     evidence: required
-    merge: any-into-main
+    merge: any-into-release
     outcomes:
       pass: closure
       failed: stop
@@ -719,7 +748,9 @@ nodes:
     blocking: true
     decider: housekeeping-decider
     skill: sign-gate
-    merge: any-into-develop
+    merge: any-into-integration
+    forge:
+      sync_board: required
     outcomes:
       pass: stop
       failed: stop
@@ -769,16 +800,6 @@ nodes:
       pass: stop
       failed: stop
 
-  sync-tickets:
-    type: skill
-    lane: ops
-    profile: app
-    dispatch: manual
-    forge:
-      commit_workspace: optional
-    outcomes:
-      pass: stop
-      skipped: stop
 
   stop:
     type: stop

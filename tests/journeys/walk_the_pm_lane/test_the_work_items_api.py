@@ -57,7 +57,7 @@ async def test_the_work_items_api_answers_starting_running_failed_and_unknown(
         return services[cls]
 
     monkeypatch.setattr(work_item_routes, "provide_service", provide)
-    if True:
+    if True:  # noqa: V201 (keeps the block indented as it was; no condition)
         app = _app()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://lane"

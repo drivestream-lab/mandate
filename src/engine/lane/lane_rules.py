@@ -284,7 +284,7 @@ def pin_forge_problems(
         problems.append(f"the handoff asks for {handoff.action}, the pin for {pin.action}")
     if handoff.draft is not None and handoff.draft != pin.draft:
         problems.append("the handoff asks for a pull request state the pin does not allow")
-    extra = set(handoff.apply_labels) - set(pin.apply_labels)
+    extra = set(handoff.apply_labels) - set(pin.revise_labels)
     if extra:
         problems.append(f"the handoff adds labels outside the pin: {sorted(extra)}")
     if handoff.remove_labels:
@@ -302,23 +302,23 @@ def commit_policy(node: WorkflowNode) -> str:
 
 
 def initiative_id_problem(contract: DeliveryContract, initiative: str) -> str | None:
-    """Why this is not a valid initiative id under the contract's naming rule, or None."""
-    if contract.naming is None:
-        return "the contract has no naming rule"
-    if len(initiative) > contract.naming.max_length:
-        return f"the id is longer than {contract.naming.max_length}"
-    if re.fullmatch(contract.naming.pattern, initiative) is None:
-        return f"the id does not match {contract.naming.pattern}"
+    """Why this is not a valid initiative id under the contract's work item id rule, or None."""
+    rule = contract.item_id
+    if len(initiative) > rule.max_length:
+        return f"the id is longer than {rule.max_length}"
+    if re.fullmatch(rule.pattern, initiative) is None:
+        return f"the id does not match {rule.pattern}"
     return None
 
 
 def visit_cap(contract: DeliveryContract, workflow: WorkflowDefinition, lane_size: int) -> int:
     """The most node visits one item may need, derived from the pin and never typed in: every node
-    of the lane, once per candidate the largest `n-max` allows, each with up to `max-rounds` more
-    rounds, plus `max-attempts` retries of any one node."""
+    of the lane, once per candidate the largest `n-max` allows, each with up to the largest loop
+    `max-rounds` more rounds, plus `max-attempts` retries of any one node."""
     n_max = max((a.n_max or 1 for a in contract.artifacts.values()), default=1)
-    rounds = workflow.defaults.max_rounds or contract.defaults.max_rounds or 1
-    attempts = workflow.defaults.max_attempts or contract.defaults.max_attempts or 1
+    loops = [n.loop.max_rounds for n in workflow.nodes.values() if n.loop is not None]
+    rounds = max(loops, default=1)
+    attempts = workflow.defaults.max_attempts
     return max(lane_size, 1) * n_max * (1 + rounds) + attempts
 
 
@@ -329,8 +329,6 @@ def drop_paths(
     `present`. A directory or a `{n}` template matches every file under its resolved prefix. An
     artifact whose own `drop-at` is another point is never dropped here, whatever close.drop says.
     """
-    if contract.close is None:
-        raise LaneRefusedError("the contract has no close rules")
     gone: set[str] = set()
     existing = tuple(present)
     for name in contract.close.drop.get(drop_at, ()):

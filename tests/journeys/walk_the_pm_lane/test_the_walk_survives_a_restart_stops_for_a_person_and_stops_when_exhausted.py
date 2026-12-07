@@ -132,16 +132,16 @@ async def test_a_comment_from_a_person_stops_the_walk_before_any_agent_is_asked(
 
 
 def _pinned_max_rounds() -> int:
-    """max-rounds as the rc.6 pin states it (the workflow's default first, else the contract's),
-    from the pinned files the lane fixtures copy, so the assertion never names the number."""
-    pinned = Path(__file__).resolve().parents[2] / "fixtures" / "lane-rc6"
-    for name in ("workflow.yaml", "delivery-contract.yaml"):
-        raw = cast("dict[str, object]", yaml.safe_load((pinned / name).read_text("utf-8")))
-        defaults = cast("dict[str, object]", raw.get("defaults") or {})
-        rounds = defaults.get("max-rounds")
-        if isinstance(rounds, int):
-            return rounds
-    raise AssertionError("the pin states no max-rounds")
+    """max-rounds as the rc.7 pin states it (the run-readiness node's own loop), from the pinned
+    workflow the lane fixture copies, so the assertion never names the number."""
+    pinned = Path(__file__).resolve().parents[2] / "fixtures" / "lane-rc7" / "workflow.yaml"
+    raw = cast("dict[str, object]", yaml.safe_load(pinned.read_text("utf-8")))
+    nodes = cast("dict[str, dict[str, object]]", raw["nodes"])
+    loop = cast("dict[str, object]", nodes["run-readiness"].get("loop") or {})
+    rounds = loop.get("max-rounds")
+    if isinstance(rounds, int):
+        return rounds
+    raise AssertionError("the pin states no max-rounds for run-readiness")
 
 
 async def test_readiness_that_never_settles_stops_at_escalate(stuck_lane: Lane) -> None:
@@ -151,7 +151,7 @@ async def test_readiness_that_never_settles_stops_at_escalate(stuck_lane: Lane) 
         done = await until(lane, item, _STOPPED, 540)
     seen = await _comments(lane, done.item_issue_id)
     assert done.status is LaneStatusType.WAITING_FOR_HUMAN, (done.history, seen)
-    # The pin's round limit stops it (contract max-rounds, on-exhausted escalate), not a guess.
+    # The pin's round limit stops it (the node's loop max-rounds, on-exhausted), not a guess.
     reason = done.waiting_reason or ""
     assert "round limit" in reason and "run-readiness>needs-input" in reason, (reason, seen)
     # The walk stops on the first take past the limit, so the edge was taken exactly limit + 1

@@ -2,7 +2,7 @@
 
 Content skills never commit, push, branch, open pull requests or apply labels (forge-side-effects,
 Content producers). After a content hop Mandate applies the node's `forge.commit_workspace`; after
-an authorisation it applies `open_draft_pr`. The author of every commit and of the pull request is
+an authorisation it applies `open_pr`. The author of every commit and of the pull request is
 the forge App, never Mandate's signer App. The text that is committed is what the agent attached,
 cut down to the includable allowlist; nothing else is staged.
 """
@@ -32,7 +32,7 @@ from src.models.lane_models import (
     Handoff,
 )
 
-PR_ACTION = "open_draft_pr"
+PR_ACTION = "open_pr"
 
 
 class ForgeService(BaseBusinessService):
@@ -173,7 +173,7 @@ class ForgeService(BaseBusinessService):
         node = pin.workflow.nodes.get(node_id)
         forge = node.forge if node else None
         if node is None or forge is None or forge.action != PR_ACTION or forge.draft is not False:
-            raise LaneRefusedError(f"{node_id} is not an open_draft_pr node with draft: false")
+            raise LaneRefusedError(f"{node_id} is not an open_pr node with draft: false")
         slots = handoff.forge
         if slots is not None and slots.title is None and carried_title is not None:
             slots = slots.model_copy(update={"title": carried_title})
@@ -186,7 +186,7 @@ class ForgeService(BaseBusinessService):
                 work_item=work_item,
                 title=slots.title,
                 body=body,
-                labels=forge.apply_labels,
+                labels=forge.revise_labels,
                 head=branch,
                 base=base,
             ),

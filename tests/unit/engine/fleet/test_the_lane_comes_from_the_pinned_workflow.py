@@ -2,6 +2,7 @@
 merge gate, with each role's skills and gates as the workflow says them."""
 
 import pytest
+import yaml
 
 from src.engine.fleet.lane_rules import check_pin, derive_lane, read_profile
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
@@ -37,9 +38,9 @@ def test_each_role_has_only_its_own_skills_and_gate_classes_on_the_lane() -> Non
 
 
 def test_a_role_not_in_the_contract_on_the_lane_is_unknown() -> None:
-    contract = parse_contract(
-        CONTRACT_TEXT.replace("intent-decider, design-decider", "design-decider")
-    )
+    document = yaml.safe_load(CONTRACT_TEXT)
+    document["roles"]["deciders"].remove("intent-decider")
+    contract = parse_contract(yaml.safe_dump(document))
     with pytest.raises(FleetRefusedError) as refused:
         derive_lane(contract, parse_workflow(WORKFLOW_TEXT), "meta-pm")
     assert refused.value.refusal is FleetRefusalType.UNKNOWN_ROLE

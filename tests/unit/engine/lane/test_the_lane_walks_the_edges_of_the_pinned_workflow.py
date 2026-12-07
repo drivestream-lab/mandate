@@ -22,7 +22,7 @@ from src.models.lane_models import Handoff, HandoffForge
 
 pytestmark = pytest.mark.req("REQ-23")
 
-_FIXTURES = Path(__file__).parents[3] / "fixtures" / "lane"
+_FIXTURES = Path(__file__).parents[3] / "fixtures" / "lane-rc7"
 _CONTRACT = parse_contract((_FIXTURES / "delivery-contract.yaml").read_text())
 _WORKFLOW = parse_workflow((_FIXTURES / "workflow.yaml").read_text())
 _ENVELOPE = """
@@ -83,10 +83,12 @@ def test_advisory_fields_that_disagree_with_the_pin_are_recorded_not_followed() 
 
 
 def test_only_the_paths_a_node_produces_are_includable() -> None:
-    allowed = allowed_paths(_CONTRACT, _WORKFLOW.nodes["write-prd"], "ab", ("prd-candidate",))
+    allowed = allowed_paths(_CONTRACT, _WORKFLOW.nodes["write-prd"], "ab")
     assert "docs/prd/ab.md" in allowed and "docs/prd/ab/4.md" in allowed
     # Without the forge policy's extra artifact, only the node's own `produces` is includable.
-    assert allowed_paths(_CONTRACT, _WORKFLOW.nodes["write-prd"], "ab") == {"docs/prd/ab.md"}
+    assert "docs/readiness/ab/report.md" not in allowed
+    also = allowed_paths(_CONTRACT, _WORKFLOW.nodes["write-prd"], "ab", ("readiness-report",))
+    assert "docs/readiness/ab/report.md" in also
     assert "docs/prd/ab/5.md" not in allowed
     accepted, refused = split_includable(
         [
@@ -108,7 +110,7 @@ def test_only_the_paths_a_node_produces_are_includable() -> None:
 def test_the_pin_wins_on_labels_draft_and_required_slots() -> None:
     pin = _WORKFLOW.nodes["prd-pr-action"].forge
     assert pin is not None
-    ok = HandoffForge(action="open_draft_pr", draft=False, apply_labels=("prd/revised",), title="t")
+    ok = HandoffForge(action="open_pr", draft=False, apply_labels=("prd/revised",), title="t")
     assert pin_forge_problems(pin, ok, pin.requires) == ()
     bad = HandoffForge(apply_labels=("prd/revised", "prd-lgtm"), draft=True)
     problems = pin_forge_problems(pin, bad, pin.requires)
@@ -123,9 +125,12 @@ def test_drops_follow_the_contract_and_never_touch_the_promoted_prd() -> None:
         "docs/readiness/ab/report.md",
         "docs/outline/ab.md",
     ]
-    assert drop_paths(_CONTRACT, "promote", "ab", files) == ("docs/prd/ab/1.md",)
+    assert drop_paths(_CONTRACT, "promote", "ab", files) == (
+        "docs/outline/ab.md",
+        "docs/prd/ab/1.md",
+    )
     assert drop_paths(_CONTRACT, "prd-gate", "ab", files) == ("docs/readiness/ab/report.md",)
-    assert drop_paths(_CONTRACT, "write-prd", "ab", files) == ("docs/outline/ab.md",)
+    assert drop_paths(_CONTRACT, "write-prd", "ab", files) == ()
 
 
 def test_the_initiative_id_follows_the_contract_naming_rule() -> None:
@@ -136,7 +141,8 @@ def test_the_initiative_id_follows_the_contract_naming_rule() -> None:
 
 def test_the_visit_cap_is_derived_from_the_contract_maxima() -> None:
     cap = visit_cap(_CONTRACT, _WORKFLOW, 5)
-    assert cap == 5 * 4 * (1 + 3) + 3  # nodes of the lane x n-max x (1 + max-rounds) + attempts
+    # nodes of the lane x n-max x (1 + the largest loop max-rounds) + attempts
+    assert cap == 5 * 4 * (1 + 5) + 3
     assert cap > 3 * 4 * 2  # room for every round of every candidate
 
 
@@ -160,7 +166,8 @@ def test_a_hop_commits_only_its_produces_and_the_policys_extra_artifacts() -> No
     from src.engine.lane.lane_rules import workspace_commit_plan
 
     candidate, promoted = "docs/prd/ab/1.md", "docs/prd/ab.md"
-    both = {candidate: "c", promoted: "p"}
+    report = "docs/readiness/ab/report.md"
+    both = {candidate: "c", promoted: "p", report: "r"}
 
     def plan(paths: list[str], also: tuple[str, ...]) -> tuple[dict[str, str], tuple[str, ...]]:
         return workspace_commit_plan(
@@ -168,8 +175,9 @@ def test_a_hop_commits_only_its_produces_and_the_policys_extra_artifacts() -> No
         )
 
     # The agent picks its mode; Mandate commits whatever it wrote within the allowed artifacts.
-    assert plan([candidate, promoted], ("prd-candidate",)) == ({candidate: "c", promoted: "p"}, ())
-    # A candidate is refused when the policy does not name the extra artifact, and nothing is
-    # committed.
-    files, refusals = plan([candidate], ())
-    assert files == {} and any(candidate in r for r in refusals)
+    assert plan([candidate, promoted], ()) == ({candidate: "c", promoted: "p"}, ())
+    assert plan([promoted, report], ("readiness-report",)) == ({promoted: "p", report: "r"}, ())
+    # A paper outside `produces` is refused when the policy does not name the extra artifact,
+    # and nothing is committed.
+    files, refusals = plan([candidate, report], ())
+    assert files == {} and any(report in r for r in refusals)

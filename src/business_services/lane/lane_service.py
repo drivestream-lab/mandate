@@ -113,6 +113,7 @@ from src.infra_services.paperclip_service import (
 from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import (
+    NodeLoop,
     PinnedContract,
     WorkflowDefinition,
     WorkflowNode,
@@ -530,9 +531,9 @@ class LaneService(BaseBusinessService):
         edge = f"{state.node}>{outcome_name}"
         taken = state.edges.get(edge, 0) + 1
         state = state.model_copy(update={"edges": {**state.edges, edge: taken}})
-        limit = pin.workflow.defaults.max_rounds or pin.contract.defaults.max_rounds
-        if limit is not None and taken > limit:
-            return await self._exhausted(pin, state, target, edge, taken, limit)
+        loop = pin.workflow.nodes[state.node].loop
+        if loop is not None and taken > loop.max_rounds:
+            return await self._exhausted(pin, state, target, edge, taken, loop)
         if pin.workflow.nodes[target].type is WorkflowNodeType.STOP:
             # The agent's own outcome ends the walk: retry it, then a person (on-exhausted).
             return await self._failed(pin, state, f"the agent reported {outcome_name}")
@@ -653,7 +654,7 @@ class LaneService(BaseBusinessService):
         slots = HandoffForge(
             action=forge.action,
             draft=forge.draft,
-            apply_labels=forge.apply_labels,
+            apply_labels=forge.revise_labels,
             title=title,
             body_from=body_from,
         )
@@ -1207,12 +1208,18 @@ class LaneService(BaseBusinessService):
         return None
 
     async def _exhausted(
-        self, pin: PinnedContract, state: LaneState, target: str, edge: str, taken: int, limit: int
+        self,
+        pin: PinnedContract,
+        state: LaneState,
+        target: str,
+        edge: str,
+        taken: int,
+        loop: NodeLoop,
     ) -> LaneState:
-        """The same pin edge was taken more times than the contract's max-rounds: apply its
-        on-exhausted (escalate), so a person decides. Their words on the item become the next
-        step's input when they resume it."""
-        how = pin.workflow.defaults.on_exhausted or pin.contract.defaults.on_exhausted or "escalate"
+        """The same pin edge was taken more times than its node's loop max-rounds: apply the
+        loop's on-exhausted (escalate), so a person decides. Their words on the item become the
+        next step's input when they resume it."""
+        how, limit = loop.on_exhausted, loop.max_rounds
         moved = state.model_copy(update={"node": target, "phase": "start"})
         await self._transition(moved, state.node, target, f"{edge} (round limit)")
         return await self._escalate(
@@ -1540,7 +1547,7 @@ class LaneService(BaseBusinessService):
         """A failed hop: one more try while max-attempts allows, then a person (on-exhausted).
         `echo` is Mandate's own validation message about the handoff; the retry quotes it."""
         attempts = state.attempts.get(state.node, 0) + 1
-        limit = pin.workflow.defaults.max_attempts or pin.contract.defaults.max_attempts or 1
+        limit = pin.workflow.defaults.max_attempts
         problems = {**state.problems, state.node: echo[:400]} if echo else state.problems
         moved = state.model_copy(
             update={"attempts": {**state.attempts, state.node: attempts}, "problems": problems}

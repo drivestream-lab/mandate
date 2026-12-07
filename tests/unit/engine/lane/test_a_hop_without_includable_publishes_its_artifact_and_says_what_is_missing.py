@@ -18,7 +18,7 @@ from src.models.lane_models import Handoff
 
 pytestmark = pytest.mark.req("REQ-23")
 
-_FIXTURES = Path(__file__).parents[3] / "fixtures" / "lane"
+_FIXTURES = Path(__file__).parents[3] / "fixtures" / "lane-rc7"
 _CONTRACT = parse_contract((_FIXTURES / "delivery-contract.yaml").read_text())
 _WORKFLOW = parse_workflow((_FIXTURES / "workflow.yaml").read_text())
 _OUTLINE = "docs/outline/sandbox-users-f531.md"

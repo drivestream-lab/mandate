@@ -18,10 +18,10 @@ from src.models.lane_models import Handoff
 
 pytestmark = pytest.mark.req("REQ-23")
 
-_FIXTURES = Path(__file__).parents[3] / "fixtures" / "lane"
+_FIXTURES = Path(__file__).parents[3] / "fixtures" / "lane-rc7"
 _CONTRACT = parse_contract((_FIXTURES / "delivery-contract.yaml").read_text())
 _WORKFLOW = parse_workflow((_FIXTURES / "workflow.yaml").read_text())
-_DOC = (_FIXTURES / "handoff-envelope.md").read_text()
+_DOC = (_FIXTURES.parent / "handoff-envelope.md").read_text()
 _PATH = "docs/outline/ab-12.md"
 
 
@@ -60,7 +60,9 @@ def test_the_filled_template_is_accepted_by_the_reader_for_each_outcome() -> Non
     for node in ("write-outline", "write-prd"):
         template = _template(_guide(node))
         for outcome in _WORKFLOW.nodes[node].outcomes:
-            body = yaml.safe_dump({"handoff": {**template, "outcome": outcome}})
+            # An outcome that leads to opening the pull request also carries the forge slots.
+            slots = {"forge": {"title": "t", "body-from": _PATH}}
+            body = yaml.safe_dump({"handoff": {**template, "outcome": outcome, **slots}})
             parsed = parse_handoff(f"```yaml\n{body}```\n")
             assert isinstance(parsed, Handoff)
             assert handoff_problems(parsed, node, _WORKFLOW, _CONTRACT.reference) == ()

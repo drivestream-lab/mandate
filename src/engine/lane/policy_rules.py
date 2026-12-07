@@ -59,7 +59,7 @@ def forge_policy_refusals(
 ) -> tuple[str, ...]:
     """Every name in the policy that the pin does not have."""
     found: list[str] = []
-    drops = contract.close.drop if contract.close else {}
+    drops = contract.close.drop
     for node_id, writes in sorted(policy.writes.items()):
         if node_id not in workflow.nodes:
             found.append(f"the policy writes for {node_id}, which is not a node of the pin")

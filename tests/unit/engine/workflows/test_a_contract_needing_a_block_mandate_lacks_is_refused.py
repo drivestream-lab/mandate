@@ -1,6 +1,9 @@
 """A contract that needs a block Mandate cannot run, or is not the pinned one, is refused."""
 
+from typing import cast
+
 import pytest
+import yaml
 
 from src.engine.workflows.contract_rules import (
     ContractRefusedError,
@@ -8,53 +11,11 @@ from src.engine.workflows.contract_rules import (
     parse_contract,
     parse_workflow,
 )
+from tests.unit.engine.workflows.step_support import CONTRACT_TEXT, WORKFLOW_TEXT
 
 pytestmark = pytest.mark.req("REQ-23")
 
-_CONTRACT = """
-id: sdd-delivery
-version: 3
-workflow: workflow.yaml
-blocks: [step, gate, {extra}]
-roles:
-  core: [product-manager]
-  deciders: [intent-decider, design-decider]
-kinds: [initiative]
-attributes: [docs]
-merge_gates:
-  prd: {{class: intent, merge: meta-into-develop, decider: {prd_decider}{prd_upstream}}}
-  spec: {{class: design, merge: service-into-develop, decider: design-decider, upstream: {upstream}}}
-artifacts:
-  prd: {{role: meta, path: "docs/prd/{{id}}.md"}}
-derived_labels: {{gates: [approved], kind_prefix: kind/, attr_prefix: attr/, hold: hold}}
-records:
-  attestation:
-    location: approve-review-body
-    format: yaml
-    top-level-key: attestation
-    extra-keys: closed
-    fields: [gate]
-    digest: {{algorithm: sha256, encoding: hex}}
-stamp: {{fields: [skill]}}
-"""
-_WORKFLOW = """
-id: sdd-delivery
-contract: sdd-delivery/v3
-entrypoints: {meta-pm: write-prd}
-nodes:
-  write-prd:
-    type: skill
-    produces: [prd]
-    outcomes: {pass: stop}
-  stop: {type: stop, reason: recorded}
-kinds:
-  initiative:
-    graph:
-      - {block: step}
-      - block: parallel
-        body:
-          - {block: swarm}
-"""
+type _Doc = dict[str, object]
 
 
 def _refusals(
@@ -62,14 +23,21 @@ def _refusals(
     upstream: str = "prd",
     pinned: str = "sdd-delivery/v3",
     prd_decider: str = "intent-decider",
-    prd_upstream: str = "",
+    prd_upstream: str | None = None,
 ) -> tuple[str, ...]:
-    contract = parse_contract(
-        _CONTRACT.format(
-            extra=extra, upstream=upstream, prd_decider=prd_decider, prd_upstream=prd_upstream
-        )
+    contract = cast("_Doc", yaml.safe_load(CONTRACT_TEXT))
+    contract["blocks"] = ["step", "gate", extra]
+    gates = cast("dict[str, _Doc]", contract["merge_gates"])
+    gates["spec"]["upstream"] = upstream
+    gates["prd"]["decider"] = prd_decider
+    if prd_upstream is not None:
+        gates["prd"]["upstream"] = prd_upstream
+    workflow = cast("_Doc", yaml.safe_load(WORKFLOW_TEXT))
+    graph = cast("list[_Doc]", cast("dict[str, _Doc]", workflow["kinds"])["spike"]["graph"])
+    graph.append({"block": "parallel", "body": [{"block": "swarm"}]})
+    return contract_refusals(
+        parse_contract(yaml.safe_dump(contract)), parse_workflow(yaml.safe_dump(workflow)), pinned
     )
-    return contract_refusals(contract, parse_workflow(_WORKFLOW), pinned)
 
 
 def test_a_block_in_the_workflow_that_mandate_lacks_is_named() -> None:
@@ -105,7 +73,7 @@ def test_a_gate_whose_decider_is_not_a_decider_of_the_contract_is_refused() -> N
 
 def test_gates_that_follow_each_other_in_a_cycle_are_refused() -> None:
     assert "merge gates follow each other in a cycle: prd -> spec -> prd" in _refusals(
-        prd_upstream=", upstream: spec"
+        prd_upstream="spec"
     )
 
 
