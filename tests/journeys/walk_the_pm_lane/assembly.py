@@ -3,7 +3,7 @@ and a Temporal worker for the production LaneWorkflow. Shared by the fixtures an
 process the restart journey kills."""
 
 import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 from temporalio import activity
@@ -89,14 +89,20 @@ def journey_authority(approval: str = "window", on_failure: str = "rerun") -> Pa
     return path
 
 
-def journey_settings(approval: str = "window", on_failure: str = "rerun") -> LaneSettings:
-    return LaneSettings(
-        human_window_seconds=6,
-        answer_timeout_seconds=120,
-        step_timeout_seconds=240,
-        poll_seconds=1.0,
-        stamp_models=("scripted",),
-        authority_policy_file=journey_authority(approval, on_failure),
+def journey_settings(
+    approval: str = "window", on_failure: str = "rerun", times: Mapping[str, float] | None = None
+) -> LaneSettings:
+    """The journeys' lane settings; `times` overrides the step, block and desk times of one run."""
+    return LaneSettings.model_validate(
+        {
+            "human_window_seconds": 6,
+            "answer_timeout_seconds": 120,
+            "step_timeout_seconds": 240,
+            "poll_seconds": 1.0,
+            "stamp_models": ("scripted",),
+            "authority_policy_file": journey_authority(approval, on_failure),
+            **(times or {}),
+        }
     )
 
 

@@ -34,7 +34,18 @@ class LaneSettings(BaseSettings):
         description="Margin on top of the block timeout: how long an item waits for a busy desk, "
         "and how much of the block timeout a step's own timeout must leave free",
     )
-    desk_retry_seconds: float = Field(default=2.0, gt=0, description="Pause between desk retries")
+    block_attempts: int = Field(
+        default=3,
+        ge=1,
+        description="Attempts the block activity has: a holding block may be retried, so a desk "
+        "can be held for this many block timeouts",
+    )
+    desk_retry_seconds: float = Field(
+        default=2.0, gt=0, description="First pause between desk retries; it doubles up to the cap"
+    )
+    desk_retry_max_seconds: float = Field(
+        default=60.0, gt=0, description="The longest pause between desk retries"
+    )
     poll_seconds: float = Field(default=2.0, gt=0, description="How often Paperclip is read")
     meta_repo: str = Field(default="mandate-sandbox-meta", min_length=1)
     base_branch: str = Field(default="develop", min_length=1)

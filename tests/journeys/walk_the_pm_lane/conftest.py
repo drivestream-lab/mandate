@@ -3,7 +3,7 @@ runs the production LaneWorkflow, and the scripted agents hired into the roles o
 
 import tempfile
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 
 import pytest_asyncio
@@ -171,6 +171,7 @@ async def build_lane(
     test_app_credentials: AppCredentials,
     mandate_identity: MandateIdentity,
     on_failure: str = "rerun",
+    times: Mapping[str, float] | None = None,
 ) -> AsyncIterator[Lane]:
     hiring = Services(postgres)
     items = WorkItemRepository()
@@ -187,7 +188,7 @@ async def build_lane(
         )
         assert chosen == HIRE_OPTION
         agents[(role, stance)] = agent
-    settings = journey_settings(on_failure=on_failure)
+    settings = journey_settings(on_failure=on_failure, times=times)
     # The stack's Paperclip, with Mandate's own key as the provisioner's (as the fleet journeys
     # do): recovery reads and resets the step agents' runs through it.
     board = PaperclipProvisioningService(
@@ -282,6 +283,42 @@ async def stuck_lane(
         {"READINESS": "stuck"}, postgres, paperclip, github_app, forge_github,
         repository_access, programme, desk, board_user, journey_stack, run_namespace,
         sandbox_github, test_app_credentials, mandate_identity, on_failure="person",
+    ):  # fmt: skip
+        yield built
+
+
+BUSY_TIMES: dict[str, float] = {
+    "step_timeout_seconds": 90,
+    "block_timeout_seconds": 100,
+    "block_attempts": 1,
+    "desk_margin_seconds": 5,
+    "desk_retry_seconds": 2,
+    "desk_retry_max_seconds": 4,
+}
+"""The busy-desk journeys' times: the longest wait is one 100 s block attempt plus 5 s."""
+
+
+@pytest_asyncio.fixture
+async def busy_lane(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    github_app: GitHubAppService,
+    forge_github: GitHubForgeService,
+    repository_access: GitHubRepositoryAccessService,
+    programme: Programme,
+    desk: AgentDesk,
+    board_user: BoardUser,
+    journey_stack: StackAddresses,
+    run_namespace: RunNamespace,
+    sandbox_github: SandboxGitHub,
+    test_app_credentials: AppCredentials,
+    mandate_identity: MandateIdentity,
+) -> AsyncIterator[Lane]:
+    """The lane with short step, block and desk times, so a busy desk reaches its limit in the run."""
+    async for built in build_lane(
+        {}, postgres, paperclip, github_app, forge_github, repository_access, programme,
+        desk, board_user, journey_stack, run_namespace, sandbox_github, test_app_credentials,
+        mandate_identity, times=BUSY_TIMES,
     ):  # fmt: skip
         yield built
 

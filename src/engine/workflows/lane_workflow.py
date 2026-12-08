@@ -41,6 +41,10 @@ _WAITS_BEFORE_NEW_RUN = 120
 _HEARTBEAT = timedelta(seconds=45)
 """A worker killed hard stops beating; the block is tried again within this time."""
 _RETRIES = RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=2))
+_DESK_WAITS_BEFORE_NEW_RUN = 100
+"""A wait for a busy desk starts a new run after this many retries, so its history stays small:
+at most 5 events per retry (the block's three, the timer's two), so about 500 plus the run's own
+few. The time already waited is carried, so the bound still ends in the named stop."""
 _ONCE = RetryPolicy(maximum_attempts=1)
 """A block that failed in a way the walk could not name is not tried again blindly: it stops."""
 
@@ -55,6 +59,8 @@ class LaneInput(BaseModel):
     meta_repo: str = ""
     request: NewWorkItemRequest | None = None
     state: LaneState | None = None
+    desk_waited_seconds: float = 0.0
+    """The time already spent waiting for a busy desk, carried across a new run."""
 
 
 @workflow.defn
@@ -124,7 +130,9 @@ class LaneWorkflow:
             if remaining > timedelta(0):
                 await workflow.sleep(remaining)
         clock = plan.clock
-        waited = 0.0
+        waited = start.desk_waited_seconds
+        pause = clock.desk_retry_seconds
+        retries = 0
         while True:
             ran = await workflow.execute_activity(
                 ActivityNameType.LANE_RUN_BLOCK.value,
@@ -132,7 +140,9 @@ class LaneWorkflow:
                 result_type=LaneStateResult,
                 start_to_close_timeout=timedelta(seconds=clock.block_timeout_seconds),
                 heartbeat_timeout=_HEARTBEAT,
-                retry_policy=_RETRIES,
+                retry_policy=RetryPolicy(
+                    maximum_attempts=clock.block_attempts, initial_interval=timedelta(seconds=2)
+                ),
             )
             if ran.desk_busy is None:
                 break
@@ -154,8 +164,16 @@ class LaneWorkflow:
                 return state.model_copy(
                     update={"status": LaneStatusType.FAILED, "waiting_reason": reason}
                 )
-            await workflow.sleep(clock.desk_retry_seconds)
-            waited += clock.desk_retry_seconds
+            if retries >= _DESK_WAITS_BEFORE_NEW_RUN:
+                workflow.continue_as_new(
+                    LaneInput(
+                        work_item_id=state.work_item_id, state=state, desk_waited_seconds=waited
+                    )
+                )
+            await workflow.sleep(pause)
+            waited += pause
+            retries += 1
+            pause = min(pause * 2, clock.desk_retry_max_seconds)
         state = ran.state
         if state.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
             return state

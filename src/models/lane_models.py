@@ -210,11 +210,14 @@ class LaneState(_Frozen):
 
 class BlockClock(_Frozen):
     """The times of a block, from Mandate's settings, for the workflow (which reads no settings):
-    the block activity's timeout (the longest one block can hold a desk), the pause between desk
-    retries, and the total wait for a busy desk (the block timeout plus a margin)."""
+    the block activity's timeout and attempts (a block can hold a desk for every attempt), the first
+    and the longest pause between desk retries, and the total wait for a busy desk (the timeout
+    times the attempts, plus a margin)."""
 
     block_timeout_seconds: int
+    block_attempts: int
     desk_retry_seconds: float
+    desk_retry_max_seconds: float
     desk_limit_seconds: int
 
 

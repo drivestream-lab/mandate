@@ -398,8 +398,11 @@ class LaneService(BaseBusinessService):
         settings = self._settings
         return BlockClock(
             block_timeout_seconds=settings.block_timeout_seconds,
+            block_attempts=settings.block_attempts,
             desk_retry_seconds=settings.desk_retry_seconds,
-            desk_limit_seconds=settings.block_timeout_seconds + settings.desk_margin_seconds,
+            desk_retry_max_seconds=settings.desk_retry_max_seconds,
+            desk_limit_seconds=settings.block_timeout_seconds * settings.block_attempts
+            + settings.desk_margin_seconds,
         )
 
     async def run_block(self, plan: BlockPlan) -> LaneState:
@@ -581,8 +584,8 @@ class LaneService(BaseBusinessService):
         """The prepare, once. A busy desk or a failing git command (transient) is `DeskBusyError`:
         nothing ran, the block returns at once and the workflow waits with a durable timer (so the
         wait spends no activity attempt and survives a worker restart). A permanent refusal is
-        raised as it is and stops the item. The longest a desk can be held is one block's activity
-        timeout (`block_timeout_seconds`): the prepare lock below is an `async with`, released when
+        raised as it is and stops the item. The longest a desk can be held is the block's activity
+        timeout times its attempts (`block_timeout_seconds`, `block_attempts`): the prepare lock below is an `async with`, released when
         the activity ends or is cancelled, and a step's own timeout must fit inside it (settings
         refuse to load otherwise)."""
         token = await self._forge_github.installation_token()
