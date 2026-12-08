@@ -25,6 +25,8 @@ class StepRouteType(StrEnum):
     """The pin's outcome leads to a stop node: the walk ends there."""
     ESCALATE = "escalate"
     """An attempt limit or a loop's round cap ran out (`on-exhausted: escalate`)."""
+    WALK_COMPLETE = "walk-complete"
+    """The walk reached the last node policy lets it run: finished, not stopped by an outcome."""
     PERSON = "person"
     """A route back past a merged gate: it stops with a person."""
 

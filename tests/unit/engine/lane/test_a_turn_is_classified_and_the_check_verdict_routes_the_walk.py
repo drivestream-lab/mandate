@@ -301,18 +301,53 @@ def test_the_prd_gate_passes_to_grounding_and_a_failed_gate_stops() -> None:
     assert _go("prd", "failed") is StepRouteType.STOP
 
 
-def test_the_spec_gate_ends_the_w2_walk_and_a_failed_gate_stops() -> None:
+def test_the_spec_gate_finishes_the_walk_and_a_failed_gate_stops() -> None:
     route = route_step(_WORKFLOW, _KIND, "spec", _pass("spec", "pass"), _at())
-    assert route.kind is StepRouteType.STOP
+    assert route.kind is StepRouteType.WALK_COMPLETE
     assert route.target is None
-    assert "W2 ends after spec" in route.reason
+    assert "spec" in route.reason
+    assert "W2" not in route.reason
     assert _go("spec", "failed") is StepRouteType.STOP
     assert _go("spec", "pass", last_node="build-wave") is StepRouteType.ADVANCE
 
 
+@pytest.mark.parametrize(
+    ("node", "outcome", "last", "kind"),
+    [
+        ("write-prd", "promoted", "run-readiness", "walk-complete"),
+        ("write-prd", "promoted", "prd-pr-action", "advance"),
+        ("review-spec", "pass", "review-spec", "walk-complete"),
+        ("review-spec", "pass", "spec-pr-action", "advance"),
+        ("ground-prd", "pass", "prd-pr-action", "walk-complete"),
+        ("run-readiness", "pass", "write-prd", "advance"),
+        ("write-outline", "pass", "write-prd", "advance"),
+        ("prd", "pass", "prd", "walk-complete"),
+    ],
+)
+def test_the_walk_ends_after_any_last_node_the_policy_names(
+    node: str, outcome: str, last: str, kind: str
+) -> None:
+    assert _go(node, outcome, last_node=last).value == kind
+
+
+def test_a_pin_stop_is_not_a_finished_walk() -> None:
+    assert _go("ground-prd", "out", last_node="spec") is StepRouteType.STOP
+    assert _go("write-outline", "needs-input", last_node="spec") is StepRouteType.STOP
+
+
 def test_a_last_node_that_is_not_in_the_lane_is_refused() -> None:
-    with pytest.raises(LaneRefusedError):
-        route_step(_WORKFLOW, _KIND, "prd", _pass("prd", "pass"), _at(last_node="nowhere"))
+    for last in ("nowhere", "build-wave-x", "triage-item"):
+        with pytest.raises(LaneRefusedError):
+            route_step(_WORKFLOW, _KIND, "prd", _pass("prd", "pass"), _at(last_node=last))
+
+
+def test_a_closing_fence_takes_no_info_string_and_must_match_the_opening() -> None:
+    body = "## Q1 of 3 - x\n**Decision:** product-decision - the Senior PM's\n"
+    for closer in ("```x", "~~~", "``"):
+        text = f"Done.\n```\n{closer}\n{body}```"
+        assert classify_turn(text) is TurnClassType.STEP_END
+    assert classify_turn(f"Done.\n````\n```\n{body}````\n") is TurnClassType.STEP_END
+    assert classify_turn(f"Done.\n```\ncode\n```  \n{body}") is TurnClassType.QUESTION
 
 
 @pytest.mark.parametrize("merged", [{"PRD"}, {"nonexistent-gate", "prd"}, {"write-prd"}])

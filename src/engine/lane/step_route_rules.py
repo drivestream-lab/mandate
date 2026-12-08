@@ -27,8 +27,11 @@ round ledger check.py judged (R5 owns the ladder): they are inputs here.
 A question turn that carries two or more `Q{n}` headings is "a failed run" by the pin
 (`question-message.md` rule 2, "One question per message"); it is a malformed turn, not a question.
 
-The end of the W2 walk is an input (`StepPosition.last_node`): Mandate's policy decides it, and a
-route that would go past it ends the walk with a W2 stop (design 4: "pass ends W2" at the spec).
+The end of the walk is an input (`StepPosition.last_node`): Mandate's policy decides it, and a
+route that would go past it finishes the walk (design 4: "pass ends W2" at the spec) with its own
+route type, apart from a stop the pin's outcomes lead to. Nodes are placed in walk order from the
+pin: the graph's blocks, and the action nodes that are not blocks just before the node their
+outcomes lead to.
 
 Stops with a person (design 4): "any route back into `write-prd` after the prd gate merged
 (ground-prd `findings`, review-spec `product`, revise-live). The prd gate would refuse it
@@ -53,6 +56,7 @@ from src.models.step_route_models import StepPosition, StepRoute, StepRouteType,
 _DECISION_LINE = re.compile(r"^\*\*Decision:\*\*[ \t]*\S", re.MULTILINE)
 _QUESTION_HEADING = re.compile(r"^[ ]{0,3}#{1,4}[ \t]*Q\d+ of \S+", re.MULTILINE)
 _FENCE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
+_FENCE_CLOSE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})[ \t]*$")
 MAX_FINDINGS = 20
 MAX_FINDING_CHARS = 600
 MAX_FINDINGS_CHARS = 6_000
@@ -68,7 +72,8 @@ def _outside_fences(text: str) -> str:
     for line in text.splitlines():
         opened = _FENCE.match(line)
         if fence is not None:
-            if opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence):
+            closing = _FENCE_CLOSE.match(line)
+            if closing and closing.group(1)[0] == fence[0] and len(closing.group(1)) >= len(fence):
                 fence = None
         elif opened:
             fence = opened.group(1)
@@ -135,6 +140,24 @@ def _order(blocks: Iterable[GraphBlock]) -> list[str]:
     return names
 
 
+def _walk_order(workflow: WorkflowDefinition, kind: str) -> list[str]:
+    """The kind's nodes in the order the walk reaches them: its graph blocks, with each action node
+    that is not a block placed just before the node its outcomes lead to (read from the pin)."""
+    blocks = _order(_lane(workflow, kind))
+    before: dict[str, list[str]] = {}
+    for name, node in workflow.nodes.items():
+        if node.type is not WorkflowNodeType.EXTERNAL_ACTION or name in blocks:
+            continue
+        led = [t for t in node.outcomes.values() if t in blocks]
+        if led:
+            before.setdefault(min(led, key=blocks.index), []).append(name)
+    placed: list[str] = []
+    for name in blocks:
+        placed += before.get(name, [])
+        placed.append(name)
+    return placed
+
+
 def _gates(blocks: Iterable[GraphBlock]) -> set[str]:
     found: set[str] = set()
     for block in blocks:
@@ -156,9 +179,8 @@ def is_route_back(
 ) -> bool:
     """True when `target` comes before a gate that already merged, in the kind's graph order. A
     merged gate the kind does not have is refused (ER-09), never ignored."""
-    blocks = _lane(workflow, kind)
-    order = _order(blocks)
-    known = _gates(blocks)
+    order = _walk_order(workflow, kind)
+    known = _gates(_lane(workflow, kind))
     merged = tuple(merged_gates)
     for gate in merged:
         if gate not in known:
@@ -201,7 +223,7 @@ def route_step(
 ) -> StepRoute:
     """Where a trusted `check.py` result sends the walk. The result is trusted already
     (`trusted_check`): a PASS has an outcome the node declares. A PASS that would go past
-    `position.last_node` ends the walk with a W2 stop."""
+    `position.last_node` finishes the walk."""
     if position.attempt < 1:
         raise LaneRefusedError("an attempt is counted from 1")
     if result.verdict is CheckVerdictType.FAIL:
@@ -215,7 +237,7 @@ def route_step(
     target = node_of(workflow, node_id).outcomes.get(outcome or "")
     if outcome is None or target is None:
         raise LaneRefusedError(f"{node_id} has no route for the outcome it was given")
-    order = _order(_lane(workflow, kind))
+    order = _walk_order(workflow, kind)
     if position.last_node not in order:
         raise LaneRefusedError(f"{position.last_node} is not a node of the {kind} kind")
     if workflow.nodes[target].type is WorkflowNodeType.STOP:
@@ -230,8 +252,9 @@ def route_step(
         )
     if target in order and order.index(target) > order.index(position.last_node):
         return StepRoute(
-            kind=StepRouteType.STOP,
-            reason=f"W2 ends after {position.last_node}: {node_id} {outcome} would go on to {target}",
+            kind=StepRouteType.WALK_COMPLETE,
+            reason=f"the walk's last node, {position.last_node}, is done: {node_id} {outcome} "
+            f"would go on to {target}",
         )
     if round_cap_reached(
         workflow, node_id, position.round_number, position.extension_rounds, position.looping
