@@ -47,6 +47,7 @@ def _spawn_worker(lane: Lane, spec: Path) -> subprocess.Popen[str]:
                 },
                 "holders": sorted(lane.holders),
                 "branch_prefix": lane.branch_prefix,
+                "desk_root": str(lane.desk_root),
             }
         )
     )

@@ -1,0 +1,8 @@
+Copied from prayog-skills v3.0.0-rc.7 (commit 7a1dd09) tests/fixtures, with the initiative id replaced by @ID@:
+  outline.md                outline/outline/INIT-FX-010.md
+  candidate-1.md, -2.md     readiness/good-promote/docs/prd/INIT-FX-030/1.md, 2.md
+  prd.md                    walk/post-promote/docs/prd/INIT-FX-030.md
+  readiness-1-*             readiness/good-answer-questions (outcome needs-input)
+  readiness-2-*             readiness/good-rival (outcome pass, recommends a rival draft)
+  readiness-3-*             readiness/good-promote (outcome pass, recommends promoting)
+Each stage of the scripted product manager passes the pin's check.py for its node (see the test that runs them).

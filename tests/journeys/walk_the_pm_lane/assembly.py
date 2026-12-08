@@ -102,6 +102,7 @@ def assemble(
     settings: LaneSettings,
     holders: frozenset[str],
     board: PaperclipProvisioningService,
+    desk_root: Path,
 ) -> tuple[LaneService, StepService, Services]:
     services = Services(postgres)
     wiring = AssignmentWatchWiring(stamp=STAMP, holders=holders)
@@ -144,7 +145,7 @@ def assemble(
         postgres,
         WorkItemRepository(),
         wiring,
-        DeskService(DeskSettings()),
+        DeskService(DeskSettings(root=desk_root)),
         settings,
     )
     return service, steps, services

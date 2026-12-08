@@ -426,6 +426,7 @@ class LaneService(BaseBusinessService):
             await self._desks.prepare(
                 state.programme, self._forge_github.owner, state.meta_repo,
                 self._settings.base_branch, state.branch,
+                await self._forge_github.installation_token(),
             )  # fmt: skip
             desk = str(self._desks.path(state.programme, state.meta_repo))
             input_files = {

@@ -6,6 +6,7 @@ and installs the same pydantic Mandate runs on, built for the container's platfo
 """
 
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -56,6 +57,7 @@ def agent_host(journey_stack: StackAddresses, tmp_path_factory: TempPathFactory)
     agents.mkdir()
     for script in (_ROOT / "tests" / "agents").glob("*.py"):
         (agents / script.name).write_bytes(script.read_bytes())
+    shutil.copytree(_ROOT / "tests" / "agents" / "pm_papers", agents / "pm_papers")
     arch = _run("docker", "exec", container, "uname", "-m")
     python = _run(
         "docker",

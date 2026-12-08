@@ -126,6 +126,7 @@ def journey_stack(run_namespace: RunNamespace) -> Iterator[StackAddresses]:
             postgres_user="mandate",
             postgres_database="mandate",
             postgres_password=password,
+            desk_root=Path(details["DESK_ROOT"]),
         )
     finally:
         down = subprocess.run(
