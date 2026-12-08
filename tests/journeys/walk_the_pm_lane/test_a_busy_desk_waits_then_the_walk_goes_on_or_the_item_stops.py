@@ -6,6 +6,7 @@ lane's own settings (one block attempt, a short block timeout and margin)."""
 import asyncio
 import base64
 import os
+import re
 import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -60,6 +61,23 @@ def _free(desk_path: Path) -> None:
         _git(desk_path, "clean", "-fdx")
 
 
+async def _a_block_came_back_busy(lane: Lane, item: str) -> None:
+    """The workflow's own history holds a LANE_RUN_BLOCK result with `desk_busy` set: a busy wait
+    really happened before the desk is freed. Fails when none shows within a bounded time."""
+    handle = lane.client.get_workflow_handle(f"lane-{item}")
+    deadline = asyncio.get_running_loop().time() + 60
+    while asyncio.get_running_loop().time() < deadline:
+        history = await handle.fetch_history()
+        for event in history.events:
+            if not event.HasField("activity_task_completed_event_attributes"):
+                continue
+            for payload in event.activity_task_completed_event_attributes.result.payloads:
+                if re.search(rb'"desk_busy"\s*:\s*"', payload.data):
+                    return
+        await asyncio.sleep(2)
+    raise AssertionError("no LANE_RUN_BLOCK result with desk_busy set appeared in 60 s")
+
+
 async def test_a_desk_freed_within_the_wait_lets_the_walk_carry_on(
     busy_lane: Lane, busy_desk: Path, test_app_credentials: AppCredentials
 ) -> None:
@@ -71,6 +89,7 @@ async def test_a_desk_freed_within_the_wait_lets_the_walk_carry_on(
         waiting = await stored(busy_lane, item)
         assert waiting is not None and waiting.status is LaneStatusType.RUNNING, waiting
         assert waiting.visits == {} and waiting.node == "write-outline", waiting
+        await _a_block_came_back_busy(busy_lane, item)
         _free(desk_path)
         deadline = asyncio.get_running_loop().time() + 240
         node = None

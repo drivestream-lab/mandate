@@ -42,9 +42,14 @@ _HEARTBEAT = timedelta(seconds=45)
 """A worker killed hard stops beating; the block is tried again within this time."""
 _RETRIES = RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=2))
 _DESK_WAITS_BEFORE_NEW_RUN = 100
-"""A wait for a busy desk starts a new run after this many retries, so its history stays small:
-at most 5 events per retry (the block's three, the timer's two), so about 500 plus the run's own
-few. The time already waited is carried, so the bound still ends in the named stop."""
+"""A wait for a busy desk starts a new run after this many retries, so its history stays small.
+Per retry: 11 events (the block's activity: scheduled, started, completed; the timer: started,
+fired; and three workflow-task events after each of the two), so about 1,100 events per run at 100
+retries, against Temporal's limit of 51,200. Each retry also writes the stored `LaneState` twice
+(in the block's input and in its result): about 10 KB each when measured on a typical state, and at
+most about 25 KB (60 history lines, a 6,000-character finding per node), so about 2 MB per run
+typically and 5 MB at most, against Temporal's 50 MB. The time already waited is carried, so the
+bound still ends in the named stop."""
 _ONCE = RetryPolicy(maximum_attempts=1)
 """A block that failed in a way the walk could not name is not tried again blindly: it stops."""
 
