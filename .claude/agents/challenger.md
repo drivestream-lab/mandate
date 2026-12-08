@@ -29,7 +29,7 @@ Do not check out into the main worktree; read with `git show FETCH_HEAD:<path>`,
 - Purpose names, no ids outside `@pytest.mark.req` (ADR-023). Typing and layers per the rules and ADR-014.
 - Secrets never in code, logs, tests or the PR. No em dashes in docs or PR text.
 - The behaviour matches the spec where the spec is clear. If the spec is unclear or contradicts itself, that is a finding addressed to KD, not something to settle yourself.
-- Protected paths touched are declared in the PR body.
+- Protected paths touched are declared in the PR body. You are the one challenger for every task PR, protected paths included (KD, 8 Dec 2026): check above all that no test or assertion is weakened and that the change does not make the swarm's own work easier to pass.
 
 You do not run the checks; the runner does. You may run read-only commands (`rg`, `git show`, `env -u GITHUB_TOKEN -u GH_TOKEN make check` in a throwaway worktree) to confirm a suspicion.
 
