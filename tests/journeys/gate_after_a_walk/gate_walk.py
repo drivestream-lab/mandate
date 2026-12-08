@@ -21,6 +21,7 @@ from src.business_services.lane.forge_service import ForgeService
 from src.business_services.lane.pin_service import LanePinService
 from src.engine.gates.reviewers_rules import parse_reviewers
 from src.engine.gates.merge_rules import APPROVE_CHOICE, gate_decision_record
+from src.engine.workflows.lane_workflow import LaneWorkflow
 from src.infra_services.pin_tree_service import PinTreeService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
@@ -73,6 +74,11 @@ class _ComparedFile(BaseModel):
 class _Compare(BaseModel):
     model_config = ConfigDict(extra="ignore")
     files: list[_ComparedFile] = []
+
+
+class _Merged(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    merged: bool = False
 
 
 class _User(BaseModel):
@@ -332,6 +338,11 @@ class MetaPull:
                 json={"message": "journey: dismissed by hand"},
             ).raise_for_status()
 
+    def merged(self) -> bool:
+        with _client(self.mandate) as client:
+            reply = client.get(f"/pulls/{self.ref.number}").raise_for_status()
+        return bool(_Merged.model_validate_json(reply.content).merged)
+
     def comments(self) -> list[str]:
         with _client(self.mandate) as client:
             reply = client.get(f"/issues/{self.ref.number}/comments").raise_for_status()
@@ -389,7 +400,7 @@ class GateWalk:
         self.ref = pull.ref
         self.decider = lane.agents[("intent-decider", "decider")]
 
-    async def signing(self, facts_head: str | None = None) -> GateSigning:
+    async def signing(self, facts_head: str | None = None, visit: int = 1) -> GateSigning:
         found = await self._items.for_pull(self.ref, self.pull.branch, "develop")
         assert found is not None, (
             "the pull request is the gate of no item",
@@ -398,7 +409,7 @@ class GateWalk:
         return GateSigning(
             pin=found.pin, state=self.state, ref=self.ref, gate=found.gate,
             facts_head=facts_head or self.pull.head_sha(), member=self.decider,
-            decider_model="scripted", visit=1,
+            decider_model="scripted", visit=visit,
         )  # fmt: skip
 
     async def decide(self, request: GateSigning) -> None:
@@ -415,9 +426,11 @@ class GateWalk:
             "the decider changed its decision",
         )  # fmt: skip
 
-    async def sign(self, facts_head: str | None = None) -> SignOutcome:
-        """The decision and the sign on the current head (or on `facts_head`)."""
-        request = await self.signing(facts_head)
+    async def sign(self, facts_head: str | None = None, visit: int = 1) -> SignOutcome:
+        """The decision and the sign on the current head (or on `facts_head`). The forge's drop
+        commit is once per (item, gate, visit): a gate the walk goes through again after a person
+        changed the papers is the next visit."""
+        request = await self.signing(facts_head, visit)
         await self.decide(request)
         return await self.merges.sign(self.github, request, STAMP)
 
@@ -429,6 +442,20 @@ class GateWalk:
     async def steps(self) -> list[str]:
         """The gate steps of this pull request in the ledger, by name."""
         return [str(e.payload.get("step")) for e in await self._entries()]
+
+    async def resume_the_walk(self, seconds: int = 420) -> LaneState:
+        """What a person does: resume the waiting item (the API's `resume` signal). The lane runs
+        the gate again, which is the next visit; the scripted decider signs it; Mandate signs,
+        waits out the window and merges. Returns the item's final state."""
+        handle = self.lane.client.get_workflow_handle(f"lane-{self.state.work_item_id}")
+        async with make_worker(self.lane.client, self.lane.queue, self.lane.service):
+            await handle.signal(LaneWorkflow.resume)
+            return await until(
+                self.lane,
+                self.state.work_item_id,
+                {LaneStatusType.COMPLETE, LaneStatusType.FAILED},
+                seconds,
+            )
 
     async def evaluations(self) -> list[str]:
         """What each evaluation of this pull request recorded: `passed`, or the failed reasons."""

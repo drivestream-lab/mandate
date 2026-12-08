@@ -9,6 +9,7 @@ step 1 and the new head is signed.
 import pytest
 
 from src.models.gate_sign_models import SignOutcomeType
+from src.models.lane_models import LaneStatusType
 from tests.journeys.gate_after_a_walk.gate_walk import GateWalk
 
 pytestmark = pytest.mark.gate_app_only
@@ -41,11 +42,14 @@ async def test_a_hand_dismissal_stops_the_gate_for_a_person_until_a_push(
     assert pull.gate_approves() == []
     assert (await walk.steps()).count("signed") == 1
 
-    # A push to a new head restarts at step 1: the new head is signed.
-    pushed = pull.restore(dropped, facts_head)  # a person puts the papers back
+    # A person puts the papers back (a push to a new head) and resumes the item. The lane runs
+    # the gate again (the next visit), restarts at step 1 on the new head, the decider signs it,
+    # a new drop commit is made, and the pull request merges after the window.
+    pushed = pull.restore(dropped, facts_head)
     assert pushed != head
-    fresh = await walk.sign(pushed)
-    assert fresh.kind is SignOutcomeType.SIGNED, (fresh.kind, fresh.reason)
-    assert "restarted" in await walk.steps()
-    assert (await walk.evaluate())[0] == "success"
-    assert (await walk.lane.services.ledger.verify()).is_intact
+    done = await walk.resume_the_walk()
+    assert done.status is LaneStatusType.COMPLETE, (done.waiting_reason, done.history)
+    steps = await walk.steps()
+    assert "restarted" in steps and steps.count("signed") == 2, steps
+    merged = pull.merged()
+    assert merged and (await walk.lane.services.ledger.verify()).is_intact

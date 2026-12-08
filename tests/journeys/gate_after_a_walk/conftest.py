@@ -97,7 +97,7 @@ async def gate_walk(
     async for built in build_lane(
         {}, postgres, paperclip, github_app, forge_github, repository_access, programme,
         desk, board_user, journey_stack, run_namespace, sandbox_github, test_app_credentials,
-        mandate_identity, decider_mode="stop_at_gate",
+        mandate_identity, decider_mode="escalate_first_visit",
     ):  # fmt: skip
         walk = await walk_to_the_gate(
             built, github_app, repository_access,

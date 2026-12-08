@@ -3,10 +3,10 @@ request itself.
 
 A real work item is walked to the prd gate on the sandbox meta repo. The check fails until the gate
 App has signed (another login's Approve counts for nothing), passes on the signed head, fails after
-a push, and the sign restarts on the new head. A `hold` label fails the check by name, stands
-across a new head, and makes the sign refuse until a person takes it off. A retargeted pull
-request and a second open pull request on the same head fail the check; a stacked pull request
-does not block its signed parent.
+a push, and the sign restarts on the new head. A stacked pull request does not block its signed
+parent; a second open pull request on the same head and a retargeted one fail the check. A
+person's push after the Approve fails it; a `hold` label fails it by name, stands across the new
+head and makes the sign refuse (the push is a restart at step 1) until a person takes it off.
 """
 
 import pytest
@@ -46,43 +46,40 @@ async def test_the_check_follows_the_sign_a_push_a_hold_and_the_pull_request(
     dropped = pull.removed_between(facts_head, signed.head)  # the papers the drop took off
     assert dropped
 
-    # A person's push after the Approve: the check fails; the sign restarts on the new head.
-    pushed = pull.restore(dropped, facts_head)  # a person puts the papers back
-    state, reason = await walk.evaluate()
-    assert state == "failure" and pull.gate_decision("failure") is not None, (state, reason)
-    resigned = await walk.sign(pushed)
-    assert resigned.kind is SignOutcomeType.SIGNED, (resigned.kind, resigned.reason)
-    assert "restarted" in await walk.steps()
-    assert (await walk.evaluate())[0] == "success"
-
-    # A person's `hold` fails the check by name and stands across a new head; the sign refuses.
-    pull.add_label(hold)
-    state, reason = await walk.evaluate()
-    assert state == "failure" and hold in reason, (state, reason)
-    held_head = pull.restore(dropped, facts_head)
-    state, reason = await walk.evaluate()
-    assert state == "failure", (state, reason)
-    refused = await walk.sign(held_head)
-    assert refused.kind is SignOutcomeType.REFUSED and hold in refused.reason, refused
-    pull.remove_label(hold)  # a person takes it off: the sign goes on
-    signed = await walk.sign(held_head)
-    assert signed.kind is SignOutcomeType.SIGNED, (signed.kind, signed.reason)
-    assert (await walk.evaluate())[0] == "success"
-
     # A stacked pull request on this branch does not block its signed parent.
     stacked = pull.open_stacked("stacked-on-the-parent")
     state, reason = await walk.evaluate()
     assert state == "success", (stacked, reason)
+    pull.close_extra()
 
     # A second open pull request on the same head fails the check, naming it.
     twin = pull.open_twin("twin")
     state, reason = await walk.evaluate()
     assert state == "failure" and f"#{twin}" in reason, (state, reason)
-
-    # A retargeted pull request fails at its next evaluation, without a new sign.
     pull.close_extra()
     assert (await walk.evaluate())[0] == "success"
+
+    # A retargeted pull request fails at its next evaluation, without a new sign.
     pull.retarget("main")
     state, reason = await walk.evaluate()
     assert state == "failure" and "does not merge into main" in reason, (state, reason)
+    pull.retarget("develop")
+    assert (await walk.evaluate())[0] == "success"
+
+    # A person's push after the Approve (the papers put back): the check fails. With `hold` on,
+    # the sign refuses by name and the push is a restart at step 1 (a `restarted` entry); the
+    # hold stands across the new head; taking the label off lifts the hold reason.
+    pushed = pull.restore(dropped, facts_head)
+    state, reason = await walk.evaluate()
+    assert state == "failure" and pull.gate_decision("failure") is not None, (state, reason)
+    pull.add_label(hold)
+    state, reason = await walk.evaluate()
+    assert state == "failure" and hold in reason, (state, reason)
+    refused = await walk.sign(pushed)
+    assert refused.kind is SignOutcomeType.REFUSED and hold in refused.reason, refused
+    assert "restarted" in await walk.steps()
+    assert (await walk.evaluate())[0] == "failure"
+    pull.remove_label(hold)  # a person takes it off: the hold reason is gone
+    state, reason = await walk.evaluate()
+    assert state == "failure" and hold not in reason, (state, reason)
     assert (await walk.lane.services.ledger.verify()).is_intact
