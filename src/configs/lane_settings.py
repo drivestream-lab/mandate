@@ -22,6 +22,12 @@ class LaneSettings(BaseSettings):
     step_timeout_seconds: int = Field(
         default=3600, ge=1, description="How long an agent has to finish a step: the stall window"
     )
+    desk_wait_seconds: int = Field(
+        default=120,
+        ge=0,
+        description="How long a step waits for a busy desk before the run is retried",
+    )
+    desk_retry_seconds: float = Field(default=2.0, gt=0, description="Pause between desk retries")
     poll_seconds: float = Field(default=2.0, gt=0, description="How often Paperclip is read")
     meta_repo: str = Field(default="mandate-sandbox-meta", min_length=1)
     base_branch: str = Field(default="develop", min_length=1)

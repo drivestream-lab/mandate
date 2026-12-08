@@ -32,6 +32,18 @@ class DeskRefusalType(StrEnum):
     UNKNOWN_KIND = "unknown-kind"
     DESK_BUSY = "desk-busy"
 
+    @property
+    def transient(self) -> bool:
+        """True when the same call may succeed later with nobody's input; every other refusal is
+        permanent (the branch, the kind, a profile or a paper will not change by waiting)."""
+        return self in TRANSIENT_REFUSALS
+
+
+TRANSIENT_REFUSALS = frozenset({DeskRefusalType.DESK_BUSY})
+"""Transient: desk-busy (another step's work is on the folder until it is committed or reset).
+Permanent: unknown-profile, bad-branch, no-meta-profile, prd-not-on-meta, no-repo-profile,
+unknown-meta-profile, unknown-kind."""
+
 
 class DeskRefusedError(Exception):
     """A desk is refused by name; the detail says what was found."""

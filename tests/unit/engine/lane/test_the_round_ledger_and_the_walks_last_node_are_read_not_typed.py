@@ -12,6 +12,7 @@ from src.models.step_route_models import RoundLedger
 
 pytestmark = pytest.mark.req("REQ-23")
 
+_CHOICES = ("accept", "extend", "upstream", "stop")
 _POLICY = Path(__file__).resolve().parents[4] / "policy" / "delivery-authority.yaml"
 
 
@@ -24,16 +25,18 @@ def test_the_round_and_the_extension_of_an_earlier_round_are_read() -> None:
         '{"round": 6, "history": [{"round": 1}, {"round": 2, "choice": "extend", '
         '"extra_rounds": 2}]}'
     )
-    assert read_round_ledger(text) == RoundLedger(round_number=6, extension_rounds=2)
+    assert read_round_ledger(text, _CHOICES) == RoundLedger(round_number=6, extension_rounds=2)
 
 
 def test_an_extend_granted_in_this_rounds_escalation_counts() -> None:
     text = _manifest(
         '{"round": 5, "history": [], "escalation": {"choice": "extend", "extra_rounds": 3}}'
     )
-    assert read_round_ledger(text) == RoundLedger(round_number=5, extension_rounds=3)
-    other = _manifest('{"round": 5, "escalation": {"choice": "accept", "extra_rounds": 3}}')
-    assert read_round_ledger(other) == RoundLedger(round_number=5, extension_rounds=0)
+    assert read_round_ledger(text, _CHOICES) == RoundLedger(round_number=5, extension_rounds=3)
+    plain = _manifest('{"round": 5, "escalation": {"choice": "stop"}}')
+    assert read_round_ledger(plain, _CHOICES) == RoundLedger(round_number=5, extension_rounds=0)
+    other = _manifest('{"round": 5, "escalation": {"choice": "grow", "extra_rounds": 3}}')
+    assert isinstance(read_round_ledger(other, _CHOICES), str)
 
 
 @pytest.mark.parametrize(
@@ -48,7 +51,7 @@ def test_an_extend_granted_in_this_rounds_escalation_counts() -> None:
     ],
 )
 def test_a_manifest_without_a_usable_ledger_is_named_not_guessed(text: str) -> None:
-    assert isinstance(read_round_ledger(text), str)
+    assert isinstance(read_round_ledger(text, _CHOICES), str)
 
 
 def test_the_policy_names_the_last_node_and_the_push_phrase() -> None:

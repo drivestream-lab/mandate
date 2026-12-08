@@ -6,7 +6,7 @@ The forge is the orchestrator's path of the human-walker skills commit-workspace
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 from pydantic import BaseModel, ConfigDict, JsonValue, StrictInt, ValidationError
 
@@ -106,10 +106,12 @@ class _Ledger(BaseModel):
     escalation: _Grant | None = None
 
 
-def read_round_ledger(manifest_text: str) -> RoundLedger | str:
+def read_round_ledger(manifest_text: str, choices: Collection[str]) -> RoundLedger | str:
     """The round ledger of a judge's manifest (escalation.md, "The round ledger"): the round being
-    judged, and the extra rounds an `extend` granted, once, in an earlier round or in the
-    escalation of this one. Text is why it cannot be read."""
+    judged, and the extra rounds an extension granted, once, in an earlier round or in the
+    escalation of this one. `choices` is the pin's escalation vocabulary: a choice outside it is
+    refused, and the choice that grants rounds is the one that carries `extra_rounds` (the pin
+    ignores the field on every other). Text is why the ledger cannot be read."""
     try:
         ledger = _Ledger.model_validate_json(_manifest_block(manifest_text))
     except _NoManifestError as error:
@@ -118,10 +120,10 @@ def read_round_ledger(manifest_text: str) -> RoundLedger | str:
         return "the manifest's round ledger is not as the pin writes it"
     if ledger.round is None or ledger.round < 1:
         return "the manifest has no round of 1 or more"
-    granted = [h for h in ledger.history if h.choice == "extend"]
-    if ledger.escalation is not None and ledger.escalation.choice == "extend":
-        granted.append(ledger.escalation)
-    extra = sum(max(g.extra_rounds, 0) for g in granted)
+    entries = [*ledger.history, *([ledger.escalation] if ledger.escalation is not None else [])]
+    if any(e.choice is not None and e.choice not in choices for e in entries):
+        return "the manifest's ledger names an escalation choice the pin does not define"
+    extra = sum(e.extra_rounds for e in entries if e.choice is not None and e.extra_rounds >= 1)
     return RoundLedger(round_number=ledger.round, extension_rounds=extra)
 
 

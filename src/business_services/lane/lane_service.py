@@ -66,7 +66,9 @@ from src.engine.lane.step_route_rules import (
     route_step,
     MAX_FINDINGS_CHARS,
 )
+from src.engine.lane.step_route_rules import refuse_other_pin_tree
 from src.engine.lane.turn_rules import (
+    comment_of_this_turn,
     takes_own_words,
     TeammateAnswer,
     answer_summary,
@@ -155,6 +157,7 @@ from src.models.paperclip_models import (
     NewIssue,
     NewLabel,
     NewQuestion,
+    RunStatusType,
     PaperclipComment,
     QuestionOption,
 )
@@ -176,7 +179,13 @@ MAX_ANSWERS_PER_STEP = 12
 PERSON_INPUT = "person-decision"
 """What a person wrote after a round limit, given to the next step as its input (their data)."""
 MAX_ANSWER_ATTEMPTS = 2
-_STOPS = (
+
+
+class DeskNotFreeError(Exception):
+    """The desk stayed busy or failing for the whole wait: a retry of the run, never a stop."""
+
+
+STOPS = (
     LaneRefusedError,
     PinScriptRefusedError,
     PinScriptsError,
@@ -506,7 +515,7 @@ class LaneService(BaseBusinessService):
             result, head = await self._commit_and_check(pin, state, visit, also, policy)
         except AgentFixableRefusalError as error:
             return await self._failed(pin, state, str(error), echo=str(error))
-        except _STOPS as error:
+        except STOPS as error:
             return await self._stop(state, str(error))
         manifest: StepManifest | None = None
         if result.verdict is CheckVerdictType.PASS:
@@ -557,16 +566,40 @@ class LaneService(BaseBusinessService):
         )
         return await self._advance(moved, route.target or "", result.outcome or "")
 
+    async def _desk_when_free(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
+        """The prepare, retried while the desk is busy or a git command fails (transient); a
+        permanent refusal is raised at once, and a desk that stays unfree past the wait raises
+        `DeskNotFreeError`, which retries the run and never ends the item."""
+        token = await self._forge_github.installation_token()
+        loop = asyncio.get_running_loop()
+        give_up = loop.time() + self._settings.desk_wait_seconds
+        while True:
+            try:
+                async with self._prepares:
+                    desk = await self._desks.prepare_node_desk(
+                        pin.contract, pin.workflow, state.node, state.kind, state.initiative_id,
+                        state.programme, self._forge_github.owner, state.meta_repo,
+                        state.meta_repo, self._settings.base_branch, token,
+                    )  # fmt: skip
+                break
+            except (DeskRefusedError, DeskError) as error:
+                transient = (
+                    error.refusal.transient
+                    if isinstance(error, DeskRefusedError)
+                    else error.transient
+                )
+                if not transient:
+                    raise
+                if loop.time() >= give_up:
+                    # Not a stop: the run is retried (Temporal) until the desk is free.
+                    raise DeskNotFreeError(str(error)) from error
+                await asyncio.sleep(self._settings.desk_retry_seconds)
+        return desk
+
     async def _prepare_desk(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
         """The desk of the node on the item's work branch. Prepares are serialised: two never race
         on the shared folder. Preparing also clears what API commits left as local changes."""
-        token = await self._forge_github.installation_token()
-        async with self._prepares:
-            desk = await self._desks.prepare_node_desk(
-                pin.contract, pin.workflow, state.node, state.kind, state.initiative_id,
-                state.programme, self._forge_github.owner, state.meta_repo, state.meta_repo,
-                self._settings.base_branch, token,
-            )  # fmt: skip
+        desk = await self._desk_when_free(pin, state)
         if desk.kind is not DeskKindType.META:
             raise LaneRefusedError("the service desk of the spec lane is not wired yet (W2b)")
         if desk.branch != state.branch:
@@ -613,8 +646,7 @@ class LaneService(BaseBusinessService):
         if desk.head != head:
             raise LaneRefusedError("the desk is not at the head the forge committed")
         tree = await self._pin_trees.pin_tree()
-        if tree.commit != pin.commit:
-            raise LaneRefusedError("the pin tree is not at the commit this item is pinned to")
+        refuse_other_pin_tree(tree.commit, pin.commit)
         run = await self._desks.check(
             self._scripts, tree, state.node, state.initiative_id, desk, head
         )
@@ -635,7 +667,7 @@ class LaneService(BaseBusinessService):
             return baton
         if node_of(pin.workflow, state.node).loop is None:
             return StepManifest(baton=baton)
-        ledger = read_round_ledger(text)
+        ledger = read_round_ledger(text, pin.contract.manifest.vocab.escalation_choice)
         return ledger if isinstance(ledger, str) else StepManifest(baton=baton, ledger=ledger)
 
     def _position(
@@ -1064,8 +1096,13 @@ class LaneService(BaseBusinessService):
             if not open_card:
                 # Design 5.1: a turn that ends and is not a question turn is a step end. Paperclip's
                 # done is not the signal.
-                own = [c for c in comments if c.author_agent_id == asker]
-                last = max(own, key=lambda c: (c.created_at is None, c.created_at), default=None)
+                runs = [
+                    r
+                    for r in await self._paperclip.list_issue_runs(issue_id)
+                    if r.agent_id == asker and r.status is RunStatusType.SUCCEEDED
+                ]
+                began = max((r.started_at for r in runs if r.started_at is not None), default=None)
+                last = comment_of_this_turn(comments, asker, began)
                 turn = classify_turn(last.body if last is not None else None)
                 if turn is TurnClassType.MALFORMED_QUESTION:
                     return MALFORMED_QUESTION

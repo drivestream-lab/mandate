@@ -18,7 +18,6 @@ from src.business_services.roles.role_service import HIRE_OPTION
 from src.configs.github_app_settings import GitHubAppSettings
 from src.configs.lane_settings import LaneSettings
 from src.configs.pin_tree_settings import PinTreeSettings
-from src.business_services.lane.pin_service import LanePinService
 from src.infra_services.pin_tree_service import PinTreeService
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.infra_services.github_app_service import GitHubAppService
@@ -73,6 +72,10 @@ __all__ = [
 ]
 
 TASK_QUEUE_PREFIX = "lane-journey-"
+
+
+MANDATE_PIN_REPO = "drivestream-lab/prayog-skills"
+MANDATE_PIN_COMMIT = "7a1dd092ed75bf2535e961219ac2644601017855"  # prayog-skills v3.0.0-rc.7
 
 
 class Lane:
@@ -197,10 +200,10 @@ async def build_lane(
     )
     await board.initialize()  # recovers a failed run: clear its error, reset its session
     await _desk_project(board, mandate_identity, slug, journey_stack.desk_root)
-    # Mandate's own pin settings: the commit the sandbox meta repo's pin resolves to today.
-    _, pinned = await LanePinService(repository_access).at_intake(META_REPO, "develop")
+    # Mandate's own pin settings (what PIN_TREE_REPO and PIN_TREE_COMMIT would hold): the rc.7
+    # release. Never the sandbox meta repo's pin: an item pinned to another commit must stop.
     pin_settings = PinTreeSettings(
-        repo=pinned.repo, commit=pinned.commit,
+        repo=MANDATE_PIN_REPO, commit=MANDATE_PIN_COMMIT,
         cache_dir=Path(tempfile.gettempdir()) / "mandate-journey-pin-cache",
     )  # fmt: skip
     service, steps, services = assemble(
