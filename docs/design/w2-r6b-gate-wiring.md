@@ -1,6 +1,6 @@
 # Design note: W2-R6b, wiring the rc.7 merge gate
 
-Status: for challenger review before any code. Task W2-R6b of INIT-MANDATE-001, second slice of plan row W2-R6 (prd gate).
+Status: revision 2 after challenger review 6233606806 on 0421429 (ten findings, mapped in section 10). KD decided the threshold question (8 Dec, 3.13). Task W2-R6b of INIT-MANDATE-001, second slice of plan row W2-R6 (prd gate).
 Spec: `docs/design/w2-rc7-agent-org.md` sections 5.4, 5.5, 7, 8, 10, 11. Pin: prayog-skills `v3.0.0-rc.7` (`7a1dd09`).
 Base: `origin/develop` at `b08b3be`. R6a (#84) landed the pure rules; this note is its "Switch-over for R6b" list made concrete.
 
@@ -31,16 +31,16 @@ New (5.4, 5.5): the gate is a name in `merge_gates`; the check reads the PR, the
 
 Code changes:
 - `GateDecisionCheckService` is rewritten around one method, `evaluate_and_post(github, ref, gate, ...)`. It builds `GateDecisionFacts` (new `GateFactsReader`, a business service in `src/business_services/gates/`, reads only), calls `gate_decision_verdict(pin, facts)`, then posts success, or failure with the verdict's reasons joined (each `GateCondition.reason`, capped to GitHub's 140 characters with the full list in the ledger entry for the evaluation).
-- The reader fills the facts: reviews of the gate App with `read_attestation` (in `AttestRecord` form) from the Approve body; `re_attest` by running `PinScripts.attest_record` on a clean checkout of H' with `--facts-ref <facts-head>` (facts head read from the attestation, never from the PR; a missing or malformed attestation leaves `re_attest = None`, which the verdict fails); `head_parent` from the commit; `facts_check` from `check.py <gate> <id> --ref <facts-head>` through `PinScripts.check`; REVIEWERS from the base branch (`read_repository_file(repo, "REVIEWERS", base)`, `read_from` recorded; a PR that edits REVIEWERS is already refused by `edits_reviewers`); `changed` from `list_changed_files` with its completeness flag; `drop` from `check.py`'s `drop` list with symlink flags read from the tree at the facts head (`symlinked_paths`); `labels`; `upstream` for spec (R7 supplies the repo and PR; for the prd gate it is `None`).
+- The reader fills the facts: reviews of the gate App with the strict Approve-body parser (3.10) giving an `AttestRecord`; `re_attest` by running `PinScripts.attest_record` on a clean checkout of H' with `--facts-ref <facts-head>` and the fixed `--profile mandate` (3.9) (facts head read from the attestation, never from the PR; a missing or malformed attestation leaves `re_attest = None`, which the verdict fails); `head_parent` from the commit; `facts_check` from `check.py <gate> <id> --ref <facts-head>` through `PinScripts.check`; REVIEWERS from the base branch (`read_repository_file(repo, "REVIEWERS", base)`, `read_from` recorded; a PR that edits REVIEWERS is already refused by `edits_reviewers`); `changed` from `list_changed_files` with its completeness flag; `drop` from `check.py`'s `drop` list with symlink flags read from the tree at the facts head (`symlinked_paths`); `labels`; `upstream` for spec (R7 supplies the repo and PR; for the prd gate it is `None`).
 - The pre-sign check (`preflight_failure`) is deleted: signing now runs the same verdict on the signed head (see 3.4), and anything that cannot be checked before signing is refused by `sign_refusals`.
 - Kept from the old service, rewritten without `GateRule`: the shared-head condition (3.2), `post_refusal`, the fault handling (once the head is known any exception posts failure on that head, fail closed), `recheck_open_gates` (every open PR into a governed branch is re-evaluated; retarget, reopen and shared head are answered without waiting for events), and "after success read again, withdraw if it no longer holds".
-- The gate of a PR is found from the PR's own head branch and the pin (`{kind}/{id}` per `branches.work`, node `kind` to the one gate whose item kind matches), never from labels. A PR into a governed branch that matches no gate fails (launchpad #140, 5.5 last paragraph). The old "more than one gate label" ambiguity cannot arise and goes (`more_than_one_gate_label`, `ambiguous_gate`, `no_gate_label`).
+- The gate of a PR is found by the rule in 3.8 (pin and the ledger's item, never labels, never PR text). Zero or several matches fail closed. The old "more than one gate label" ambiguity cannot arise and goes (`more_than_one_gate_label`, `ambiguous_gate`, `no_gate_label`).
 
-Deleted: `signoff_service.py`, `signoff_voiding_service.py`, `artifact_digest_reading.py` (the re-attest replaces recomputing digests), `ReadinessChecker`, `ReadinessRequirement`, `_Scope` and the `links`/`decision_links` arguments, `signoff_rules.py`, `digest_rules.py`, and in `gate_decision_rules.py` `choose_rule`, `refusal_for`, `outcome_after_recording`, `not_recorded_for_recheck`, `readiness_not_wired`, `upstream_not_linked`, `digests_failure`, `withdrawal_for` on the old assessment type. Readiness is not a gate condition any more: `check.py prd` at the facts head already judges it (5.4 step 1), so `readiness_service`/`readiness_facts_service` lose their last gate caller; whether they have another (lane_service is R4's) decides if they go now or in R6c, and I will not delete a file `lane_service` still imports.
+Deleted: `signoff_service.py`, `signoff_voiding_service.py`, `artifact_digest_reading.py` (the re-attest replaces recomputing digests), `ReadinessChecker`, `ReadinessRequirement`, `_Scope` and the `links`/`decision_links` arguments, `signoff_rules.py` and `digest_rules.py` as modules (their surviving functions move, 3.10), and in `gate_decision_rules.py` `choose_rule`, `refusal_for`, `outcome_after_recording`, `not_recorded_for_recheck`, `readiness_not_wired`, `upstream_not_linked`, `digests_failure`, `withdrawal_for` on the old assessment type. Readiness is not a gate condition any more: `check.py prd` at the facts head already judges it (5.4 step 1), so `readiness_service`/`readiness_facts_service` lose their last gate caller; whether they have another (lane_service is R4's) decides if they go now or in R6c, and I will not delete a file `lane_service` still imports.
 
 Section 10 rows covered: "gate-decision: Approve not from the gate App, re-attest differs, REVIEWERS not met at base, diff outside scope, hold, bad upstream: check fails" (each already a unit test of the verdict in R6a; R6b adds the reading side), "attest.py non-zero, record disagrees: stop" (reader treats a non-zero or unparseable `attest.py` run as `re_attest = None`), "push after the Approve: restart" (journey, 3.7).
 
-Tests: live journeys in `tests/journeys/sign_a_gate` against the sandbox (3.7). Pure parts of the reader (parsing the Approve body into a record, capping reasons) get unit tests through their pure functions; no fakes of GitHub.
+Tests: live journeys in `tests/journeys/sign_a_gate` against the sandbox (3.14). Pure parts of the reader (parsing the Approve body into a record, capping reasons) get unit tests through their pure functions; no fakes of GitHub.
 
 ### 3.2 `sharing_pulls` reads governed branches from `branches.roles`
 
@@ -50,7 +50,7 @@ Row covered: a commit shared with another open PR into a governed branch fails (
 
 ### 3.3 `merge_rules` on `AttestRecord`
 
-- Deleted: `attestation_stamp`, `attestation_body(Attestation)`, `signoff_problem`, `decided_attestation`, `_is_before_v3`, `void_after_decision`, `merge_decision_record` in its attestation-evidence form, `mandate_merges`, `LEFT_TO_MERGER`, `NO_CALL_STAMP`, `LEGACY_DECISION`, `MANDATE_MERGES_AT`, `CONTRACT_VERSION` (and `Attestation`, `AttestationStamp` in `signoff_models.py`).
+- Deleted: `attestation_stamp`, `attestation_body(Attestation)`, `signoff_problem`, `decided_attestation`, `_is_before_v3`, `void_after_decision`, `merge_decision_record` (replaced by `gate_decision_record`, 3.12), `mandate_merges`, `LEFT_TO_MERGER`, `NO_CALL_STAMP`, `LEGACY_DECISION`, `MANDATE_MERGES_AT`, `CONTRACT_VERSION` (and `Attestation`, `AttestationStamp` in `signoff_models.py`).
 - Kept and retyped: `own_new_approves` (take back only the App's own new Approve if signing fails), `APPROVE_CHOICE`.
 - New: `approve_body(record: AttestRecord, decider_model: str) -> str`, which sets `stamp.model` to the decider's model (the only field Mandate replaces, 5.4 step 6; `attestation_differences` already ignores it) and renders the record with its aliases as the Approve body in the form `read_attestation` parses back. `signoff_problem` becomes `attestation_differences(signed, re_attest)` called by the sign step before posting (a record that does not equal a fresh re-run is not signed) and by the verdict after.
 - The rung model is gone: at L0 and L1 Mandate "leaves the merge to a person" does not exist in rc.7; the gate App signs and merges when the window and the check allow (5.4 step 8). `RungType` stays in the ledger for other uses, but no gate reads it.
@@ -59,44 +59,150 @@ Rows covered: "attest.py non-zero, record disagrees: stop" (sign step compares b
 
 ### 3.4 The sign step
 
-`MergeService` becomes `MergeGateService.sign_and_merge(request)`; the request is a typed `GateSigning` (gate, item id, superseded id, repo, PR, base, facts head H, decider role and model, the check result at H, the drop entries with symlink flags, the window). Order, matching 5.4 and recorded one ledger entry per step:
+`MergeService` becomes `MergeGateService` with two methods, `sign(request)` and `merge(request)`, split so the merge window (kept in `PrdGateService` until R6c) runs between them, as 5.4 steps 7 and 8 order it. The request is a typed `GateSigning`: gate, item id, repo, PR, base, facts head H, the check result at H, and the decision entry. It carries no decider or author values from the caller beyond what 3.6 says is read from the pin and the ledger.
 
-1. `sign_refusals(contract, SignCandidate)`: draft, decider among the authors, `hold` label (rows "draft PR, decider is an author, hold: refuse to sign").
-2. `drop_refusals(pin, gate, scope, drop, reviewers)` before anything is committed (row "drop path outside the allow-list, `..`, symlink, protected path: stop").
-3. The ledger holds the decider's approve for H (the decision itself is recorded by the caller; R6b only reads it). No decision, or a decision on another head: nothing is signed.
-4. The forge commits the drop (`ForgeService.commit_drop`), giving H'; `drop_commit_refusals(DropCommit, drop)` on the PR head, parent, and H..H' diff (row "head not H', parent not H, H..H' not deletions under drop entries: stop"). An empty drop gives H' = H and skips the commit.
-5. Re-check: `check.py <gate> <id> --ref H` again; same verdict and findings, else stop.
-6. `attest.py` through `PinScripts.attest_record` from a clean checkout of H', `--facts-ref H`, `--profile`, for spec `--upstream`; gate App token. Non-zero or unparseable stops.
-7. `approve_pull(ref, H', approve_body(record, decider_model))`, then `labels_after_signing(contract, gate)` applies the add and remove it returns (the label code in `voiding_rules` goes). Then the full check (3.1) runs on H'; if it fails the service takes back only its own new Approve and the labels it added (`own_new_approves`), as today.
-8. Merge is the window's job: R6b keeps the existing window code in `PrdGateService` unchanged and calls `merge_pull(ref, H')` pinned to H' only when the check is green on H'. The merge window itself (`merges.window_seconds`, `hold` or person comment during it, written as policy) is restructured in R6c; R6b does not touch its logic.
+Each step is one ledger entry carrying the PR, gate, and the heads it saw. Order:
 
-The new service has no knowledge of a particular gate: gate, item kind, decider, upstream and labels all come from `pin.contract` through R6a's helpers. `merge_roles(contract, gate)` supplies the (decider, source role) pair.
+0. **Resume or restart.** A pure rule `resume_point(entries, pr_head)` reads the ledger entries for (repo, PR, gate). It returns the next step only if the PR head equals the last recorded head (H before the drop commit, H' after it). If the PR head is anything else (a push, a force push, a head that went away and came back), it appends a `restarted` entry naming the old and new head and returns step 1. A sign never resumes onto a different head. A resumed sign whose entries are intact and head matches continues at the next step (a process restart after the drop commit does not drop twice: `drop_commit_refusals` sees H' with parent H and an empty remaining drop).
+1. Facts at H: `check.py <gate> <id> --ref H --json` through `PinScripts.check` (5.1 rules). FAIL ends the gate with no drop.
+2. `sign_refusals(contract, SignCandidate)`: draft, decider among the authors, `hold` label (rows draft, decider is an author, hold). Authors and decider come from 3.6.
+3. `drop_refusals(pin, gate, scope, drop, reviewers)` on check.py's `drop` entries with symlink flags, before anything is committed (row drop path outside allow-list, `..`, symlink, protected path).
+4. The ledger holds the decider's approve for H, from the member bound to the gate's decider role (3.6). None, or on another head or from another member: nothing is signed.
+5. The forge commits the drop (`ForgeService.commit_drop`, extended to take check.py's explicit drop paths instead of reading `forge.yaml gates: drops_at`), giving H'; `drop_commit_refusals(DropCommit, drop)` on PR head, parent and the H..H' diff (row head not H', parent not H, diff not deletions under drop entries). An empty drop gives H' = H and no commit.
+6. Re-check: `check.py <gate> <id> --ref H` again; same verdict and findings, else stop.
+7. `PinScripts.attest_record` from a clean checkout of H', `--facts-ref H`, `--profile mandate` as a fixed value (3.9), gate App token, for spec `--upstream` (R7). Non-zero, unparseable, or a record where `attestation_differences` against a second run is not empty: stop.
+8. `approve_pull(ref, H', approve_body(record, decider_model))`, then read the review back (the App's own new Approve on H', matched by body digest) and append the **sign entry** (3.7) with its review id and head. Then `labels_after_signing` applies add and remove. The full check (3.1) runs on H'; if it fails the service takes back only its own new Approve and the labels it added (`own_new_approves`).
+9. `merge(request)`, after the caller's window: re-read PR head, hold label and `mandate/gate-decision`; only if the head is still H' and the check is green, `merge_pull(ref, H')` pinned to H'. Anything else returns a typed refusal and merges nothing.
+
+The service knows no gate by name: gate, item kind, decider, upstream and labels come from `pin.contract` through R6a helpers and 3.6.
 
 ### 3.5 `GateDecisionFacts.adr_dir` from the service repo's profile layout
 
-The pin's `spec_lint.py:253` reads `pm.layout(repo)["adr_dir"]`: `prayog_manifest.layout` (`:284-298`) reads the `profile:` line of the repo's `.harness/profile.yaml`, then takes that profile's layout from `delivery-contract.lock.json` (`profiles.<name>.adr_dir`; `meta-pm` has none, every service profile has `docs/specification/adr`).
+The pin's `spec_lint.py:253` reads `pm.layout(repo)["adr_dir"]`: `prayog_manifest.layout` (`:284-298`) reads the `profile:` line of the repo's `.harness/profile.yaml`, then takes that profile's layout from `delivery-contract.lock.json` (`profiles.<name>`; `meta-pm` has `adr_dir` null, every service profile has `docs/specification/adr`).
 
-Mandate's pin models read `delivery-contract.yaml` and `workflow.yaml` only; the lock is not modelled (fixture `tests/fixtures/lane-rc7` has no lock). R6b therefore adds:
-- `PinnedContract` gains `profile_layouts: dict[str, ProfileLayout]` read from the lock at load, with `adr_dir: str | None`, strict, unknown profile fields allowed only as the lock's own `extra` set (to be confirmed against the lock, see question 1); the fixture gains the lock file copied from `7a1dd09`.
+Mandate's pin models read `delivery-contract.yaml` and `workflow.yaml` only; the lock is not modelled and the `lane-rc7` fixture has no lock. R6b adds:
+- `PinnedLock` model: each profile has about 13 fields in the lock; the model names `adr_dir: str | None` and lists the other fields explicitly (typed, strict, `extra="forbid"`), so a lock that gains or loses a field is refused (ER-09). The lock's `contract` and `generated_from` fields must match the pinned contract's version and commit; a mismatch refuses the pin at load.
+- The fixture gains the lock copied from `7a1dd09`.
 - `profile_adr_dir(pin, profile_name) -> str | None`, pure, in `merge_gate_rules`.
-- The reader takes the profile name from `.harness/profile.yaml` read at the base branch of the service repo (via `read_repository_file(repo, ".harness/profile.yaml", base)`), parsed with the repeated-key-refusing loader, never from the PR. A missing file, a missing `profile:` key or a profile the lock does not know gives `adr_dir = None` and the verdict then refuses an ADR path (R6a's `_template_match` already treats `None` as "no ADR path allowed").
+- The reader takes the profile name from `.harness/profile.yaml` read at the base branch of the service repo (`read_repository_file`), parsed with the repeated-key-refusing loader, never from the PR. A missing file, key or unknown profile gives `adr_dir = None`; R6a's `_template_match` then allows no ADR path.
 
-Row covered: "diff outside scope" (an ADR path counts only under the profile's `adr_dir`). Test: unit tests for `profile_adr_dir` (known, unknown, meta-pm) and a journey case where a PR adds an ADR under a path the profile does not name.
+`adr_dir` is not exercised by any R6b journey: the prd gate is a meta PR and `meta-pm` has none. It is covered by unit tests of `profile_adr_dir` (known profile, `meta-pm`, unknown profile, lock mismatch) and by R7's spec-gate journey, which adds an ADR under the profile's directory and one outside it.
 
-### 3.6 App permission check at startup
+### 3.6 Where the decider, the authors and `superseded_id` come from
 
-`ForgeService.missing_app_permissions(gate_app)` exists (R3). R6b calls it from the API and worker start-up, after the clients are initialised (`src/app.py` lifespan and `src/worker_main.py`), and raises `WiringError` naming every missing permission, so the process does not start. It is not skipped when the Apps are "not configured": an unconfigured gate or forge client already stops a gate route today, and the start-up already says which; the permission check runs only when both are configured. Row covered: "App lacks a permission: stop naming it". Test: the existing live journey in `forge_a_work_item` covers the reading; a unit test of the start-up function with a typed missing-permission tuple (a pure function `startup_permission_problems`) covers the refusal.
+- **Decider.** `merge_gates[gate].decider` from the pin (for prd: `intent-decider`). A new pure helper `merge_gate_decider(contract, gate) -> str` in `merge_gate_rules` returns it; `merge_roles` stays what R6a made it (source repo role, target branch role) and is used only by gate detection (3.8). The member is the hired member whose persona `role` equals that contract role, read from the fleet and the ledger (one member per role at a gate; zero or several is a stop). The decision entry read at sign step 4 must be written by that member; an entry by anyone else does not count. `GateSigning` carries no decider; `SignCandidate.decider` is the member's login or id from this lookup and the decider's model (for the stamp) is that member's persona `model`.
+- **Authors.** `SignCandidate.authors` is the set `author_set` builds today: the opener, each commit's author and committer, each `Co-authored-by` trailer, **plus the members who produced the change, from the ledger's step assignments for this work item** (the `producers` argument, read as `PrdGateService` reads them today). Commits are authored by the forge App, so commit authors alone would make rule 3 (author-is-decider, sign-gate NN3) never fire; the producers are what it needs. `author_set`, `Authorship` and `AuthorSet` are kept in `reviewers_rules` (3.10). An unresolved author identity refuses the sign (as today: `unresolved`).
+- **`superseded_id`.** Read from the PRD at the facts head: the front matter field named by the contract artifact's `supersedes-field` (contract.yaml:369-371, `supersedes`) in `docs/prd/{id}.md` at H, parsed with the pin's front matter rules, and required to match `item_id.pattern`. It is never read from PR text, labels, branch name or the caller. It only narrows what the drop may delete: the drop may remove `docs/prd/{superseded_id}.md` only if that file also exists on the base branch.
 
-### 3.7 Journeys, REQ-63 and REQ-121
+### 3.7 A revived Approve on a returned head
 
-Protected path note: `tests/journeys/` is a protected path (PL-16). The PR body will list it under "Protected paths" and the challenger is asked to check that no assertion is weakened (see section 6).
+Today the sandbox rulesets of both sandbox repos (read, not changed, `GET /repos/drivestream-lab/{mandate-sandbox-meta,mandate-sandbox-svc}/rules/branches/develop`, 8 Dec) carry `pull_request` with `dismiss_stale_reviews_on_push: true`, `required_approving_review_count: 0`, `require_last_push_approval: false`, plus `required_status_checks` `policy-branch-name` and `mandate/gate-decision`. So GitHub does dismiss on push today, and the contract asks for it (`rulesets.common.dismiss_stale_reviews: true`). The design does not rely on it: it is a platform setting that can be changed or may not apply to a force push to a previously approved commit, and a dismissal is not something Mandate observed.
 
-- `test_hold_label_fails_the_next_merge` is rewritten: a signed PR passes; putting `hold` (the pin's `derived_labels.hold`) on it fails the check with the hold condition, and the failure is visible on the head; removing the label passes again (a person's hold, not a ledger no; the old "stands across heads, reviewer withdraws" belongs to the non-merge decision model that is purged). 
-- `test_reviewers_blocking_path_needs_its_reviewer` is rewritten: a change under `docs/spec/` (blocking, design-decider) signed by a gate App whose attestation names another decider fails with the reviewers condition; unsigned fails; signed with `stamp.role` the path's decider passes. No hired role agent is needed, so this journey no longer depends on the role-card path.
-- `merge_blocked_until_the_signoff_matches_the_head`, `signoff_by_someone_not_holding_the_gate_is_refused`: moved to the new check (Approve from the gate App on H' only; an Approve from another login, or from a person's token, is not a gate Approve).
-- `work_changes_after_approval`: `push_after_signoff_voids_it` becomes "a push after the Approve fails the check until the gate restarts"; `upstream_change_marks_the_downstream_signoff_stale` becomes the spec-gate `upstream` condition and moves to R7 (it needs the spec gate), so R6b deletes it with a note in as-built; `recorded_no_fails_the_next_downstream_merge` is deleted: recorded non-merge decisions are purged (design 8) and its behaviour has no counterpart in 5.5.
-- `prd_gate_readiness` and `walk_the_pm_lane`: they construct `GateRule` and the old gate driver. Only the construction and cleanup helpers change in R6b (they must still compile and, where they ran live, still run); the walk is rewritten by R8.
-- REQ-63: rewritten to the new rule: a merge into a governed branch is allowed only when `mandate/gate-decision` passes on the current head, and the check is the verdict over the pin; rungs, ledger decisions and L0 to L3 are removed from the row. REQ-121: rewritten to what is live (the reviewers condition and own-decider rule; non-merge decisions recorded by `NonMergeDecisionService` deleted, noted as purged). Statuses follow what the journeys prove: `live-verified` only when the journey ran green, else `implemented`.
+Mandate refuses the revived Approve itself, with two independent bindings, both required for `gate-approve`:
+
+1. **Ledger sign entry.** The Approve counts only if its review id equals the `review_id` in the ledger's sign entry for this (repo, PR, gate) whose head is H', and no `restarted` entry or later sign entry for the same PR comes after it. An Approve Mandate did not post (a person's, another login's, or one posted by another process) has no sign entry and fails.
+2. **No push since.** The reader lists the PR's timeline (`issues/{n}/timeline`: `committed` and `head_ref_force_pushed` events, paginated, with a completeness flag like `ChangedFiles`). The Approve counts only if no such event is later than its `submitted_at`. This catches H' to X and back to H' even if no evaluation ran while the head was X, because the back-and-forth is itself two push events after the Approve.
+
+`GateDecisionFacts` gains `sign_entry: SignEntry | None` and `pushes_after_approve: PushScan` (events newer than the Approve, `complete: bool`); R6a's `_gate_approve` gains the two checks and a new `GateConditionType.APPROVE_REVIVED`-style reason on the existing `gate-approve` condition. An incomplete timeline fails closed. These are small additions to R6a's pure code and tested as pure rules.
+
+The row "push after the Approve: restart at step 1" is covered by step 0 of 3.4 and by this binding.
+
+### 3.8 Gate detection (exact rule)
+
+Inputs: the PR's repo role (`meta` or `service`, from the pin's repo roles for the repo as the programme binds it), the role of the base branch (from `branches.roles`, matching `develop` or `main`), the head branch `{kind}/{id}` (`branches.work`), and the ledger's record of the work item `{id}`.
+
+1. `merge_roles(contract, gate)` gives each gate's (repo role, branch role); the **candidate gates** are those whose pair equals (this repo's role, the base's role). For a meta repo into integration that is `prd` (`meta-into-integration`); for a service repo into integration it is `spec` and `wave` (`service-into-integration`, contract.yaml:306, 311), plus `closure` for `any-into-integration` in either repo; into release `release` and `rollout`.
+2. The head branch must parse as `{kind}/{id}` with a `kind` of the pin's `kinds` and an `id` matching `item_id.pattern`; else no gate.
+3. The ledger must hold the work item `{id}` and the step that opened this PR (`prd-pr-action` for prd, `spec-pr-action` for spec, `wave-pr-action` for wave: the node whose graph `gate` block names the gate). The gate is that block's `gate`.
+4. The gate must be among the candidates of step 1. Exactly one gate must result.
+
+Zero matches (a person's branch, an unknown kind, no ledger item, a gate whose pair does not fit the base) or more than one (spec and wave both fit `service-into-integration`, so step 3 must pick exactly one, and an item that has opened both PRs is two matches for that head) fail closed: `mandate/gate-decision` posts failure with the reason "no single gate for this pull request" and nothing is signed. Test: pure unit cases over the fixture (one match, none, two) and the journey cases in 3.14.
+
+### 3.9 The attest profile is fixed
+
+`attest.py` defaults to `--profile github` (`attest.py:119`). Mandate passes `--profile mandate` as a constant on both runs: the sign (3.4 step 7) and the re-attest in the reader (3.1). The value comes from the pin's profile name for the mandate enforcement (`github.reviewer_met_by.mandate` and `rulesets.mandate` name the profile `mandate`; the loader exposes it as `pin.contract.enforcement.mandate_profile`, refused if absent), never from the attestation. `gate_decision_verdict` also checks `record.stamp.profile == that name` as part of `attestation-fields`. Test: unit, a record with `profile: github` that otherwise equals its re-run fails; a journey case signs with the fixed profile and passes.
+
+### 3.10 Code the new path keeps or moves (finding 1)
+
+| Item | Where it lives after R6b |
+|---|---|
+| `digest_rules.name_problem` | Moved into `merge_gate_rules.py` (R6a's `_path_problem` imports it; used by `drop_refusals` and the scope check). `digest_rules.py` is deleted. |
+| `digest_rules.file_digest` | Stays in `digest_rules.py` until R6c, because `readiness_rules.py:13` imports it; `digest_rules.py` is then not deleted in R6b, only its other functions are. R6c deletes both. |
+| `signoff_rules.read_attestation` and its helpers (`_yaml_text`, `_fields`, `attestation_from_document`) | Moved to `src/engine/gates/approve_body_rules.py` and re-typed to return `AttestRecord`. Strictness kept and tested: exactly one YAML document or one fenced yaml block; duplicate keys, anchors, aliases and tags refused; scalars read as text; keys exactly `records.attestation.fields`. Existing unit tests for it move with it (`test_v3_attestation_is_read_from_the_approve_body`). |
+| `reviewers_scope_service.DECISION_STEP_PREFIX` and its helper | Moved to `decision_service.py` (its only importer, `lane/decision_service.py:20`); the rest of `reviewers_scope_service` is deleted. |
+| `reviewers_rules`: parsing, `path_matches`, `required_lines`, `edits_reviewers`, `ReviewersRefusal`, `author_set` with `Authorship`/`AuthorSet` | Kept in `reviewers_rules.py`. |
+| `merge_rules.own_new_approves`, `APPROVE_CHOICE` | Kept in `merge_rules.py`. |
+| `gate_decision_rules`: `failure`, `failure_after_fault`, `sharing_pulls` (new signature), `sharing_reason`, `next_page`, `withdrawal_after_fault` | Kept in `gate_decision_rules.py`. |
+
+### 3.11 Start-up permission check (API and worker)
+
+Both processes run this after their clients are initialised, in `src/app.py` lifespan and `src/worker_main.py`, through one shared function:
+- **Both Apps configured** (the forge App and the gate App): `ForgeService.missing_app_permissions(gate)` is called. Any returned problem, including "the App permissions cannot be read", stops the process with `WiringError` naming each missing permission and its App. Nothing is skipped.
+- **Either App not configured**: the process still starts only as today (an unconfigured client is named at start-up), but every gate and forge route refuses with an error naming the missing App, and the check for the other App still runs on its own permissions. The forge App's permissions are never left unchecked because only the gate App is missing, and the reverse.
+Pure function `startup_permission_problems(configured_forge, configured_gate, missing)` returns the tuple of messages; the lifespan raises if it is non-empty for an App that is configured. Tests: unit for that function (both configured with a missing permission, one unconfigured, both fine, unreadable); the live reading stays in the `forge_a_work_item` journey.
+
+### 3.12 The interim `PrdGateService` flow until R6c
+
+Goal: `walk_the_pm_lane` runs at every merge (design 9). Today `PrdGateService` records readiness facts at H1, commits the drop from `forge.yaml gates: drops_at`, has the decider decide on H2 (after the drop), writes the decision with `merge_decision_record`, waits the window, then calls `settle`. After R6b, without changing its public method or `GateResult`:
+
+1. `check.py prd <id> --ref H` through `MergeGateService` (the readiness facts recording is dropped: `check.py prd` judges unanswered blocking questions, unpromoted PRD and promote without readiness, `prd_gate.py` header). FAIL ends with no drop.
+2. **One drop only**, check.py's `drop` list, committed by `ForgeService.commit_drop` in sign step 5. The `drops_at` policy path is no longer read at the gate; the earlier promote drop at `write-prd` is unchanged and is not this gate's.
+3. **The decision names H**, the head the facts were taken at, before the drop (5.4 step 3). `DecisionService` still asks the intent-decider member as it does now; the stamp check is unchanged.
+4. **`PrdGateService` writes the decision entry** until R4/R5's decision flow exists: a new `gate_decision_record(gate, ref, facts_head, member, choice, accepted_risks)` in `merge_rules` (replacing `merge_decision_record`, with no attestation evidence), recorded once with `record_decision_once`. The entry carries the decider member, H, and the accepted risks the decision quoted; it does not carry an attestation any more.
+5. `MergeGateService.sign(request)` (3.4 steps 0 to 8), then the window, **after** the sign and before the merge as 5.4 puts it (the old order signed after the window; this is the design's order, and the window still stops on a person's comment or `hold`), then `merge(request)`.
+6. `GateResult` states map from the typed sign and merge outcomes; `awaiting_merge` stays for `merges.approval: person`.
+
+`lane_service.py` is untouched. If R4 lands first and has already replaced the call, the shim is deleted instead (section 5).
+
+### 3.13 Blocking REVIEWERS thresholds (KD, 8 Dec)
+
+KD decided: a blocking REVIEWERS line with `threshold` above 1 fails the gate-decision check by name (fail closed). The pin's mandate profile meets a blocking line with one decider attestation (`github.reviewer_met_by.mandate`), so a threshold of N above 1 cannot be met honestly. R6b adds a `GateConditionType.REVIEWERS` reason for each required blocking line whose threshold is above 1, naming the line and the threshold ("blocking line `<path>` needs threshold N, which the mandate profile cannot meet"), judged in R6a's `_reviewers_problems` over the lines that apply to the PR's changed paths. A threshold of 1 or none is met as before. Lines not touched by the PR are not judged. Test (planned): unit, a blocking line with `threshold=2` that the PR touches fails with the line named; `threshold=1` passes with the decider's attestation; an untouched `threshold=2` line does not fail the gate; a journey case in 3.14 (the reviewers case) asserts the sandbox REVIEWERS has no blocking line above threshold 1 for the paths it touches, so the journey is not made to pass by it.
+
+### 3.14 Journeys, REQ-63 and REQ-121
+
+Protected path note: `tests/journeys/` is a protected path (PL-16). The PR body lists it and the challenger is asked to check that no assertion is weakened.
+
+**Preconditions asserted, not just listed.** Each rewritten journey starts with a check that fails the test, naming the difference, when: the sandbox repos' `REVIEWERS` on develop does not match `github.reviewers` of the pin for the repo role (paths, deciders, modes, thresholds); the pin's `github.labels` are missing from the sandbox repo; the base ruleset lacks `dismiss_stale_reviews_on_push` or the `mandate/gate-decision` required check. Read through the gate App; no ruleset is changed by R6b.
+
+**Every test of the three groups (29 tests) and what happens to it:**
+
+| # | Journey test | Disposition |
+|---|---|---|
+| 1 | sign_a_gate: `a_recorded_no_holds_the_merge_across_heads_until_the_reviewer_withdraws_it` | Rewrite. Label model: a signed PR passes; `hold` fails the check by name; **a new head while `hold` stays still fails, and signing is refused (the "stands across heads" assertion, kept)**. Removing the label by hand now clears it: a deliberate change (5.5 and design 8: a person's `hold` is the stop, the ledger-recorded no is purged). |
+| 2 | `label_ready_and_attested_approve_from_a_non_holder_fails_the_check` | Rewrite: an Approve from a login other than the gate App fails `gate-approve`. |
+| 3 | `an_apps_correct_attested_approve_on_an_l0_gate_is_refused` | Delete: rungs L0 to L3 do not exist in rc.7 (5.5: the gate App signs; the person-signs rung is design 8's purged model). Its useful part, "an Approve not from the gate App fails", is test 2. |
+| 4 | `an_approve_whose_digest_is_not_the_files_digest_at_the_head_fails_and_records_nothing` | Rewrite: an Approve whose attestation digests differ from the re-run fails `re-attest`; no sign entry is written for it. |
+| 5 | `check_fails_until_signed_passes_when_signed_and_fails_after_a_push` | Rewrite: unsigned fails, signed passes, push after fails. |
+| 6 | `a_signed_pull_request_retargeted_to_another_branch_fails_the_check` | Keep (wrong-branch condition). |
+| 7 | `a_second_open_pull_request_on_the_same_head_fails_the_check` | Keep. |
+| 8 | `two_checks_racing_on_one_signoff_write_one_decision` | Rewrite: two concurrent evaluations of one head write at most one evaluation entry per head and the sign step posts one Approve. |
+| 9 | `a_stacked_pull_request_does_not_block_the_signed_parent` | Keep. |
+| 10 | `recheck_fails_a_signed_pull_request_retargeted_without_a_new_evaluation` | Keep. |
+| 11 | `a_second_gate_label_fails_the_event_check_and_the_recheck` | Delete: gates are not read from labels (3.8). Replaced by the gate-detection cases (none and two matches fail closed). |
+| 12 | `the_recheck_never_passes_a_signoff_the_event_check_did_not_record` | Rewrite: the recheck never posts success on a head that has no sign entry in the ledger. |
+| 13 | `an_approval_from_an_account_that_is_not_a_team_member_counts_for_nothing` | Rewrite at the prd gate: a person's or another App's approval does not meet a blocking line; only the decider's attestation posted by the gate App does. |
+| 14 | `a_change_under_a_blocking_path_needs_a_hired_agent_of_its_team_on_the_head` | Rewrite (finding 10): meta PR at the prd gate. A PR carrying a change under `.github/workflows/` (release-decider, blocking) fails with the reviewers condition named, even when signed by the intent-decider with a valid attestation; a PR changing only `docs/prd/` (intent-decider) passes. No role agent is hired. |
+| 15 | work_changes: `a_push_after_signoff_applies_revised_posts_failure_and_records_the_void` | Rewrite: a push after the Approve fails the check and the sign restarts at step 1 (a `restarted` entry). |
+| 16 | `a_head_that_returns_to_a_signed_commit_needs_the_holder_to_sign_again` | Rewrite (returned head, 3.7): H' to X and back to H'; the old Approve does not count; a new sign does. |
+| 17 | `the_old_approve_on_a_returned_head_is_named_by_the_void_and_does_not_count` | Rewrite (returned head): the check names the reason (no ledger sign entry for this epoch, or a push after the Approve). |
+| 18 | `a_second_holders_earlier_approve_does_not_revive_a_returned_head_but_a_new_one_does` | Rewrite (returned head): an Approve by another login, or the gate App's earlier one, does not revive; a new sign does. |
+| 19 | `an_upstream_change_applies_stale_and_the_downstream_is_signed_again_on_its_new_head` | Move to R7 (spec gate `upstream`, 5.5 last bullet). |
+| 20 | `an_upstream_pushed_before_the_first_check_still_makes_the_signoff_stale` | Move to R7. |
+| 21 | `a_linked_upstream_the_holder_did_not_attest_makes_the_signoff_stale` | Move to R7 (an attested `upstream-heads` that is not the merged PRD's latest valid Approve head). |
+| 22 | `an_approve_body_edited_after_signoff_fails_the_check_and_the_edit_is_recorded` | Rewrite: an edited body fails `re-attest`; the evaluation entry records the reason. |
+| 23 | `an_approve_edited_before_the_first_check_is_never_pinned_and_a_fresh_one_passes` | Rewrite: an edited Approve fails; a new sign passes. |
+| 24 | `a_second_holders_approve_with_a_wrong_digest_does_not_pass_when_the_first_goes_stale` | Delete: the gate has one decider (`merge_gates.decider`), there are no second holders and no stale ledger state; covered by tests 4 and 22. |
+| 25 | `a_recorded_no_fails_the_next_downstream_merge_until_decided_again` | Delete: non-merge decisions are purged (design 8) and 5.5 has no counterpart. |
+| 26 | `another_holders_approve_does_not_lift_the_no_of_the_decisions_holder` | Delete: same reason as 25. |
+| 27 | prd_gate_readiness: `only_the_promoted_prd_with_every_blocking_question_answered_passes` | Rewrite: `check.py prd` at H judges `unpromoted-prd`, `unanswered-blocking-question`, `promote-without-readiness` (`prd_gate.py` header): FAIL ends the gate with no drop and no sign entry; PASS proceeds. |
+| 28 | `a_question_record_that_is_malformed_is_refused_and_nothing_is_recorded` | Rewrite: a malformed question log makes `check.py prd` FAIL or exit non-zero, which stops (5.1 rules); nothing is signed. If `prd_gate.py` does not judge malformation, the case is listed as a pin gap in the PR body, not silently dropped. |
+| 29 | `facts_recorded_for_another_initiative_never_satisfy_this_gate` | Rewrite: no ledger facts exist any more; the equivalent is that a `check.py` result whose `id` is not this item's is refused (5.1 mismatch rule), and a gate for item B is never signed by a decision on item A (sign step 4 reads the entry for this item and H). |
+
+New journeys in R6b: a returned-head case that also covers the process-restart resume (a sign resumed after a push restarts at step 1, with the `restarted` entry asserted); the gate-detection cases (a person's branch fails with "no single gate"); a prd gate sign with a drop (readiness folder) followed by the merge after the window; a threshold case (3.13) is unit only.
+
+**R7 scope (finding 5).** Tests 19, 20 and 21 above are named in R7's scope: they exercise the 5.5 spec bullet "upstream entry names the meta repo from grounding `prd_source.repo`, that PR is merged into meta develop, and its SHA is the `head` in that PR's latest valid Approve attestation; re-checked at merge time". The R6b PR body adds a "Plan note for R7" section listing them, and the as-built rows for REQ-40 and REQ-63 carry the same list as "moved to R7".
+
+**REQ rows.** REQ-63 is rewritten to the new rule: a merge into a governed branch is allowed only when `mandate/gate-decision` passes on the current head, and the check is the verdict over the pin; rungs, ledger decisions and L0 to L3 are removed from the row. REQ-121 is rewritten to what is live (the reviewers condition with the own-decider rule and the threshold refusal; `NonMergeDecisionService` deleted). Statuses follow what the journeys prove: `live-verified` only when the journey ran green, else `implemented`.
 
 ## 4. The 5.4 step 2 correction (KD, 8 Dec)
 
@@ -108,32 +214,30 @@ R6a already implements this (PR #84, "Interpretation to confirm"); the correctio
 
 ## 5. Deletions, by when
 
-R6b (orphaned by the above, nothing else reads them after it):
-`GateRule`, `GateIdType`, `reviewers_rules._GATE_CLASS` and `gate_class_of`, `HOLD_LABEL`, `GOVERNED_BRANCHES`, `CONTRACT_VERSION`, `Attestation` and `AttestationStamp` (old models), `signoff_rules`, `voiding_rules`, `signoff_service`, `signoff_voiding_service`, `digest_rules`, `artifact_digest_reading`, `reviewers_service`, `reviewers_scope_service`, the dead parts of `reviewers_rules` (`counts_as_reviewer`, `met_by_signing_app`, `missing_approvals`, agent decision keys, `holds_gate`, `decisions_to_record`, `hold_reason`; kept: parsing, `path_matches`, `required_lines`, `edits_reviewers`, `ReviewersRefusal`, which R6a reuses), the dead parts of `gate_decision_rules`, `NonMergeDecisionService` and its models if nothing else imports them, `ReviewersProgramme`/`EnforcementProfileType` if nothing else does, and their unit tests.
+R6b (orphaned by the above; nothing else reads them after it): `GateRule`, `GateIdType`, `reviewers_rules._GATE_CLASS` and `gate_class_of`, `HOLD_LABEL`, `GOVERNED_BRANCHES`, `CONTRACT_VERSION`, `Attestation` and `AttestationStamp` (old models), `signoff_rules`, `voiding_rules` (including the label code, replaced by `labels_after_signing`), `signoff_service`, `signoff_voiding_service`, `artifact_digest_reading`, `reviewers_service`, `reviewers_scope_service` (less `DECISION_STEP_PREFIX`, 3.10), the dead parts of `reviewers_rules` (`counts_as_reviewer`, `met_by_signing_app`, `missing_approvals`, agent decision keys, `holds_gate`, `decisions_to_record`, `hold_reason`), the dead parts of `gate_decision_rules`, `NonMergeDecisionService` and its models if nothing else imports them, `ReviewersProgramme`/`EnforcementProfileType` if nothing else does, and their unit tests. `digest_rules.py` keeps `file_digest` until R6c (3.10).
 
 Not R6b, because something live still holds them:
-- `PrdGateService` is read by `lane_service.py` (R4 owns it). R6b rewrites the body of `PrdGateService` only as far as it must compile on the new `MergeGateService` (same public method, same `GateResult`); its deletion, with the readiness rules, is R6c after R4 merges. If R4 has already merged when R6b starts the code, I will delete it in R6b instead.
-- `RoleCard`, `card_digest`, `role_service`, `role_models`: `RoleService` is still used by the hire_a_role and assignment_watch journeys. The lead's decision on #86 (move those journeys to onboarding hires, then delete the card path) is R6c; after the reviewers service goes, the card path has no gate caller left and is only held by those journeys and `role_service`.
-- `forge.yaml gates:` is read by `PrdGateService` through `GatePolicy` (promoted, questions, drops_at); it goes with `PrdGateService` in R6c.
+- `PrdGateService` is read by `lane_service.py` (R4 owns it). R6b adapts its body as 3.12 says; its deletion, with the readiness rules, is R6c after R4 merges. If R4 has already merged when R6b reaches code, I delete it in R6b.
+- `RoleCard`, `card_digest`, `role_service`, `role_models`: still used by the hire_a_role and assignment_watch journeys. The lead's decision on #86 (move those journeys to onboarding hires, then delete the card path) is R6c.
+- `forge.yaml gates:` is read by `PrdGateService` through `GatePolicy` (`promoted`, `questions`); `drops_at` is no longer read at the gate after R6b. The key goes with `PrdGateService` in R6c.
 
 ## 6. Section 10 fail-closed rows: where each is tested
 
 | Row (design 10) | Rule or code | Test |
 |---|---|---|
-| drop path outside the allow-list, `..`, symlink, protected path: stop | `drop_refusals` (R6a), called in sign step 2 | R6a unit tests; journey: a sign with a drop entry outside the allow-list is refused and nothing is committed |
-| head not H', parent not H, H..H' not deletions under drop entries: stop | `drop_commit_refusals`, sign step 4 | R6a unit tests; journey: a head moved after the drop is refused |
-| `attest.py` non-zero, record disagrees: stop | sign step 6 and `attestation_differences`; reader sets `re_attest = None` | unit (parse and compare); journey: a body edited after the Approve fails the check |
-| draft PR, decider is an author, `hold`: refuse to sign | `sign_refusals`, sign step 1 | R6a unit tests; journey: draft refused, hold refused (hold journey) |
-| push after the Approve: restart at step 1 | verdict `gate-approve` (Approve must be on H') | journey: push after signing fails the check |
-| gate-decision: Approve not from the gate App, re-attest differs, REVIEWERS not met at base, diff outside scope, `hold`, bad upstream | `gate_decision_verdict` (R6a), now fed by the reader | R6a unit tests for the rules; journeys for the reading (not-gate-App Approve, REVIEWERS blocking path, hold); `bad upstream` is R7 |
-| App lacks a permission: stop naming it | `missing_app_permissions` at start-up (3.6) | start-up unit test, forge journey |
-| `check.py` exit 2, non-JSON, mismatched fields; outcome not in outcomes; question with unknown kind; route back into write-prd | step runner | R4 (not here) |
-
-Weakening check, for the challenger: every old journey assertion is either kept in the new form, moved to the verdict's unit tests, or listed in 3.7 as deleted with the reason. No assertion is dropped without a line saying why.
+| drop path outside the allow-list, `..`, symlink, protected path: stop | `drop_refusals` (R6a), sign step 3 | R6a unit tests; journey: a drop entry outside the allow-list is refused and nothing is committed |
+| head not H', parent not H, H..H' not deletions under drop entries: stop | `drop_commit_refusals`, sign step 5 | R6a unit tests; journey: a head moved after the drop is refused |
+| `attest.py` non-zero, record disagrees: stop | sign step 7, `attestation_differences`, fixed profile (3.9) | unit: parse, compare, `profile: github` fails; journey: an edited body fails `re-attest` |
+| draft PR, decider is an author, `hold`: refuse to sign | `sign_refusals`, sign step 2, authors from 3.6 | R6a unit tests; unit for author set with a producer who is the decider; journey: draft refused, hold refused |
+| push after the Approve: restart at step 1 | `resume_point` (3.4 step 0) and the revived-Approve bindings (3.7) | unit: `resume_point` over entries and heads (same head resumes, other head restarts, returned head restarts); unit: `gate-approve` fails without a sign entry or with a push event after the Approve or an incomplete timeline; journeys 15 to 18 and the resume case |
+| gate-decision: Approve not from the gate App, re-attest differs, REVIEWERS not met at base, threshold above 1, diff outside scope, `hold`, bad upstream | `gate_decision_verdict`, fed by the reader | R6a unit tests plus threshold unit tests (3.13); journeys 2, 4, 14, 22 and the hold journey; bad upstream is R7 (tests 19 to 21) |
+| no single gate for a PR | gate detection (3.8) | unit and journey |
+| App lacks a permission: stop naming it | startup check (3.11) | unit for `startup_permission_problems`; forge journey for the live reading |
+| `check.py` exit 2, non-JSON, mismatched fields; outcome not in outcomes; question with unknown kind; route back into write-prd | step runner | R4, not here |
 
 ## 7. What stays for R6c
 
-PrdGateService and its deletion, readiness rules and facts, the role-card path and the journey moves, `forge.yaml gates:`, the board (`board_plan.py`, Project 8, sync_board after merge) and the merge window restructure. The board and the window are not argued into R6b.
+`PrdGateService` and its deletion, the readiness rules and facts service, `digest_rules.file_digest`, the role-card path and the journey moves, `forge.yaml gates:`, the board (`board_plan.py`, Project 8, `sync_board` after merge) and the merge window restructure (R6b keeps the window where it is, now between sign and merge). The board and the window are not argued into R6b.
 
 ## 8. Collisions with R4 (step runner, lane_service, envelope)
 
@@ -144,9 +248,26 @@ PrdGateService and its deletion, readiness rules and facts, the role-card path a
 
 ## 9. Open questions
 
-1. **The lock is not modelled.** `adr_dir` lives in `delivery-contract.lock.json` (`profiles.<name>`), which Mandate's pin loader does not read and the `lane-rc7` fixture does not carry. Options: (a) model the lock's `profiles` in `PinnedContract` and add the lock to the fixture (R6b, about 60 lines); (b) read `adr_dir` from `delivery-contract.yaml` `repo_layout`, which has only `folders` and `files`, no `adr_dir`, so not possible; (c) leave `adr_dir = None` and refuse any ADR path at the prd and spec gate. Recommendation (a): it is what the pin's own script reads, and (c) would make the spec gate unable to merge ADRs.
-2. **Who produces the decider's decision entry.** 5.4 step 3 has the decider member read the facts and quote every `accepted_risks` line verbatim, but the decision service that writes the ledger entry and the comment is R4/R5 territory. R6b only reads the entry at H. Options: (a) R6b reads the ledger entry only and R6c adds a mechanical containment check that the decision comment quotes each `accepted_risks` line (a comparison, not a judgement); (b) add the check now with a typed `accepted_risks_quoted` input. Recommendation (a), because R6b has no decision comment to read yet.
-3. **Gate detection from the PR.** I find the gate from the head branch `{kind}/{id}` and the pin. A person's branch with another name (Cursor push on the same branch is fine) into a governed branch fails as "non-gate PR". Confirm that is the intended reading of "non-gate PRs into a governed branch fail (launchpad #140)", and that housekeeping or hotfix PRs by a person are out of scope for W2.
-4. **`readiness_facts_service` and friends.** If `lane_service` (R4) still imports them, they stay until R4 merges. Recommendation: R6b removes only what no file imports once the check service is rewritten.
-5. **Journeys under the swarm sandbox.** The new journeys need the sandbox repos to carry the pin's `github.labels` and a REVIEWERS file matching `github.reviewers` (the design's "before R6" list, KD or launchpad). If they are not there, R6b stops at that point and reports; it does not fall back to old labels.
-6. **Ledger entry per evaluation.** 3.1 records each gate evaluation's full reason list in the ledger because GitHub's status description is 140 characters. This adds a ledger write per check. Recommendation: keep, it is how a restart and a reviewer see the whole verdict; if the challenger prefers, post only a capped description and log the rest.
+1. **The lock model (3.5).** Resolved as option (a) with an explicit field list and a contract match check; the challenger accepted the option, the field list is new. No question left.
+2. **Accepted-risks quoting.** Sign-gate rule 11 requires the decision to quote each `accepted_risks` line verbatim. R6b stores the decider's decision entry and the quoted lines it was given; the mechanical containment check on the decision comment lands in R6c where the comment is read.
+3. **A person's PR into a governed branch** fails as "no single gate" (3.8). Confirmed by the lead's decision on launchpad #140; housekeeping PRs by a person are out of scope for W2.
+4. **Readiness files.** `readiness_facts_service` and `readiness_rules` stay if `lane_service` (R4) still imports them; R6b removes only what no file imports.
+5. **Sandbox state.** The journeys assert the sandbox REVIEWERS and labels match the pin and stop if not (3.14); if they do not, R6b stops and reports rather than falling back.
+6. **Ledger entry per evaluation.** Kept (the lead's decision): the full reason list goes in the ledger because the status description is 140 characters.
+7. **REVIEWERS thresholds: decided by KD, 8 Dec.** A blocking line with `threshold` above 1 fails by name (3.13). Not pending.
+
+## 10. Review findings of 6233606806, mapped
+
+| Finding | Where addressed |
+|---|---|
+| 1 kept or moved code | 3.10, section 5 |
+| 2 `--profile mandate` pinned and checked | 3.9, 3.1 re-run, 3.4 step 7 |
+| 3 returned head, no reliance on GitHub dismissal, resume restarts, sandbox ruleset | 3.4 step 0, 3.7, section 6, 3.14 tests 15 to 18 |
+| 4 every journey test | 3.14 table (29 rows), hold journey, deliberate change |
+| 5 stale-upstream tests in R7 | 3.14 "R7 scope" |
+| 6 decider, authors, `superseded_id` | 3.6 |
+| 7 interim `PrdGateService` flow | 3.12 |
+| 8 gate detection | 3.8 |
+| 9 startup check | 3.11 |
+| 10 journey plan and lock model | 3.14 (reviewers case, ADR journey dropped), 3.5, preconditions asserted |
+| KD threshold decision | 3.13 |
