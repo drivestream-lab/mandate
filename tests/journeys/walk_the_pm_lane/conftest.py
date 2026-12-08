@@ -54,7 +54,7 @@ from tests.journeys.test_agents.conftest import AgentDesk
 from tests.contract.paperclip.conftest import settings_for
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
 from tests.journeys.walk_the_pm_lane.assembly import assemble, journey_settings
-from tests.journeys.walk_the_pm_lane.cleanup import delete_branches, revert_prds
+from tests.journeys.walk_the_pm_lane.cleanup import delete_branches
 
 __all__ = [
     "agent_host",

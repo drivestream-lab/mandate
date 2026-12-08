@@ -15,7 +15,6 @@ from src.infra_services.pin_tree_service import PinTreeService
 from src.models.pin_script_models import PinScriptsBackendType
 from src.infra_services.gate_checkout_service import GateCheckoutService
 from src.infra_services.github_forge_service import GitHubForgeService
-from src.infra_services.pin_tree_service import PinTreeService
 from src.business_services.gates.gate_facts_reader import PinTreeProvider
 from src.infra_services.temporal_lane_client_service import TemporalLaneClient
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService

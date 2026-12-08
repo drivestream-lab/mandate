@@ -30,8 +30,6 @@ from src.business_services.gates.gate_facts_reader import GateFactsReader
 from src.business_services.gates.gate_item_service import GateItemService
 from src.business_services.gates.merge_gate_service import MergeGateService
 from src.infra_services.gate_checkout_service import GateCheckoutService
-from src.infra_services.pin_scripts_service import SubprocessPinScripts
-from src.infra_services.pin_tree_service import PinTreeService
 from src.configs.lane_settings import LaneSettings
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
