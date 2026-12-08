@@ -6,3 +6,4 @@ Copied from prayog-skills v3.0.0-rc.7 (commit 7a1dd09) tests/fixtures, with the 
   readiness-2-*             readiness/good-rival (outcome pass, recommends a rival draft)
   readiness-3-*             readiness/good-promote (outcome pass, recommends promoting)
 Each stage of the scripted product manager passes the pin's check.py for its node (see the test that runs them).
+  readiness-stuck-*         readiness/bad-unescalated-exhaustion (round 5 would loop again with no escalation: check.py FAILs `unescalated-exhaustion`; written every run when READINESS=stuck)

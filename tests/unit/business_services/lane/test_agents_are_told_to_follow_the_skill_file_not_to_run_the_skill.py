@@ -10,10 +10,10 @@ from src.models.lane_models import DecisionPointType
 pytestmark = pytest.mark.req("REQ-23")
 
 
-def _step(skill: str = "write-prd", author: bool = True) -> str:
+def _step(skill: str = "write-prd") -> str:
     return instructions_for(
         skill, "ab-12", "lane/ab-12", "meta", ["docs/outline/ab-12.md"],
-        ["docs/prd/ab-12/1.md"], None, author=author,
+        ["docs/prd/ab-12/1.md"], None, "/desk/p/meta",
     )  # fmt: skip
 
 
@@ -26,9 +26,9 @@ def test_a_step_starts_with_the_slash_invocation_and_falls_back_to_the_skill_fil
     assert "prayog-skills/skills/write-prd/SKILL.md" in text
     assert "skills/write-prd--<hash>/SKILL.md" in text
     assert "Run the skill" not in text and "run the skill" not in text
-    # The inputs and the handoff path instructions stay; the skill picks its own mode.
+    # The inputs stay; the skill picks its own mode and writes its own manifest.
     assert "Mode:" not in text and "docs/outline/ab-12.md" in text
-    assert "document key `handoff`" in text and "set this issue to done" in text
+    assert "handoff" not in text and "set this issue to done" not in text
 
 
 def test_a_decision_that_is_only_a_call_says_to_answer_with_the_json_and_run_no_skill() -> None:

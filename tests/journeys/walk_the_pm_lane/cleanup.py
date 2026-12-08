@@ -6,6 +6,8 @@ directly."""
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import httpx
+
 from src.business_services.release.merge_service import MergeService, MergeStateType
 from src.engine.gates.merge_rules import APPROVE_CHOICE, merge_decision_record
 from src.infra_services.github_app_service import GitHubAppService
@@ -18,6 +20,20 @@ from tests.journeys.assignment_watch.support import META_REPO
 from tests.journeys.journey_support import RunNamespace, SandboxGitHub
 from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.v3_signoff import ARTIFACT_PATH, journey_attestation
+
+
+def delete_branches(branches: list[str], token: str) -> None:
+    """Delete the work branches of this run's own items only (the ones the walk recorded). A
+    branch that is already gone is fine."""
+    with httpx.Client(
+        base_url=f"https://api.github.com/repos/drivestream-lab/{META_REPO}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        timeout=30,
+    ) as client:
+        for branch in dict.fromkeys(branches):
+            response = client.delete(f"/git/refs/heads/{branch}")
+            assert response.status_code in (204, 404, 422), (branch, response.status_code)
+
 
 CLEANUP_GATE = GateIdType.CLOSURE
 """The gate whose sign drops the promoted PRD (delivery-contract close.drop: closure: [prd, finding])."""

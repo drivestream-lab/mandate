@@ -4,6 +4,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.models.lane_models import ForgeBaton
+
 
 class TurnClassType(StrEnum):
     """How a member's ended turn is read before anything else (design 5.1)."""
@@ -53,3 +55,22 @@ class StepPosition(BaseModel):
     )
     merged_gates: frozenset[str] = frozenset()
     last_node: str = Field(description="The last node the lane may run; policy decides it")
+
+
+class RoundLedger(BaseModel):
+    """What a judge's manifest says of the loop's round (escalation.md, the round ledger)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    round_number: int = Field(ge=1)
+    extension_rounds: int = Field(ge=0)
+
+
+class StepManifest(BaseModel):
+    """What the walk reads from the judged manifest at H: the forge baton (pull-request slots) and,
+    for a loop's node, the round ledger."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    baton: ForgeBaton | None = None
+    ledger: RoundLedger | None = None

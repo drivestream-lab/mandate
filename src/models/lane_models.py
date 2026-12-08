@@ -1,11 +1,11 @@
-"""The lane's typed data: the handoff envelope an agent writes, the facts Mandate computes about
+"""The lane's typed data: the baton a skill's manifest carries, the facts Mandate computes about
 a decision point, and the call options it offers. Agent-written text is only ever read through
 these models; a field the models do not describe is a refusal, never a guess."""
 
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.models.role_output_models import CallStamp
 
@@ -14,33 +14,6 @@ _Text = Annotated[str, Field(min_length=1)]
 
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-class HandoffArtifact(_Frozen):
-    path: str | None
-    digest: str | None = None
-
-
-class HandoffForge(BaseModel):
-    """handoff.forge: the instance slots a skill fills. The pin wins on action, draft and labels;
-    unknown keys are kept out of the model on purpose and never read."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
-
-    action: str | None = None
-    draft: bool | None = None
-    title: str | None = None
-    body_from: str | None = Field(default=None, validation_alias="body-from")
-    body_path: str | None = None
-    includable: tuple[str, ...] = ()
-
-    def baton(self) -> "ForgeBaton":
-        """The slots the forge reads; the pin's labels and actions are never taken from here."""
-        return ForgeBaton(
-            title=self.title,
-            body_from=self.body_from or self.body_path,
-            includable=self.includable,
-        )
 
 
 class ForgeBaton(BaseModel):
@@ -57,24 +30,6 @@ class ForgeBaton(BaseModel):
     head_ref: str | None = None
     base_ref: str | None = None
     includable: tuple[str, ...] = ()
-
-
-class Handoff(BaseModel):
-    """The handoff envelope at the pinned contract (references/handoff-envelope.md). Only the
-    required fields are checked; `signals` stays free-form because it is stage-specific."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    contract: _Text
-    stage: _Text
-    outcome: _Text
-    artifact: HandoffArtifact
-    blockers: tuple[str, ...]
-    signals: dict[str, JsonValue]
-    next_candidates: tuple[str, ...]
-    human_checkpoint: bool
-    external_action: bool
-    forge: HandoffForge | None = None
 
 
 class DecisionPointType(StrEnum):
@@ -228,8 +183,6 @@ class LaneState(_Frozen):
     waiting_reason: str | None = None
     visits: dict[str, int] = Field(default_factory=dict)
     total_visits: int = 0
-    edges: dict[str, int] = Field(default_factory=dict)
-    """How often each pin edge (`node>outcome`) was taken since the last person's decision."""
     person_after: str | None = None
     escalation: str | None = None
     """The card on the item's issue that asks a person how to go on, while the item waits on it."""
@@ -247,6 +200,9 @@ class LaneState(_Frozen):
     problems: dict[str, str] = Field(default_factory=dict)
     """Per node, why Mandate refused the last handoff; quoted to the agent on the retry."""
     last_outcome: str | None = None
+    merged_gates: tuple[str, ...] = ()
+    """The gates whose pull request merged, in order: a route back before one stops with a person
+    (design 4). Set when a gate merges and recorded in the ledger by that lane transition."""
     pr_number: int | None = None
     carried_title: str | None = None
     history: tuple[str, ...] = ()
@@ -282,16 +238,18 @@ class NewWorkItemRequest(_Frozen):
 
 
 class AgentOutput(_Frozen):
-    """What an agent left for a step, as read (untrusted text): the files by path, the handoff text,
-    and where each came from."""
+    """What an agent left for a step, as read (untrusted text): the files by path and where each
+    came from."""
 
     files: dict[str, str] = Field(default_factory=dict)
-    handoff_text: str | None = None
     sources: dict[str, str] = Field(default_factory=dict)
 
 
 class StepEndType(StrEnum):
     DONE = "done"
+    """The member's turn ended and is not a question turn: a step end (design 5.1)."""
+    MALFORMED_QUESTION = "malformed-question"
+    """The turn carried two or more questions: a failed run, sent back as a failed attempt."""
     STALLED = "stalled"
     RUN_FAILED = "run_failed"
 

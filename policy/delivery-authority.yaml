@@ -4,7 +4,17 @@
 # after the policy's notice and window, and sends everything else to a person with the
 # recommendation. Judgement stays with the agents; this file only bounds it.
 # 0.4.1: reporting lines are gone; each persona names who it reports to (its `reports_to`).
-version: 0.4.1
+# 0.4.2: `last_node` (the last node the lane runs: W2 ends at the spec gate, design 4) and
+# `push_phrase`.
+version: 0.4.2
+
+# The last node of the walk: a route that would go past it finishes the walk (design 4: "pass ends
+# W2" at the spec). Read through the policy loader, never typed in the code.
+last_node: spec
+
+# What a person writes on the item to have the forge push the branch as it is (the desk's own
+# changes, one commit per ask, only the item's work branch).
+push_phrase: push the branch
 
 # How the walk decides, for now by policy, not by judgement (KD, 5 Dec 2026): a question is answered
 # with the recommendation the skill itself makes, after the notice and window a person may use.

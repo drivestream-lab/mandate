@@ -14,7 +14,7 @@ from src.business_services.programmes.programme_from_meta_service import (
     RepositoryAccessError,
 )
 from src.engine.fleet.lane_rules import HarnessPin, read_harness_pin
-from src.engine.lane.lane_rules import ENVELOPE_PATH, LaneRefusedError
+from src.engine.lane.lane_rules import LaneRefusedError
 from src.engine.workflows.contract_rules import (
     CONTRACT_PATH,
     WORKFLOW_PATH,
@@ -57,15 +57,6 @@ class LanePinService(BaseBusinessService):
         except RepositoryAccessError as error:
             raise LaneRefusedError(f"the pinned skills ref cannot be resolved: {error}") from error
         return pin, await self.contract_at(pin.agent_skills.repo, pin.agent_skills.ref, commit, pin)
-
-    async def envelope_doc(self, pin: PinnedContract) -> str:
-        """The handoff envelope document at the pinned commit; it is what the agents are shown."""
-        try:
-            return await self._repositories.read_file(pin.repo, ENVELOPE_PATH, pin.commit)
-        except RepositoryAccessError as error:
-            raise LaneRefusedError(
-                f"the pinned handoff envelope cannot be read: {error}"
-            ) from error
 
     async def contract_at(
         self, skills_repo: str, tag: str, commit: str, pin: HarnessPin | None = None

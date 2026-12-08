@@ -43,7 +43,7 @@ def test_a_display_table_alone_is_refused_with_a_reason_the_agent_can_act_on() -
 
 def test_the_step_text_carries_facts_and_no_standing_rules() -> None:
     for skill in ("write-outline", "write-prd", "run-readiness"):
-        text = instructions_for(skill, "ab-12", "lane/ab-12", "meta", [], ["x.md"], None)
+        text = instructions_for(skill, "ab-12", "lane/ab-12", "meta", [], ["x.md"], None, "/d")
         assert "QUESTIONS FOR AN OWNER" not in text and "YOU ARE THE OWNER" not in text
 
 

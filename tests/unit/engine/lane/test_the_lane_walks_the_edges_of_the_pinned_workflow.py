@@ -1,4 +1,4 @@
-"""Routing, the envelope, the includable allowlist and the limits come from the pinned files."""
+"""Routing, the includable allowlist and the limits come from the pinned files."""
 
 from pathlib import Path
 
@@ -8,40 +8,19 @@ from src.engine.lane.lane_rules import (
     LaneRefusedError,
     allowed_paths,
     drop_paths,
-    handoff_discrepancies,
-    handoff_problems,
     initiative_id_problem,
     next_node_id,
-    parse_handoff,
     visit_cap,
 )
 from src.engine.lane.forge_rules import baton_problems, split_includable
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
-from src.models.lane_models import ForgeBaton, Handoff
+from src.models.lane_models import ForgeBaton
 
 pytestmark = pytest.mark.req("REQ-23")
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures" / "lane-rc7"
 _CONTRACT = parse_contract((_FIXTURES / "delivery-contract.yaml").read_text())
 _WORKFLOW = parse_workflow((_FIXTURES / "workflow.yaml").read_text())
-_ENVELOPE = """
-handoff:
-  contract: sdd-delivery/v3
-  stage: write-prd
-  outcome: pass
-  artifact: {path: docs/prd/ab.md}
-  blockers: []
-  signals: {}
-  next_candidates: [run-readiness]
-  human_checkpoint: false
-  external_action: false
-"""
-
-
-def _handoff(text: str = _ENVELOPE) -> Handoff:
-    parsed = parse_handoff(text)
-    assert isinstance(parsed, Handoff)
-    return parsed
 
 
 def test_edges_come_from_the_nodes_and_an_unknown_outcome_is_refused() -> None:
@@ -52,33 +31,6 @@ def test_edges_come_from_the_nodes_and_an_unknown_outcome_is_refused() -> None:
         next_node_id(_WORKFLOW, "write-prd", "needs-input")
     with pytest.raises(LaneRefusedError):
         next_node_id(_WORKFLOW, "nowhere", "pass")
-
-
-def test_a_fenced_or_plain_envelope_is_read_and_a_broken_one_is_named() -> None:
-    assert _handoff().stage == "write-prd"
-    assert _handoff("```yaml\n" + _ENVELOPE + "```\n").outcome == "pass"
-    assert "required fields" in str(parse_handoff("handoff:\n  stage: x\n"))
-    assert "no top-level" in str(parse_handoff("stage: x"))
-    assert "more than one" in str(parse_handoff("```yaml\na: 1\n```\n```yaml\nb: 2\n```"))
-
-
-def test_a_wrong_stage_contract_or_outcome_makes_the_envelope_unusable() -> None:
-    handoff = _handoff()
-    assert handoff_problems(handoff, "write-prd", _WORKFLOW, "sdd-delivery/v3") == ()
-    assert len(handoff_problems(handoff, "run-readiness", _WORKFLOW, "sdd-delivery/v3")) == 1
-    assert handoff_problems(handoff, "write-prd", _WORKFLOW, "sdd-delivery/v9")
-    assert handoff_problems(
-        handoff.model_copy(update={"outcome": "needs-input"}),
-        "write-prd",
-        _WORKFLOW,
-        "sdd-delivery/v3",
-    )
-
-
-def test_advisory_fields_that_disagree_with_the_pin_are_recorded_not_followed() -> None:
-    wrong = _handoff().model_copy(update={"next_candidates": ("prd-pr-action",)})
-    assert handoff_discrepancies(wrong, "write-prd", _WORKFLOW)
-    assert handoff_discrepancies(_handoff(), "write-prd", _WORKFLOW) == ()
 
 
 def test_only_the_paths_a_node_produces_are_includable() -> None:

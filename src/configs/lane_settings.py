@@ -25,9 +25,6 @@ class LaneSettings(BaseSettings):
     poll_seconds: float = Field(default=2.0, gt=0, description="How often Paperclip is read")
     meta_repo: str = Field(default="mandate-sandbox-meta", min_length=1)
     base_branch: str = Field(default="develop", min_length=1)
-    branch_prefix: str = Field(
-        default="lane", min_length=1, description="Item branches are named <prefix>/<initiative>"
-    )
     catalogue_file: Path = Field(
         default=Path(__file__).resolve().parents[2] / "fleet" / "catalogue.yaml"
     )

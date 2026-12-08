@@ -11,6 +11,7 @@ from src.infra_services.desk_service import DeskService
 from src.business_services.lane.pin_scripts import PinScripts
 from src.configs.pin_scripts_settings import PinScriptsSettings
 from src.infra_services.pin_scripts_service import SubprocessPinScripts
+from src.infra_services.pin_tree_service import PinTreeService
 from src.models.pin_script_models import PinScriptsBackendType
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.temporal_lane_client_service import TemporalLaneClient
@@ -40,6 +41,7 @@ class InfraModule(Module):
         binder.bind(GitHubAppService, to=GitHubAppService, scope=singleton)
         binder.bind(GitHubForgeService, to=GitHubForgeService, scope=singleton)
         binder.bind(DeskService, to=DeskService, scope=singleton)
+        binder.bind(PinTreeService, to=PinTreeService, scope=singleton)
         binder.bind(TemporalLaneClient, to=TemporalLaneClient, scope=singleton)
         binder.bind(RepositoryAccess, to=GitHubRepositoryAccessService, scope=singleton)
         binder.bind(Clock, to=SystemClockService, scope=singleton)

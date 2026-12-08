@@ -16,6 +16,8 @@ from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
 from src.configs.desk_settings import DeskSettings
 from src.infra_services.desk_service import DeskService
+from src.infra_services.pin_scripts_service import SubprocessPinScripts
+from src.infra_services.pin_tree_service import PinTreeService
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.lane.output_service import AgentOutputService
 from src.business_services.lane.pin_service import LanePinService
@@ -53,6 +55,10 @@ from src.engine.lane.lane_rules import LaneRefusedError
 from tests.journeys.sign_a_gate.support import STAMP, Services
 
 
+META_PROFILE = "meta-pm"
+"""The pin's profile whose desk is the meta repo's (the sandbox meta repo is `meta-pm`)."""
+
+
 class JourneyRoster:
     """Which hired scripted agent plays each role and stance: the journey's own roster."""
 
@@ -69,26 +75,27 @@ class JourneyRoster:
 _AUTHORITY = Path(__file__).resolve().parents[3] / "policy" / "delivery-authority.yaml"
 
 
-def journey_authority(approval: str = "window") -> Path:
+def journey_authority(approval: str = "window", on_failure: str = "rerun") -> Path:
     """Mandate's delivery-authority policy with only the merge approval changed, so a journey can
     walk the merge it tests (`window`: Mandate merges after the notice and its window; `person`:
     the walk waits for a person's merge). Everything else is the real policy."""
     text = _AUTHORITY.read_text("utf-8")
     assert "  approval: person\n" in text, "the policy's merge approval line moved"
     path = Path(tempfile.mkdtemp(prefix="lane-authority-")) / "delivery-authority.yaml"
-    path.write_text(text.replace("  approval: person\n", f"  approval: {approval}\n"), "utf-8")
+    assert "  on_failure: rerun\n" in text, "the policy's failure route line moved"
+    text = text.replace("  approval: person\n", f"  approval: {approval}\n")
+    path.write_text(text.replace("  on_failure: rerun\n", f"  on_failure: {on_failure}\n"), "utf-8")
     return path
 
 
-def journey_settings(branch_prefix: str, approval: str = "window") -> LaneSettings:
+def journey_settings(approval: str = "window", on_failure: str = "rerun") -> LaneSettings:
     return LaneSettings(
         human_window_seconds=6,
         answer_timeout_seconds=120,
         step_timeout_seconds=240,
         poll_seconds=1.0,
-        branch_prefix=branch_prefix,
         stamp_models=("scripted",),
-        authority_policy_file=journey_authority(approval),
+        authority_policy_file=journey_authority(approval, on_failure),
     )
 
 
@@ -103,6 +110,7 @@ def assemble(
     holders: frozenset[str],
     board: PaperclipProvisioningService,
     desk_root: Path,
+    pin_tree: PinTreeService,
 ) -> tuple[LaneService, StepService, Services]:
     services = Services(postgres)
     wiring = AssignmentWatchWiring(stamp=STAMP, holders=holders)
@@ -145,7 +153,9 @@ def assemble(
         postgres,
         WorkItemRepository(),
         wiring,
-        DeskService(DeskSettings(root=desk_root)),
+        DeskService(DeskSettings(root=desk_root, meta_profile=META_PROFILE)),
+        pin_tree,
+        SubprocessPinScripts(),
         settings,
     )
     return service, steps, services

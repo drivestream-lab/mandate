@@ -135,7 +135,14 @@ def test_the_spec_lane_runs_on_the_same_rules_with_no_code_change() -> None:
 def test_the_step_text_carries_no_mode_and_lists_inputs_as_read_only_data() -> None:
     paths = ["brief", "docs/outline/ab-12.md"]
     text = instructions_for(
-        "write-spec", "ab-12", "lane/ab-12", "meta", paths, ["docs/spec/ab-12.md"], None
+        "write-spec",
+        "ab-12",
+        "lane/ab-12",
+        "meta",
+        paths,
+        ["docs/spec/ab-12.md"],
+        None,
+        "/desk/p/meta",
     )
     assert "Mode:" not in text
     for path in paths:

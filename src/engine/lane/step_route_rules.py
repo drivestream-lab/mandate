@@ -208,6 +208,17 @@ def round_cap_reached(
     return loop is not None and looping and round_number >= loop.max_rounds + extension_rounds
 
 
+def outcome_is_looping(workflow: WorkflowDefinition, node_id: str, outcome: str) -> bool:
+    """Whether the judged outcome sends the loop round again. SEAM, owner W2-R5: the pin's judges
+    compute it from their own vocabulary (readiness_lint.py:273 `revise` and `draft-rival`,
+    review_lint.py:138 `findings`), which a pin value in src would copy, and `needs-input` is not
+    looping under the pin. Until the conversation (R5) reads it from the judge's facts it is False,
+    so the round cap is the judge's own: it FAILs `unescalated-exhaustion` at the cap, and the
+    findings go back to the member."""
+    del workflow, node_id, outcome
+    return False
+
+
 def round_after_route(round_number: int, upstream: bool) -> int:
     """The round the loop is in after a route: the next one, or the first again when the owner
     chose `upstream` (escalation.md:37, "the round count restarts on the new input")."""

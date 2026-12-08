@@ -130,6 +130,12 @@ class DeliveryAuthority(_Policy):
     person. Mandate enforces it; it bounds judgement and holds none."""
 
     version: str = Field(min_length=1)
+    last_node: str = Field(
+        min_length=1, description="The last node the lane runs; a route past it ends the walk"
+    )
+    push_phrase: str = Field(
+        min_length=1, description="What a person writes to have the forge push the desk as it is"
+    )
     questions: QuestionPolicy
     escalation: EscalationPolicy
     merges: MergePolicy

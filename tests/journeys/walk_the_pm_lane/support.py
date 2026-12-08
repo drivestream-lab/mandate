@@ -39,6 +39,7 @@ async def stored(lane: Lane, item: str) -> LaneState | None:
         return None
     if record.state.initiative_id not in lane.started:
         lane.started.append(record.state.initiative_id)
+        lane.branches.append(record.state.branch)
     return record.state
 
 

@@ -13,11 +13,9 @@ from typing import Protocol
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
-from src.engine.lane.lane_rules import HANDOFF_DOCUMENT_KEY, MAX_FILE_BYTES, document_key
+from src.engine.lane.lane_rules import MAX_FILE_BYTES, document_key
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.lane_models import AgentOutput
-
-WORKSPACE_HANDOFF_PATH = ".mandate/handoff.yaml"
 
 
 class WorkspaceReader(Protocol):
@@ -27,7 +25,7 @@ class WorkspaceReader(Protocol):
 
 
 class AgentOutputService(BaseBusinessService):
-    """Collects an agent's files and its handoff for one step issue."""
+    """Collects an agent's files for one step issue."""
 
     @inject
     def __init__(
@@ -44,12 +42,7 @@ class AgentOutputService(BaseBusinessService):
             found = await self._one(issue_id, agent_id, path, document_key(path))
             if found is not None:
                 files[path], sources[path] = found
-        handoff = await self._one(issue_id, agent_id, WORKSPACE_HANDOFF_PATH, HANDOFF_DOCUMENT_KEY)
-        return AgentOutput(
-            files=files,
-            handoff_text=None if handoff is None else handoff[0],
-            sources={**sources, **({} if handoff is None else {"handoff": handoff[1]})},
-        )
+        return AgentOutput(files=files, sources=sources)
 
     async def _one(
         self, issue_id: str, agent_id: str, path: str, key: str
