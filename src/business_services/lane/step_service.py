@@ -76,7 +76,7 @@ def recovery_note(level: int, status: str) -> str:
         return (
             f"Mandate: your last run on this step ended {status} before the step was finished. "
             "Carry on with the step from where it stands: your files on the desk, this issue's "
-            "thread and its answered cards."
+            f"thread and its answered cards. {TURN_END_RULE}"
         )
     return (
         f"Mandate: your last runs on this step ended {status}, and your session for it has been "
