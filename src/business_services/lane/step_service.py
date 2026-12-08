@@ -39,6 +39,7 @@ from src.engine.lane.run_rules import (
     end_at_window,
     gave_up_reason,
     is_active,
+    newest_creation,
     recovery_for,
     turn_ending_runs,
 )
@@ -156,6 +157,17 @@ class StepService(BaseBusinessService):
             )
         await self._record_assignment(work_item_id, node, visit, role, agent_id, issue.id)
         if issue.assignee_agent_id != agent_id:
+            # A member never has two runs at once, and every visit starts on a fresh session: the
+            # first runs on a replayed session were failing until it was reset.
+            if not await self._member_idle(work_item_id, node, visit, agent_id):
+                return StepResult(
+                    end=StepEndType.RUN_FAILED,
+                    issue_id=issue.id,
+                    agent_id=agent_id,
+                    output=None,
+                    detail="the member still had a run going on an earlier visit",
+                )
+            await self._board.reset_session(agent_id, issue.id)
             await self._paperclip.assign_issue(
                 run, work_item_id, f"{step}@{agent_id}", issue.id, agent_id
             )
@@ -168,6 +180,30 @@ class StepService(BaseBusinessService):
         return StepResult(
             end=end, issue_id=issue.id, agent_id=agent_id, output=output, detail=detail
         )
+
+    async def _member_idle(self, work_item_id: str, node: str, visit: int, agent_id: str) -> bool:
+        """Wait, within the step window, until the member has no queued or running run on an
+        earlier visit of this step (a run is never cancelled; it is waited out). False if one is
+        still going at the deadline."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._settings.step_timeout_seconds
+        while True:
+            busy = False
+            for earlier in range(1, visit):
+                issue = await self._find(work_item_id, node, earlier)
+                if issue is None:
+                    continue
+                runs = [
+                    r
+                    for r in await self._paperclip.list_issue_runs(issue.id)
+                    if r.agent_id == agent_id
+                ]
+                busy = busy or is_active(runs)
+            if not busy:
+                return True
+            if loop.time() >= deadline:
+                return False
+            await asyncio.sleep(self._settings.poll_seconds)
 
     async def _find(self, work_item_id: str, node: str, visit: int) -> PaperclipIssue | None:
         wanted = f"{work_item_id}:{node}:{visit}"
@@ -300,6 +336,7 @@ class StepService(BaseBusinessService):
         deadline = loop.time() + self._settings.step_timeout_seconds
         handled = 0
         recovered: set[str] = set()
+        since: datetime | None = None
         while True:
             issue = await self._paperclip.get_issue(issue_id)
             if issue.status in _ENDED:
@@ -316,9 +353,12 @@ class StepService(BaseBusinessService):
             )
             ended = turn_ending_runs(runs, comments, agent_id)
             active = is_active(runs)
-            recovery = recovery_for(runs, frozenset(recovered), frozenset(r.run_id for r in ended))
+            recovery = recovery_for(
+                runs, frozenset(recovered), frozenset(r.run_id for r in ended), since
+            )
             if recovery is not None:
                 recovered.add(recovery.run_id)
+                since = newest_creation(runs)
                 if not work_item_id:
                     return StepEndType.RUN_FAILED, f"the run ended {recovery.status.value}"
                 if recovery.gives_up:

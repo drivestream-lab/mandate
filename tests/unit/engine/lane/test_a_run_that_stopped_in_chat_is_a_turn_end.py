@@ -6,7 +6,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from src.engine.lane.run_rules import NO_RESULT_CODE, recovery_for, turn_ending_runs
+from src.engine.lane.run_rules import (
+    NO_RESULT_CODE,
+    newest_creation,
+    recovery_for,
+    turn_ending_runs,
+)
 from src.engine.lane.step_route_rules import classify_turn
 from src.engine.lane.turn_rules import comment_of_this_turn
 from src.models.step_route_models import TurnClassType
@@ -72,3 +77,39 @@ def test_another_failure_with_a_comment_stays_failed() -> None:
 def test_a_succeeded_run_is_a_turn_end_as_before() -> None:
     run = _run(RunStatusType.SUCCEEDED)
     assert turn_ending_runs([run], [], "pm") == [run]
+
+
+def _made(run_id: str, status: RunStatusType, minutes: int) -> PaperclipRunRecord:
+    return PaperclipRunRecord(
+        run_id=run_id,
+        agent_id="pm",
+        status=status,
+        started_at=_T0 + timedelta(minutes=minutes),
+        created_at=_T0 + timedelta(minutes=minutes),
+    )
+
+
+def test_after_the_reset_a_newer_running_run_is_waited_for() -> None:
+    runs = [_made("r1", RunStatusType.FAILED, 0), _made("r2", RunStatusType.FAILED, 1)]
+    since = newest_creation(runs)
+    runs.append(_made("r3", RunStatusType.RUNNING, 2))
+    assert recovery_for(runs, frozenset({"r1", "r2"}), since=since) is None
+
+
+def test_after_the_reset_an_old_failure_not_yet_recovered_is_not_counted() -> None:
+    runs = [_made("r1", RunStatusType.FAILED, 0), _made("r2", RunStatusType.CANCELLED, 1)]
+    assert recovery_for(runs, frozenset({"r1"}), since=newest_creation(runs)) is None
+
+
+def test_after_the_reset_a_newer_failed_run_exhausts_the_step() -> None:
+    runs = [_made("r1", RunStatusType.FAILED, 0), _made("r2", RunStatusType.FAILED, 1)]
+    since = newest_creation(runs)
+    runs.append(_made("r3", RunStatusType.FAILED, 2))
+    recovery = recovery_for(runs, frozenset({"r1", "r2"}), since=since)
+    assert recovery is not None and recovery.gives_up
+
+
+def test_after_the_reset_a_newer_run_that_commented_is_a_turn_end() -> None:
+    runs = [_made("r1", RunStatusType.FAILED, 0), _made("r2", RunStatusType.SUCCEEDED, 2)]
+    assert turn_ending_runs(runs, [_comment(_QUESTION, 3)], "pm") == [runs[1]]
+    assert recovery_for(runs, frozenset({"r1"}), since=_T0) is None

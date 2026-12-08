@@ -60,6 +60,12 @@ def is_active(runs: list[PaperclipRunRecord]) -> bool:
     return any(r.status in ACTIVE_RUNS for r in runs)
 
 
+def newest_creation(runs: Sequence[PaperclipRunRecord]) -> datetime | None:
+    """When the newest run was created: the mark a recovery is made against."""
+    made = [r.created_at for r in runs if r.created_at is not None]
+    return max(made, default=None)
+
+
 def ended_without_result(run: PaperclipRunRecord) -> bool:
     """Whether Paperclip ended the run as failed only because the session returned no result."""
     return run.status is RunStatusType.FAILED and (
@@ -88,12 +94,17 @@ def recovery_for(
     runs: list[PaperclipRunRecord],
     recovered: frozenset[str],
     turn_ends: frozenset[str] = frozenset(),
+    since: datetime | None = None,
 ) -> Recovery | None:
     """The recovery the newest run needs, or None: no run, a run still going, a newest run that
     did not fail or ended a turn (`turn_ends`), or one already recovered (its next run is
-    awaited)."""
+    awaited). A failed run created at or before `since` (the newest run when the last recovery
+    was made) is an old run the recovery already answered, whatever its id: the step waits for a
+    newer run, and gives up only when a newer run fails too."""
     latest = latest_run(runs)
     if latest is None or is_active(runs) or latest.status not in FAILED_RUNS:
+        return None
+    if since is not None and latest.created_at is not None and latest.created_at <= since:
         return None
     if latest.run_id in recovered or latest.run_id in turn_ends:
         return None
