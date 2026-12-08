@@ -58,6 +58,7 @@ from src.engine.lane.lane_rules import (
     visit_cap,
 )
 from src.engine.lane.run_rules import turn_ending_runs
+from src.engine.workflows.assignment_rules import TURN_END_RULE
 from src.engine.lane.forge_rules import read_baton, read_round_ledger, unsafe_path
 from src.engine.lane.pin_script_rules import PinScriptRefusedError, trusted_check
 from src.engine.lane.step_route_rules import (
@@ -1250,7 +1251,7 @@ class LaneService(BaseBusinessService):
             run, state.work_item_id, key, issue_id,
             "Mandate answers each question with your skill's recommendation, and could not read "
             "one here. Ask the question again with the recommendation written as your skill "
-            "says (`**Recommendation:** <option id>`).",
+            "says (`**Recommendation:** <option id>`). " + TURN_END_RULE,
         )  # fmt: skip
         if (await self._paperclip.get_issue(issue_id)).status in _TURN_STOPPED:
             await self._paperclip.reopen_issue(run, state.work_item_id, key, issue_id)
@@ -1315,6 +1316,7 @@ class LaneService(BaseBusinessService):
             return None
         run = await self._paperclip.open_run(state.work_item_id, f"{step}:reply{number}")
         text = summary + (f"\nIn the teammate's words: {answer.text}" if answer.text else "")
+        text = f"{text[: 4000 - len(TURN_END_RULE) - 2]}\n\n{TURN_END_RULE}"
         await self._paperclip.post_comment(
             run, state.work_item_id, f"{step}:reply{number}", issue_id, text[:4000]
         )

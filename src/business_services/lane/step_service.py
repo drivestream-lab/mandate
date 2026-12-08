@@ -26,7 +26,7 @@ from src.business_services.ledger.ledger_append_service import LedgerAppendServi
 from src.business_services.roles.role_service import RoleService
 from src.configs.lane_settings import LaneSettings
 from src.engine.lane.lane_rules import input_key
-from src.engine.workflows.assignment_rules import step_description, step_of
+from src.engine.workflows.assignment_rules import TURN_END_RULE, step_description, step_of
 from src.infra_services.paperclip_provisioning_service import PaperclipProvisioningService
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.assignment_watch_models import (
@@ -81,7 +81,7 @@ def recovery_note(level: int, status: str) -> str:
     return (
         f"Mandate: your last runs on this step ended {status}, and your session for it has been "
         "reset. Your work so far is in your files on the desk, this issue's thread and its "
-        "answered cards. Read them and carry on with the step as the skill says."
+        "answered cards. Read them and carry on with the step as the skill says. " + TURN_END_RULE
     )
 
 

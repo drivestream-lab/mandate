@@ -141,3 +141,14 @@ def test_a_failure_with_no_finish_time_is_not_final_and_is_waited_for() -> None:
         )
         is not None
     )
+
+
+def test_every_member_facing_text_tells_how_to_end_a_turn() -> None:
+    from src.business_services.lane.step_service import recovery_note
+    from src.engine.workflows.assignment_rules import TURN_END_RULE, step_description
+
+    item = "11111111-1111-1111-1111-111111111111"
+    assert TURN_END_RULE in step_description("do it\nmore", item, "write-outline", 1, "pm")
+    assert TURN_END_RULE in step_description("do it", item, "write-outline", 1, "pm")
+    assert TURN_END_RULE in recovery_note(1, "failed")
+    assert TURN_END_RULE in recovery_note(2, "failed")

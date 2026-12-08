@@ -36,12 +36,24 @@ def step_lines(work_item_id: str, node: str, visit: int, role: str) -> str:
     return f"Work item: {work_item_id}\nStep: {node} visit {visit} (role {role})\n"
 
 
+TURN_END_RULE = (
+    "HOW TO END EVERY TURN: never end a turn with plain chat text only; Paperclip fails a turn "
+    "that does. To ask a question, post it as a comment on this issue, then call the Paperclip "
+    "block tool (`paperclip_block`). When this step's work is done, call the Paperclip finish "
+    "tool (`paperclip_finish`)."
+)
+"""What every member-facing text of Mandate tells the member about ending a turn (seen on the
+probe, 8 Dec 2026: a turn that stopped in chat ended as a failed run with no result)."""
+
+
 def step_description(instructions: str, work_item_id: str, node: str, visit: int, role: str) -> str:
     """A step issue's description: the task's first line (the invocation), then the step lines, so
-    they stay inside what the issue list returns, then the rest of the instructions."""
+    they stay inside what the issue list returns, then the rest of the instructions and the rule
+    for ending a turn."""
     first, _, rest = instructions.partition("\n")
     head = f"{first}\n\n{step_lines(work_item_id, node, visit, role)}"
-    return f"{head}\n---\n{rest.strip()}\n" if rest.strip() else head
+    body = f"{rest.strip()}\n\n{TURN_END_RULE}" if rest.strip() else TURN_END_RULE
+    return f"{head}\n---\n{body}\n"
 
 
 _ASSIGNING_ACTIONS = frozenset({"issue.created", "issue.updated"})
