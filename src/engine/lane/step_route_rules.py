@@ -13,6 +13,23 @@ Routes come from the pinned workflow only: `outcomes` of the node, `defaults.max
 the node's own `loop` (workflow.yaml `defaults` and `run-readiness`, `review-spec`). A node with no
 `loop` has no round cap: only the item's visit cap bounds it (`lane_rules.visit_cap`).
 
+`max-attempts` is read as the number of runs in all (workflow.yaml:12-14, "A failing step is
+retried at most max-attempts times"): the step escalates when its max-attempts-th run fails.
+
+The round cap mirrors the pin's own judge (`prayog_manifest.py:205-213`, `check_escalation`):
+`effective = cap + sum(extra_rounds of the extend choices)` and `looping and rnd >= effective`
+means the loop "would loop again" and asks its owner instead (escalation.md:25-28: "When the
+judge's facts would send the loop round again at the cap, the judge does not loop"). `extend`
+gives extra rounds "once" and `upstream` means "the round count restarts on the new input"
+(escalation.md:37). The round number, the extension and whether the outcome loops come from the
+round ledger check.py judged (R5 owns the ladder): they are inputs here.
+
+A question turn that carries two or more `Q{n}` headings is "a failed run" by the pin
+(`question-message.md` rule 2, "One question per message"); it is a malformed turn, not a question.
+
+The end of the W2 walk is an input (`StepPosition.last_node`): Mandate's policy decides it, and a
+route that would go past it ends the walk with a W2 stop (design 4: "pass ends W2" at the spec).
+
 Stops with a person (design 4): "any route back into `write-prd` after the prd gate merged
 (ground-prd `findings`, review-spec `product`, revise-live). The prd gate would refuse it
 (readiness was dropped)". It is read from the kind's graph, so it covers every gate that merged,
@@ -20,7 +37,7 @@ not the name `write-prd`.
 """
 
 import re
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
 from src.engine.gates.untrusted_rules import bounded, fence_for
 from src.engine.lane.lane_rules import LaneRefusedError, node_of
@@ -31,10 +48,11 @@ from src.models.pin_script_models import (
     CheckResult,
     CheckVerdictType,
 )
-from src.models.step_route_models import StepRoute, StepRouteType, TurnClassType
+from src.models.step_route_models import StepPosition, StepRoute, StepRouteType, TurnClassType
 
 _DECISION_LINE = re.compile(r"^\*\*Decision:\*\*[ \t]*\S", re.MULTILINE)
-_QUESTION_NUMBER = re.compile(r"^\s{0,3}#{1,4}\s*Q\d+ of \S+", re.MULTILINE)
+_QUESTION_HEADING = re.compile(r"^[ ]{0,3}#{1,4}[ \t]*Q\d+ of \S+", re.MULTILINE)
+_FENCE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
 MAX_FINDINGS = 20
 MAX_FINDING_CHARS = 600
 MAX_FINDINGS_CHARS = 6_000
@@ -43,16 +61,34 @@ MAX_FINDINGS_CHARS = 6_000
 _CHECKED_KIND = {WorkflowNodeType.SKILL: "step", WorkflowNodeType.GATE: "gate"}
 
 
+def _outside_fences(text: str) -> str:
+    """The text without fenced code and quoted lines: what a member quotes is not what it says."""
+    kept: list[str] = []
+    fence: str | None = None
+    for line in text.splitlines():
+        opened = _FENCE.match(line)
+        if fence is not None:
+            if opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence):
+                fence = None
+        elif opened:
+            fence = opened.group(1)
+        elif not line.lstrip().startswith(">"):
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def classify_turn(last_comment: str | None) -> TurnClassType:
-    """A question turn needs both marks of the pin's question message; anything else ends a step
-    (so a comment that only mentions a decision is not a question)."""
-    if (
-        last_comment
-        and _DECISION_LINE.search(last_comment)
-        and _QUESTION_NUMBER.search(last_comment)
-    ):
-        return TurnClassType.QUESTION
-    return TurnClassType.STEP_END
+    """The pin's Body puts the `## Q{n} of {total}` heading first and the `**Decision:**` line after
+    it (`question-message.md:91-111`); both must stand outside any code fence or quote. A decision
+    line before the heading, or only one of the two marks, is a step end. Two or more headings
+    with a decision line after the first are a malformed question turn."""
+    if not last_comment:
+        return TurnClassType.STEP_END
+    text = _outside_fences(last_comment)
+    headings = list(_QUESTION_HEADING.finditer(text))
+    if not headings or not _DECISION_LINE.search(text, headings[0].end()):
+        return TurnClassType.STEP_END
+    return TurnClassType.QUESTION if len(headings) == 1 else TurnClassType.MALFORMED_QUESTION
 
 
 def check_expectation(workflow: WorkflowDefinition, node_id: str, item_id: str) -> CheckExpectation:
@@ -99,24 +135,61 @@ def _order(blocks: Iterable[GraphBlock]) -> list[str]:
     return names
 
 
-def is_route_back(
-    workflow: WorkflowDefinition, kind: str, target: str, merged_gates: Collection[str]
-) -> bool:
-    """True when `target` comes before a gate that already merged, in the kind's graph order."""
+def _gates(blocks: Iterable[GraphBlock]) -> set[str]:
+    found: set[str] = set()
+    for block in blocks:
+        if block.block == "gate" and block.id:
+            found.add(block.id)
+        found |= _gates(block.body)
+    return found
+
+
+def _lane(workflow: WorkflowDefinition, kind: str) -> list[GraphBlock]:
     graph = workflow.kinds.get(kind)
     if graph is None:
         raise LaneRefusedError(f"{kind} is not a kind of the pinned workflow")
-    order = _order(graph.graph)
+    return list(graph.graph)
+
+
+def is_route_back(
+    workflow: WorkflowDefinition, kind: str, target: str, merged_gates: Iterable[str]
+) -> bool:
+    """True when `target` comes before a gate that already merged, in the kind's graph order. A
+    merged gate the kind does not have is refused (ER-09), never ignored."""
+    blocks = _lane(workflow, kind)
+    order = _order(blocks)
+    known = _gates(blocks)
+    merged = tuple(merged_gates)
+    for gate in merged:
+        if gate not in known:
+            raise LaneRefusedError(
+                f"{gate} is not a gate of the {kind} kind of the pinned workflow"
+            )
     if target not in order:
         return False
-    return any(g in order and order.index(target) < order.index(g) for g in merged_gates)
+    return any(order.index(target) < order.index(g) for g in merged)
 
 
-def round_cap_reached(workflow: WorkflowDefinition, node_id: str, taken: int) -> bool:
-    """True when this is more than the node's `loop.max-rounds` times along one edge. A node with
-    no `loop` has no round cap, so this is never true for it."""
+def round_cap_reached(
+    workflow: WorkflowDefinition,
+    node_id: str,
+    round_number: int,
+    extension_rounds: int,
+    looping: bool,
+) -> bool:
+    """The pin's rule: a loop that is going round again asks its owner when `round_number >=
+    max-rounds + extension_rounds`. A node with no `loop` has no round cap, so this is never true
+    for it. `round_number` is 1 for the first round."""
+    if round_number < 1 or extension_rounds < 0:
+        raise LaneRefusedError("a round number is at least 1 and an extension is not negative")
     loop = node_of(workflow, node_id).loop
-    return loop is not None and taken > loop.max_rounds
+    return loop is not None and looping and round_number >= loop.max_rounds + extension_rounds
+
+
+def round_after_route(round_number: int, upstream: bool) -> int:
+    """The round the loop is in after a route: the next one, or the first again when the owner
+    chose `upstream` (escalation.md:37, "the round count restarts on the new input")."""
+    return 1 if upstream else round_number + 1
 
 
 def route_step(
@@ -124,39 +197,49 @@ def route_step(
     kind: str,
     node_id: str,
     result: CheckResult,
-    attempt: int,
-    taken: int,
-    merged_gates: Collection[str],
+    position: StepPosition,
 ) -> StepRoute:
-    """Where a trusted `check.py` result sends the walk. `attempt` counts this run of the step
-    (1 for the first); `taken` counts how often the edge it takes has been taken, this time
-    included; `merged_gates` are the gates of the kind that already merged. The result is
-    trusted already (`trusted_check`): a PASS has an outcome the node declares."""
+    """Where a trusted `check.py` result sends the walk. The result is trusted already
+    (`trusted_check`): a PASS has an outcome the node declares. A PASS that would go past
+    `position.last_node` ends the walk with a W2 stop."""
+    if position.attempt < 1:
+        raise LaneRefusedError("an attempt is counted from 1")
     if result.verdict is CheckVerdictType.FAIL:
-        if attempt >= workflow.defaults.max_attempts:
+        if position.attempt >= workflow.defaults.max_attempts:
             return StepRoute(
                 kind=StepRouteType.ESCALATE,
-                reason=f"{node_id} did not pass in {attempt} runs, the pin's max-attempts",
+                reason=f"{node_id} did not pass in {position.attempt} runs, the pin's max-attempts",
             )
         return StepRoute(kind=StepRouteType.FINDINGS, target=node_id, reason="check.py failed")
     outcome = result.outcome
     target = node_of(workflow, node_id).outcomes.get(outcome or "")
     if outcome is None or target is None:
         raise LaneRefusedError(f"{node_id} has no route for the outcome it was given")
+    order = _order(_lane(workflow, kind))
+    if position.last_node not in order:
+        raise LaneRefusedError(f"{position.last_node} is not a node of the {kind} kind")
     if workflow.nodes[target].type is WorkflowNodeType.STOP:
         return StepRoute(
             kind=StepRouteType.STOP, target=target, reason=f"{node_id} ended with {outcome}"
         )
-    if is_route_back(workflow, kind, target, merged_gates):
+    if is_route_back(workflow, kind, target, position.merged_gates):
         return StepRoute(
             kind=StepRouteType.PERSON,
             target=target,
             reason=f"{node_id} {outcome} goes back to {target} after a gate merged",
         )
-    if round_cap_reached(workflow, node_id, taken):
+    if target in order and order.index(target) > order.index(position.last_node):
+        return StepRoute(
+            kind=StepRouteType.STOP,
+            reason=f"W2 ends after {position.last_node}: {node_id} {outcome} would go on to {target}",
+        )
+    if round_cap_reached(
+        workflow, node_id, position.round_number, position.extension_rounds, position.looping
+    ):
         return StepRoute(
             kind=StepRouteType.ESCALATE,
             target=target,
-            reason=f"{node_id} {outcome} was taken {taken} times, over the pin's max-rounds",
+            reason=f"{node_id} {outcome} would go round again at round {position.round_number}, "
+            "the pin's max-rounds",
         )
     return StepRoute(kind=StepRouteType.ADVANCE, target=target, reason=f"{node_id} {outcome}")

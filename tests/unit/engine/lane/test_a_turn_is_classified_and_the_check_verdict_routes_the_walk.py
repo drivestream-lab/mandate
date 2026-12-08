@@ -14,12 +14,13 @@ from src.engine.lane.step_route_rules import (
     classify_turn,
     findings_for_member,
     is_route_back,
+    round_after_route,
     round_cap_reached,
     route_step,
 )
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
 from src.models.pin_script_models import CheckFinding, CheckResult, CheckVerdictType
-from src.models.step_route_models import StepRouteType, TurnClassType
+from src.models.step_route_models import StepPosition, StepRouteType, TurnClassType
 
 pytestmark = pytest.mark.req("REQ-23")
 
@@ -59,12 +60,47 @@ def _result(node: str, verdict: CheckVerdictType, outcome: str | None) -> CheckR
     )
 
 
+def _at(**changes: object) -> StepPosition:
+    fields: dict[str, object] = {"attempt": 1, "last_node": "spec"} | changes
+    return StepPosition.model_validate(fields)
+
+
+def _go(node: str, outcome: str, **changes: object) -> StepRouteType:
+    return route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), _at(**changes)).kind
+
+
 def _pass(node: str, outcome: str) -> CheckResult:
     return _result(node, CheckVerdictType.PASS, outcome)
 
 
 def test_a_turn_with_the_decision_line_and_the_numbered_heading_is_a_question() -> None:
     assert classify_turn(_QUESTION) is TurnClassType.QUESTION
+
+
+_FENCED = (
+    "I wrote docs/prd/x.md and committed.\n\nFor reference the question I answered:\n"
+    "```markdown\n## Q1 of 3 - Retention\n**Decision:** product-decision - the Senior PM's\n```"
+)
+_TWO = (
+    _QUESTION + "\n## Q3 of 4 — Basis\n\nWhy?\n**Decision:** product-decision — the Senior PM's\n"
+)
+
+
+def test_a_question_quoted_in_a_fence_or_a_quote_in_a_step_end_is_not_a_question() -> None:
+    assert classify_turn(_FENCED) is TurnClassType.STEP_END
+    quoted = "Done.\n> ## Q1 of 3 - x\n> **Decision:** product-decision"
+    assert classify_turn(quoted) is TurnClassType.STEP_END
+    tilde = _FENCED.replace("```markdown", "~~~").replace("\n```", "\n~~~")
+    assert classify_turn(tilde) is TurnClassType.STEP_END
+
+
+def test_the_decision_line_must_come_after_the_heading() -> None:
+    swapped = "**Decision:** product-decision\n\n## Q1 of 3 - Retention\nWhat?"
+    assert classify_turn(swapped) is TurnClassType.STEP_END
+
+
+def test_a_message_with_two_question_headings_is_a_malformed_question() -> None:
+    assert classify_turn(_TWO) is TurnClassType.MALFORMED_QUESTION
 
 
 @pytest.mark.parametrize(
@@ -125,7 +161,7 @@ def test_a_stop_node_and_an_unknown_node_are_refused() -> None:
 def test_every_pm_and_spec_outcome_goes_where_the_pin_sends_it(
     node: str, outcome: str, target: str
 ) -> None:
-    route = route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), 1, 1, frozenset())
+    route = route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), _at())
     assert (route.kind, route.target) == (StepRouteType.ADVANCE, target)
 
 
@@ -144,7 +180,7 @@ def test_every_pm_and_spec_outcome_goes_where_the_pin_sends_it(
     ],
 )
 def test_an_outcome_the_pin_sends_to_a_stop_ends_the_walk(node: str, outcome: str) -> None:
-    route = route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), 1, 1, frozenset())
+    route = route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), _at())
     assert route.kind is StepRouteType.STOP
 
 
@@ -155,15 +191,16 @@ def test_an_outcome_the_pin_sends_to_a_stop_ends_the_walk(node: str, outcome: st
 def test_a_route_back_into_write_prd_after_the_prd_gate_merged_stops_with_a_person(
     node: str, outcome: str
 ) -> None:
-    merged = frozenset({"prd"})
-    route = route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), 1, 1, merged)
+    route = route_step(
+        _WORKFLOW, _KIND, node, _pass(node, outcome), _at(merged_gates=frozenset({"prd"}))
+    )
     assert route.kind is StepRouteType.PERSON
     assert route.target == "write-prd"
 
 
 def test_the_same_routes_before_the_gate_merged_are_ordinary() -> None:
     for node, outcome in (("ground-prd", "findings"), ("review-spec", "product")):
-        route = route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), 1, 1, frozenset())
+        route = route_step(_WORKFLOW, _KIND, node, _pass(node, outcome), _at())
         assert route.kind is StepRouteType.ADVANCE
 
 
@@ -187,45 +224,104 @@ def test_a_failed_check_goes_back_to_the_member_until_the_attempt_limit(
     attempt: int, kind: str
 ) -> None:
     result = _result("write-prd", CheckVerdictType.FAIL, None)
-    route = route_step(_WORKFLOW, _KIND, "write-prd", result, attempt, 1, frozenset())
+    route = route_step(_WORKFLOW, _KIND, "write-prd", result, _at(attempt=attempt))
     assert route.kind.value == kind
     assert _WORKFLOW.defaults.max_attempts == 3
 
 
-@pytest.mark.parametrize(("taken", "kind"), [(5, "advance"), (6, "escalate")])
-def test_a_node_with_a_loop_is_capped_by_its_max_rounds(taken: int, kind: str) -> None:
-    assert _WORKFLOW.nodes["review-spec"].loop is not None
-    route = route_step(
-        _WORKFLOW, _KIND, "review-spec", _pass("review-spec", "findings"), 1, taken, frozenset()
+@pytest.mark.parametrize("attempt", [0, -1])
+def test_an_attempt_is_counted_from_one(attempt: int) -> None:
+    result = _result("write-prd", CheckVerdictType.FAIL, None)
+    with pytest.raises(LaneRefusedError):
+        route_step(_WORKFLOW, _KIND, "write-prd", result, _at(attempt=attempt))
+
+
+@pytest.mark.parametrize(
+    ("round_number", "extension", "looping", "kind"),
+    [
+        (4, 0, True, "advance"),
+        (5, 0, True, "escalate"),
+        (6, 0, True, "escalate"),
+        (5, 0, False, "advance"),
+        (5, 2, True, "advance"),
+        (6, 2, True, "advance"),
+        (7, 2, True, "escalate"),
+    ],
+)
+def test_a_loop_asks_its_owner_when_it_would_go_round_again_at_the_cap(
+    round_number: int, extension: int, looping: bool, kind: str
+) -> None:
+    loop = _WORKFLOW.nodes["review-spec"].loop
+    assert loop is not None
+    assert loop.max_rounds == 5
+    got = _go(
+        "review-spec", "findings", round_number=round_number, extension_rounds=extension,
+        looping=looping,
+    )  # fmt: skip
+    assert got.value == kind
+
+
+def test_the_round_count_restarts_after_an_upstream_route() -> None:
+    assert round_after_route(5, upstream=False) == 6
+    assert round_after_route(5, upstream=True) == 1
+    restarted = round_after_route(5, upstream=True)
+    assert _go("review-spec", "findings", round_number=restarted, looping=True) is (
+        StepRouteType.ADVANCE
     )
-    assert route.kind.value == kind
+
+
+@pytest.mark.parametrize(("round_number", "extension"), [(0, 0), (1, -1)])
+def test_a_round_below_one_or_a_negative_extension_is_refused(
+    round_number: int, extension: int
+) -> None:
+    with pytest.raises(LaneRefusedError):
+        round_cap_reached(_WORKFLOW, "review-spec", round_number, extension, True)
 
 
 def test_a_node_with_no_loop_is_capped_only_by_the_visit_cap() -> None:
     no_loop = [n for n, v in _WORKFLOW.nodes.items() if v.validator and v.loop is None]
     assert "write-spec" in no_loop
     for node in no_loop:
-        assert not round_cap_reached(_WORKFLOW, node, 10_000)
-    route = route_step(
-        _WORKFLOW, _KIND, "ground-prd", _pass("ground-prd", "needs-input"), 1, 10_000, frozenset()
+        assert not round_cap_reached(_WORKFLOW, node, 10_000, 0, True)
+    assert _go("ground-prd", "needs-input", round_number=10_000, looping=True) is (
+        StepRouteType.ADVANCE
     )
-    assert route.kind is StepRouteType.ADVANCE
     assert visit_cap(_CONTRACT, _WORKFLOW, 5) > 5
 
 
 def test_a_pass_without_an_outcome_the_node_declares_is_refused() -> None:
+    for outcome in ("nonsense", None):
+        result = _result("write-prd", CheckVerdictType.PASS, outcome)
+        with pytest.raises(LaneRefusedError):
+            route_step(_WORKFLOW, _KIND, "write-prd", result, _at())
+
+
+def test_the_prd_gate_passes_to_grounding_and_a_failed_gate_stops() -> None:
+    assert _go("prd", "pass") is StepRouteType.ADVANCE
+    assert _go("prd", "failed") is StepRouteType.STOP
+
+
+def test_the_spec_gate_ends_the_w2_walk_and_a_failed_gate_stops() -> None:
+    route = route_step(_WORKFLOW, _KIND, "spec", _pass("spec", "pass"), _at())
+    assert route.kind is StepRouteType.STOP
+    assert route.target is None
+    assert "W2 ends after spec" in route.reason
+    assert _go("spec", "failed") is StepRouteType.STOP
+    assert _go("spec", "pass", last_node="build-wave") is StepRouteType.ADVANCE
+
+
+def test_a_last_node_that_is_not_in_the_lane_is_refused() -> None:
     with pytest.raises(LaneRefusedError):
-        route_step(_WORKFLOW, _KIND, "write-prd", _pass("write-prd", "nonsense"), 1, 1, frozenset())
+        route_step(_WORKFLOW, _KIND, "prd", _pass("prd", "pass"), _at(last_node="nowhere"))
+
+
+@pytest.mark.parametrize("merged", [{"PRD"}, {"nonexistent-gate", "prd"}, {"write-prd"}])
+def test_a_merged_gate_the_kind_does_not_have_is_refused_not_ignored(merged: set[str]) -> None:
     with pytest.raises(LaneRefusedError):
         route_step(
-            _WORKFLOW,
-            _KIND,
-            "write-prd",
-            _result("write-prd", CheckVerdictType.PASS, None),
-            1,
-            1,
-            frozenset(),
-        )
+            _WORKFLOW, _KIND, "ground-prd", _pass("ground-prd", "findings"),
+            _at(merged_gates=frozenset(merged)),
+        )  # fmt: skip
 
 
 def test_findings_go_back_as_capped_text_quoted_in_a_fence_the_text_cannot_close() -> None:

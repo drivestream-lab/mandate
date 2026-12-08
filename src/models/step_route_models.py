@@ -10,6 +10,8 @@ class TurnClassType(StrEnum):
 
     QUESTION = "question"
     """Runs no check and counts no attempt; it goes to the question router."""
+    MALFORMED_QUESTION = "malformed-question"
+    """Two or more questions in one message: a failed run, sent back as a failed attempt."""
     STEP_END = "step-end"
     """The forge commits, then `check.py` judges the commit."""
 
@@ -33,3 +35,19 @@ class StepRoute(BaseModel):
     kind: StepRouteType
     target: str | None = Field(default=None, description="The node to go to, for ADVANCE and STOP")
     reason: str
+
+
+class StepPosition(BaseModel):
+    """Where the item is when `check.py` has judged a step: what the pin's rules need besides the
+    result. Counts start at 1."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    attempt: int = Field(description="This run of the step, 1 for the first")
+    round_number: int = Field(default=1, description="The loop's round, 1 for the first")
+    extension_rounds: int = Field(default=0, description="Extra rounds the owner granted, once")
+    looping: bool = Field(
+        default=False, description="The judged outcome sends the loop round again (the pin's judge)"
+    )
+    merged_gates: frozenset[str] = frozenset()
+    last_node: str = Field(description="The last node the lane may run; policy decides it")

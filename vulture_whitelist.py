@@ -36,3 +36,6 @@ _.findings_for_member  # step_route_rules: tests only; owner W2-R4b
 _.route_step  # step_route_rules: tests only; owner W2-R4b
 _.StepRouteType  # step_route_models: tests only; owner W2-R4b
 _.TurnClassType  # step_route_models: tests only; owner W2-R4b
+_.round_after_route  # step_route_rules: tests only; owner W2-R4b (the round count the next run is in)
+_.StepPosition  # step_route_models: tests only; owner W2-R4b
+_.MALFORMED_QUESTION  # step_route_models TurnClassType: tests only; owner W2-R4b

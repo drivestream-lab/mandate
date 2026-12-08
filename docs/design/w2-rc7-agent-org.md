@@ -117,6 +117,8 @@ When a member's turn ends, Mandate first classifies it:
 
 Rules on `check.py`'s result: `outcome` is trusted only when `verdict` is PASS with exit 0; FAIL must come with exit 1. Any other pairing, exit 2, non-JSON, `schema_version` not 1, or `node`, `id`, `kind` or `validator` not what the node declares: stop (ER-09). `outcome` must be a key of the node's `outcomes`. On FAIL the findings go back to the member as untrusted text (capped, quoted as data) within the step's attempt limit. A step with no `validator:` is refused.
 
+`max-attempts` is read as the number of runs in all, the stricter reading of "retried at most max-attempts times" (workflow.yaml:12-14): the step escalates when its third run fails. A message with two or more `Q{n}` headings is "a failed run" (`question-message.md` rule 2) and goes back to the member as a failed attempt.
+
 ### 5.2 Questions
 
 The pin's question protocol is a conversation (`question-message.md` § Asking): the full body in the reply, then end the turn; one question per turn; the answer comes back in chat.
