@@ -130,3 +130,17 @@ def test_a_lock_made_from_another_contract_is_refused() -> None:
     text = '{"contract": "other", "generated_from": [], "profiles": {}}'
     with pytest.raises(ValueError):
         parse_lock(text, PIN.contract)
+
+
+@pytest.mark.req("REQ-27")
+@pytest.mark.req("REQ-29")
+@pytest.mark.req("REQ-30")
+def test_a_gate_whose_check_at_the_facts_head_does_not_pass_or_is_for_another_item_fails() -> None:
+    from src.models.pin_script_models import CheckVerdictType
+    from tests.unit.engine.gates.merge_gate_support import check
+
+    assert GateConditionType.FACTS_HEAD in failed(
+        facts(facts_check=check(verdict=CheckVerdictType.FAIL))
+    )
+    assert GateConditionType.FACTS_HEAD in failed(facts(facts_check=check(node="spec")))
+    assert GateConditionType.FACTS_HEAD in failed(facts(facts_check=None))
