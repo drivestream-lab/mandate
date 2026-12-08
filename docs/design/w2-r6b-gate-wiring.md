@@ -1,6 +1,6 @@
 # Design note: W2-R6b, wiring the rc.7 merge gate
 
-Status: revision 2 after challenger review 6233606806 on 0421429 (ten findings, mapped in section 10). KD decided the threshold question (8 Dec, 3.13; scope is the lead's reading). Revision 3 after review 6233670429 (five items, section 11). Pending KD: test 28 (3.14). Task W2-R6b of INIT-MANDATE-001, second slice of plan row W2-R6 (prd gate).
+Status: revision 2 after challenger review 6233606806 on 0421429 (ten findings, mapped in section 10). KD decided the threshold question (8 Dec, 3.13; scope is the lead's reading). Revision 3 after review 6233670429 (five items, section 11). Nothing pending KD (test 28 decided, 3.14). Task W2-R6b of INIT-MANDATE-001, second slice of plan row W2-R6 (prd gate).
 Spec: `docs/design/w2-rc7-agent-org.md` sections 5.4, 5.5, 7, 8, 10, 11. Pin: prayog-skills `v3.0.0-rc.7` (`7a1dd09`).
 Base: `origin/develop` at `b08b3be`. R6a (#84) landed the pure rules; this note is its "Switch-over for R6b" list made concrete.
 
@@ -197,7 +197,7 @@ Protected path note: `tests/journeys/` is a protected path (PL-16). The PR body 
 | 25 | `a_recorded_no_fails_the_next_downstream_merge_until_decided_again` | Delete: non-merge decisions are purged (design 8) and 5.5 has no counterpart. |
 | 26 | `another_holders_approve_does_not_lift_the_no_of_the_decisions_holder` | Delete: same reason as 25. |
 | 27 | prd_gate_readiness: `only_the_promoted_prd_with_every_blocking_question_answered_passes` | Rewrite: `check.py prd` at H judges `unpromoted-prd`, `unanswered-blocking-question`, `promote-without-readiness` (`prd_gate.py` header): FAIL ends the gate with no drop and no sign entry; PASS proceeds. |
-| 28 | `a_question_record_that_is_malformed_is_refused_and_nothing_is_recorded` | **Pending KD.** `prd_gate.py:55-58` reads `questions.md` through `prayog_manifest.question_blocks` (`prayog_manifest.py:385-395`), a lenient regex: a malformed block, or a `blocks:` field written another way, is skipped silently, and a missing `questions.md` passes. So `check.py prd` does not give the test's protection. Option A: a declared Mandate override (added to the design 7 table with the pin rule it departs from) keeps a strict check of the question log at the gate: Mandate parses `docs/readiness/{id}/questions.md` at H and refuses on a malformed block or a missing log where readiness exists; the test is rewritten around it. Option B: accept the pin's lenient reading and delete the test as a lost protection, recorded in as-built. Recommendation: A, because an unanswered blocking question the pin skips is a quiet way through the gate and the override is small (one pure parse). The note is updated to KD's answer before code; until then the code PR does not touch this row. |
+| 28 | `a_question_record_that_is_malformed_is_refused_and_nothing_is_recorded` | **Delete, KD's decision (8 Dec): accept the pin.** `prd_gate.py:55-58` reads `questions.md` through `prayog_manifest.question_blocks` (`prayog_manifest.py:385-395`), a lenient regex, so `check.py prd` skips a malformed block and passes a missing log. Mandate keeps no strict question-log check at the gate (no declared override): `check.py` judges, the pinned skills are the source of truth, and `ask.py record` is what writes the log. The test is deleted as an accepted lost protection, recorded in as-built with that reason. |
 | 29 | `facts_recorded_for_another_initiative_never_satisfy_this_gate` | Rewrite: no ledger facts exist any more; the equivalent is that a `check.py` result whose `id` is not this item's is refused (5.1 mismatch rule), and a gate for item B is never signed by a decision on item A (sign step 4 reads the entry for this item and H). |
 
 New journeys in R6b: a returned-head case that also covers the process-restart resume (a sign resumed after a push restarts at step 1, with the `restarted` entry asserted); the gate-detection cases (a person's branch fails with "no single gate"); a prd gate sign with a drop (readiness folder) followed by the merge after the window; a threshold case (3.13) is unit only.
@@ -257,7 +257,7 @@ Not R6b, because something live still holds them:
 5. **Sandbox state.** The journeys assert the sandbox REVIEWERS and labels match the pin and stop if not (3.14); if they do not, R6b stops and reports rather than falling back.
 6. **Ledger entry per evaluation.** Kept (the lead's decision): the full reason list goes in the ledger because the status description is 140 characters.
 7. **REVIEWERS thresholds: decided by KD, 8 Dec.** A blocking line with `threshold` above 1 fails by name (3.13); the scope (lines the PR touches) is the lead's reading, for KD to confirm.
-8. **Test 28, the strict question log: pending KD** (3.14 row 28, options A and B, recommendation A).
+8. **Test 28, the strict question log: decided by KD, 8 Dec: accept the pin (option B).** The test is deleted as an accepted lost protection; as-built records the reason (skill beats plan; `ask.py` writes the log; `check.py` judges).
 
 ## 10. Review findings of 6233606806, mapped
 
@@ -282,6 +282,6 @@ Not R6b, because something live still holds them:
 | 1 `resume_point` takes the push scan; returned head restarts | 3.4 step 0, section 6 row "push after the Approve" |
 | 2 push times from `created_at` of issue events, not commit dates; deleted, restored, reopened; unknown types fail closed; line 26 corrected | 3.7 binding 2, section 2 last sentence |
 | 3 decision entry records `superseded_id` and the drop list; sign refuses on a difference | 3.6, 3.4 steps 2 and 4, 3.12 |
-| 4 test 28 strict question log, pending KD with options A and B | 3.14 row 28, section 9 item 8 |
+| 4 test 28 strict question log: KD accepted the pin, test deleted | 3.14 row 28, section 9 item 8 |
 | 5 test 8 one entry per evaluation; once-key for concurrent signs; named condition `approve-revived` | 3.14 row 8, 3.4 step 4, 3.7 |
 | Threshold scope as the lead's reading | 3.13, section 9 item 7 |
