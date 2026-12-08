@@ -8,8 +8,8 @@ success the facts are read again and a success that no longer holds is withdrawn
 writes to GitHub except its own status, and the ledger only records each evaluation. What to post
 is decided by the pure rules in src/engine/gates; this service reads and posts.
 
-recheck_open_gates runs the same evaluation over every open pull request into a governed branch,
-so a retarget, a reopened pull request or a shared head is answered without waiting for events.
+Each evaluation resolves its own item and pin from the ledger, so one call per open pull request
+is a recheck; no all-pull-request sweep exists (none is scheduled).
 """
 
 from typing import Protocol
