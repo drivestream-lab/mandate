@@ -111,13 +111,14 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         await paperclip.update_agent(
             coordinator, UpdateAgentRequest(adapter_config={"command": "false"})
         )
-        # The coordinator persona reports to the board; someone hangs it under another member.
+        # The coordinator persona reports to the board; someone hangs it under the relay (any member
+        # of the tree would be a cycle, which Paperclip refuses).
         org_head = ids["delivery-coordinator.coordinator"]
         head_before = before["delivery-coordinator.coordinator"]
         assert head_before is not None and head_before.reports_to is None
-        await paperclip.update_agent(org_head, UpdateAgentRequest(reports_to=builder))
+        await paperclip.update_agent(org_head, UpdateAgentRequest(reports_to=coordinator))
         moved = await paperclip.agent(org_head)
-        assert moved is not None and moved.reports_to == builder
+        assert moved is not None and moved.reports_to == coordinator
 
         # Registering again repairs all of it, in place: the same agents, the same ids.
         again, runs = await service.register(request, _HOLDER)
