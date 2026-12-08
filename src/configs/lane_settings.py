@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from src.configs.base_settings import BaseSettings
 
@@ -22,10 +22,17 @@ class LaneSettings(BaseSettings):
     step_timeout_seconds: int = Field(
         default=3600, ge=1, description="How long an agent has to finish a step: the stall window"
     )
+    block_timeout_seconds: int = Field(
+        default=10_800,
+        ge=1,
+        description="The block activity's start-to-close timeout, and so the longest one block can "
+        "hold a desk",
+    )
     desk_margin_seconds: int = Field(
         default=300,
         ge=0,
-        description="Margin added to step_timeout_seconds: how long a step waits for a busy desk",
+        description="Margin on top of the block timeout: how long an item waits for a busy desk, "
+        "and how much of the block timeout a step's own timeout must leave free",
     )
     desk_retry_seconds: float = Field(default=2.0, gt=0, description="Pause between desk retries")
     poll_seconds: float = Field(default=2.0, gt=0, description="How often Paperclip is read")
@@ -44,3 +51,16 @@ class LaneSettings(BaseSettings):
     )
     stamp_profile: str = Field(default="mandate", min_length=1)
     stamp_models: tuple[str, ...] = Field(default=("claude-haiku-5-5",), min_length=1)
+
+    @model_validator(mode="after")
+    def _a_step_fits_inside_its_block(self) -> "LaneSettings":
+        """ER-09: a step that may run longer than its block's timeout would be cut off by Temporal
+        (and fail with its timeout, not a named reason), so the process does not start."""
+        if self.step_timeout_seconds + self.desk_margin_seconds > self.block_timeout_seconds:
+            raise ValueError(
+                f"LANE_STEP_TIMEOUT_SECONDS ({self.step_timeout_seconds}) plus "
+                f"LANE_DESK_MARGIN_SECONDS ({self.desk_margin_seconds}) does not fit inside "
+                f"LANE_BLOCK_TIMEOUT_SECONDS ({self.block_timeout_seconds}): raise the block "
+                "timeout or lower the step timeout"
+            )
+        return self

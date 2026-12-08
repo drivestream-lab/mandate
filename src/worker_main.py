@@ -27,6 +27,7 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
+from src.engine.fleet.desk_rules import DeskBusyError
 from src.business_services.fleet.coordinator_binding_service import CoordinatorBindingService
 from src.business_services.lane.lane_service import LaneService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
@@ -83,9 +84,11 @@ async def lane_begin_block(payload: LaneStateInput) -> LaneBlockResult:
 
 
 async def lane_run_block(payload: LaneRunInput) -> LaneStateResult:
-    return LaneStateResult(
-        state=await with_heartbeat(provide_service(LaneService).run_block(payload.plan))
-    )
+    try:
+        state = await with_heartbeat(provide_service(LaneService).run_block(payload.plan))
+    except DeskBusyError as busy:
+        return LaneStateResult(state=payload.plan.state, desk_busy=str(busy) or "desk busy")
+    return LaneStateResult(state=state)
 
 
 async def lane_fail(payload: LaneFailInput) -> LaneFailResult:

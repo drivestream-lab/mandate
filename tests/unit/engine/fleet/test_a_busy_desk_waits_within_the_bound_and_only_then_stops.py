@@ -12,7 +12,7 @@ from src.infra_services.desk_service import DeskError
 
 pytestmark = pytest.mark.req("REQ-23")
 
-_BOUND = 3_900.0
+_LIMIT = 3_900.0
 
 
 @pytest.mark.parametrize("refusal", list(DeskRefusalType))
@@ -26,20 +26,20 @@ def test_a_git_failure_is_transient_and_a_missing_configuration_is_not() -> None
 
 
 def test_a_busy_desk_within_the_bound_waits() -> None:
-    assert desk_wait_decision(True, 0, _BOUND) is DeskWaitType.WAIT
-    assert desk_wait_decision(True, _BOUND - 1, _BOUND) is DeskWaitType.WAIT
+    assert desk_wait_decision(True, 0, _LIMIT) is DeskWaitType.WAIT
+    assert desk_wait_decision(True, _LIMIT - 1, _LIMIT) is DeskWaitType.WAIT
 
 
 def test_a_transient_git_error_waits_the_same_way() -> None:
     transient = DeskError("git fetch failed: x").transient
-    assert desk_wait_decision(transient, 10, _BOUND) is DeskWaitType.WAIT
+    assert desk_wait_decision(transient, 10, _LIMIT) is DeskWaitType.WAIT
 
 
 def test_a_desk_busy_past_the_bound_stops_with_the_busy_reason() -> None:
-    assert desk_wait_decision(True, _BOUND, _BOUND) is DeskWaitType.STOP_BUSY
+    assert desk_wait_decision(True, _LIMIT, _LIMIT) is DeskWaitType.STOP_BUSY
 
 
-@pytest.mark.parametrize("waited", [0, _BOUND * 2])
+@pytest.mark.parametrize("waited", [0, _LIMIT * 2])
 def test_a_permanent_refusal_stops_at_once(waited: float) -> None:
     permanent = DeskRefusalType.BAD_BRANCH.transient
-    assert desk_wait_decision(permanent, waited, _BOUND) is DeskWaitType.STOP_REFUSED
+    assert desk_wait_decision(permanent, waited, _LIMIT) is DeskWaitType.STOP_REFUSED

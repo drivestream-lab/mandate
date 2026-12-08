@@ -112,10 +112,9 @@ from src.engine.lane.policy_rules import (
 )
 from src.business_services.lane.pin_scripts import PinScripts, PinScriptsError
 from src.engine.fleet.desk_rules import (
+    DeskBusyError,
     DeskKindType,
     DeskRefusedError,
-    DeskWaitType,
-    desk_wait_decision,
     work_branch,
 )
 from src.infra_services.desk_service import DeskError, DeskService, NodeDesk
@@ -142,6 +141,7 @@ from src.models.gate_models import PullRequestRef, UntrustedItem, UntrustedSourc
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     MAX_HISTORY,
+    BlockClock,
     BlockPlan,
     DecisionContext,
     DecisionOutcomeType,
@@ -374,7 +374,7 @@ class LaneService(BaseBusinessService):
         node = _node(pin, state.node)
         point = self._point(node, state)
         if point is None:
-            return BlockPlan(node=state.node, point=None, state=state)
+            return BlockPlan(node=state.node, point=None, state=state, clock=self._clock())
         ctx = await self._context(pin, state, point)
         notice = await self._decisions.post_notice(
             ctx,
@@ -391,6 +391,15 @@ class LaneService(BaseBusinessService):
             notice=notice,
             window_ends_at=ends.astimezone(UTC).isoformat(),
             state=state,
+            clock=self._clock(),
+        )
+
+    def _clock(self) -> BlockClock:
+        settings = self._settings
+        return BlockClock(
+            block_timeout_seconds=settings.block_timeout_seconds,
+            desk_retry_seconds=settings.desk_retry_seconds,
+            desk_limit_seconds=settings.block_timeout_seconds + settings.desk_margin_seconds,
         )
 
     async def run_block(self, plan: BlockPlan) -> LaneState:
@@ -569,39 +578,28 @@ class LaneService(BaseBusinessService):
         return await self._advance(moved, route.target or "", result.outcome or "")
 
     async def _desk_when_free(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
-        """The prepare, waited for while the desk is busy or a git command fails (transient), inside
-        this block, so the wait spends none of the activity's retries. Another step can hold the
-        desk for as long as a step may run, so the bound is `step_timeout_seconds` plus
-        `desk_margin_seconds`; past it nothing can still be holding it and the item stops with a
-        named reason for a person. A permanent refusal stops at once (`desk_wait_decision`)."""
+        """The prepare, once. A busy desk or a failing git command (transient) is `DeskBusyError`:
+        nothing ran, the block returns at once and the workflow waits with a durable timer (so the
+        wait spends no activity attempt and survives a worker restart). A permanent refusal is
+        raised as it is and stops the item. The longest a desk can be held is one block's activity
+        timeout (`block_timeout_seconds`): the prepare lock below is an `async with`, released when
+        the activity ends or is cancelled, and a step's own timeout must fit inside it (settings
+        refuse to load otherwise)."""
         token = await self._forge_github.installation_token()
-        loop = asyncio.get_running_loop()
-        began = loop.time()
-        bound = self._settings.step_timeout_seconds + self._settings.desk_margin_seconds
-        while True:
-            try:
-                async with self._prepares:
-                    return await self._desks.prepare_node_desk(
-                        pin.contract, pin.workflow, state.node, state.kind, state.initiative_id,
-                        state.programme, self._forge_github.owner, state.meta_repo,
-                        state.meta_repo, self._settings.base_branch, token,
-                    )  # fmt: skip
-            except (DeskRefusedError, DeskError) as error:
-                transient = (
-                    error.refusal.transient
-                    if isinstance(error, DeskRefusedError)
-                    else error.transient
-                )
-                match desk_wait_decision(transient, loop.time() - began, bound):
-                    case DeskWaitType.STOP_REFUSED:
-                        raise
-                    case DeskWaitType.STOP_BUSY:
-                        raise LaneRefusedError(
-                            f"the desk stayed busy for {bound} seconds, longer than a step can "
-                            f"hold it: a person must look at it ({error})"
-                        ) from error
-                    case DeskWaitType.WAIT:
-                        await asyncio.sleep(self._settings.desk_retry_seconds)
+        try:
+            async with self._prepares:
+                return await self._desks.prepare_node_desk(
+                    pin.contract, pin.workflow, state.node, state.kind, state.initiative_id,
+                    state.programme, self._forge_github.owner, state.meta_repo,
+                    state.meta_repo, self._settings.base_branch, token,
+                )  # fmt: skip
+        except (DeskRefusedError, DeskError) as error:
+            transient = (
+                error.refusal.transient if isinstance(error, DeskRefusedError) else error.transient
+            )
+            if not transient:
+                raise
+            raise DeskBusyError(str(error)) from error
 
     async def _prepare_desk(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
         """The desk of the node on the item's work branch. Prepares are serialised: two never race

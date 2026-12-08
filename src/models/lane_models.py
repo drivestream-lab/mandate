@@ -208,6 +208,16 @@ class LaneState(_Frozen):
     history: tuple[str, ...] = ()
 
 
+class BlockClock(_Frozen):
+    """The times of a block, from Mandate's settings, for the workflow (which reads no settings):
+    the block activity's timeout (the longest one block can hold a desk), the pause between desk
+    retries, and the total wait for a busy desk (the block timeout plus a margin)."""
+
+    block_timeout_seconds: int
+    desk_retry_seconds: float
+    desk_limit_seconds: int
+
+
 class BlockPlan(_Frozen):
     """What begin_block decided: the node, whether a person is given a window, and when it ends."""
 
@@ -216,6 +226,7 @@ class BlockPlan(_Frozen):
     notice: NoticePosted | None = None
     window_ends_at: str | None = None
     state: LaneState
+    clock: BlockClock
 
 
 class WorkItemView(_Frozen):

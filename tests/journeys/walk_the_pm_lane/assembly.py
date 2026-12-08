@@ -11,6 +11,7 @@ from temporalio.client import Client
 from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
+from src.engine.fleet.desk_rules import DeskBusyError
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.lane.forge_service import ForgeService
@@ -177,7 +178,11 @@ def _activities(service: LaneService) -> list[Callable[..., Awaitable[ActivityOu
 
     @activity.defn(name=ActivityNameType.LANE_RUN_BLOCK.value)
     async def run(payload: LaneRunInput) -> LaneStateResult:
-        return LaneStateResult(state=await with_heartbeat(service.run_block(payload.plan)))
+        try:
+            state = await with_heartbeat(service.run_block(payload.plan))
+        except DeskBusyError as busy:
+            return LaneStateResult(state=payload.plan.state, desk_busy=str(busy) or "desk busy")
+        return LaneStateResult(state=state)
 
     @activity.defn(name=ActivityNameType.LANE_HOLD_RELEASED.value)
     async def released(payload: LaneStateInput) -> LaneReleasedResult:

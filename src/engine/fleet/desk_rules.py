@@ -55,13 +55,20 @@ class DeskWaitType(StrEnum):
 
 
 def desk_wait_decision(
-    transient: bool, waited_seconds: float, bound_seconds: float
+    transient: bool, waited_seconds: float, limit_seconds: float
 ) -> DeskWaitType:
-    """What a step does when its desk could not be prepared. The bound is how long a desk can
-    legitimately be held: a step's timeout plus a margin (both settings)."""
+    """What an item does when a block could not get its desk. The limit is how long a desk can
+    legitimately be held plus a margin: one block's own activity timeout, which ends any hold (the
+    prepare lock is released when the activity ends or is cancelled), plus `desk_margin_seconds`."""
     if not transient:
         return DeskWaitType.STOP_REFUSED
-    return DeskWaitType.WAIT if waited_seconds < bound_seconds else DeskWaitType.STOP_BUSY
+    return DeskWaitType.WAIT if waited_seconds < limit_seconds else DeskWaitType.STOP_BUSY
+
+
+class DeskBusyError(Exception):
+    """A block could not start because its desk is busy or a git command on it failed (transient):
+    nothing ran. The block's activity returns it as a result; the workflow waits and runs it again.
+    """
 
 
 class DeskRefusedError(Exception):

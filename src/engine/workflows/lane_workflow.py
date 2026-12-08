@@ -17,6 +17,7 @@ from temporalio.exceptions import ActivityError
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel, ConfigDict
 
+    from src.engine.fleet.desk_rules import DeskWaitType, desk_wait_decision
     from src.models.lane_models import LaneState, LaneStatusType, NewWorkItemRequest
     from src.models.workflow_activity_models import (
         ActivityNameType,
@@ -31,7 +32,6 @@ with workflow.unsafe.imports_passed_through():
     )
 
 _SHORT = timedelta(minutes=5)
-_STEP = timedelta(hours=3)
 _HOLD_POLL = timedelta(seconds=5)
 _HOLD_POLL_MAX = timedelta(seconds=60)
 _MERGE_POLL_MAX = timedelta(seconds=15)
@@ -123,16 +123,40 @@ class LaneWorkflow:
             remaining = datetime.fromisoformat(plan.window_ends_at) - workflow.now()
             if remaining > timedelta(0):
                 await workflow.sleep(remaining)
-        state = (
-            await workflow.execute_activity(
+        clock = plan.clock
+        waited = 0.0
+        while True:
+            ran = await workflow.execute_activity(
                 ActivityNameType.LANE_RUN_BLOCK.value,
                 LaneRunInput(plan=plan),
                 result_type=LaneStateResult,
-                start_to_close_timeout=_STEP,
+                start_to_close_timeout=timedelta(seconds=clock.block_timeout_seconds),
                 heartbeat_timeout=_HEARTBEAT,
                 retry_policy=_RETRIES,
             )
-        ).state
+            if ran.desk_busy is None:
+                break
+            # The block's desk was busy and nothing ran: wait on a durable timer (a restarted worker
+            # resumes it) and run the block again, without spending an attempt, until no step can
+            # still be holding the desk.
+            if desk_wait_decision(True, waited, clock.desk_limit_seconds) is DeskWaitType.STOP_BUSY:
+                reason = (
+                    f"stop: the desk stayed busy for {int(waited)} seconds, longer than a block "
+                    f"can hold it ({ran.desk_busy}); a person must look at it"
+                )
+                await workflow.execute_activity(
+                    ActivityNameType.LANE_FAIL.value,
+                    LaneFailInput(work_item_id=start.work_item_id, reason=reason),
+                    result_type=LaneFailResult,
+                    start_to_close_timeout=_SHORT,
+                    retry_policy=_RETRIES,
+                )
+                return state.model_copy(
+                    update={"status": LaneStatusType.FAILED, "waiting_reason": reason}
+                )
+            await workflow.sleep(clock.desk_retry_seconds)
+            waited += clock.desk_retry_seconds
+        state = ran.state
         if state.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
             return state
         workflow.continue_as_new(LaneInput(work_item_id=state.work_item_id, state=state))
