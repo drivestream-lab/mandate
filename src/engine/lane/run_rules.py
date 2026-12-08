@@ -6,11 +6,13 @@ the step window passes, a step whose runs all failed ended as a failed run (Pape
 restarting a run that died); otherwise the agent stalled.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from src.engine.lane.turn_rules import comment_of_this_turn
 from src.models.lane_models import StepEndType
-from src.models.paperclip_models import PaperclipRunRecord, RunStatusType
+from src.models.paperclip_models import PaperclipComment, PaperclipRunRecord, RunStatusType
 
 FAILED_RUNS = frozenset(
     {
@@ -23,6 +25,9 @@ FAILED_RUNS = frozenset(
 ACTIVE_RUNS = frozenset(
     {RunStatusType.QUEUED, RunStatusType.RUNNING, RunStatusType.SCHEDULED_RETRY}
 )
+NO_RESULT_CODE = "native_finalization_missing"
+"""How Paperclip names a run whose session stopped in chat with no completion result: the way an
+agent that asked a question and waits ends its turn. Not a crash."""
 RECOVERY_LEVELS = 2
 """Recoveries of a failed run inside one step: wake again, then a fresh session."""
 
@@ -55,13 +60,42 @@ def is_active(runs: list[PaperclipRunRecord]) -> bool:
     return any(r.status in ACTIVE_RUNS for r in runs)
 
 
-def recovery_for(runs: list[PaperclipRunRecord], recovered: frozenset[str]) -> Recovery | None:
+def ended_without_result(run: PaperclipRunRecord) -> bool:
+    """Whether Paperclip ended the run as failed only because the session returned no result."""
+    return run.status is RunStatusType.FAILED and (
+        run.error_code == NO_RESULT_CODE or NO_RESULT_CODE in (run.error or "")
+    )
+
+
+def turn_ending_runs(
+    runs: Sequence[PaperclipRunRecord], comments: Sequence[PaperclipComment], asker: str
+) -> list[PaperclipRunRecord]:
+    """The runs that ended a turn of the asker: a succeeded run, or a run Paperclip failed for
+    returning no result in which the asker posted a comment. Such a run is a turn end to be read,
+    not a failed run; a failed run that posted nothing stays failed."""
+    return [
+        r
+        for r in runs
+        if r.status is RunStatusType.SUCCEEDED
+        or (
+            ended_without_result(r)
+            and comment_of_this_turn(comments, asker, r.started_at) is not None
+        )
+    ]
+
+
+def recovery_for(
+    runs: list[PaperclipRunRecord],
+    recovered: frozenset[str],
+    turn_ends: frozenset[str] = frozenset(),
+) -> Recovery | None:
     """The recovery the newest run needs, or None: no run, a run still going, a newest run that
-    did not fail, or one already recovered (its next run is awaited)."""
+    did not fail or ended a turn (`turn_ends`), or one already recovered (its next run is
+    awaited)."""
     latest = latest_run(runs)
     if latest is None or is_active(runs) or latest.status not in FAILED_RUNS:
         return None
-    if latest.run_id in recovered:
+    if latest.run_id in recovered or latest.run_id in turn_ends:
         return None
     return Recovery(run_id=latest.run_id, level=len(recovered) + 1, status=latest.status)
 

@@ -57,6 +57,7 @@ from src.engine.lane.lane_rules import (
     node_of,
     visit_cap,
 )
+from src.engine.lane.run_rules import turn_ending_runs
 from src.engine.lane.forge_rules import read_baton, read_round_ledger, unsafe_path
 from src.engine.lane.pin_script_rules import PinScriptRefusedError, trusted_check
 from src.engine.lane.step_route_rules import (
@@ -164,7 +165,6 @@ from src.models.paperclip_models import (
     NewIssue,
     NewLabel,
     NewQuestion,
-    RunStatusType,
     PaperclipComment,
     QuestionOption,
 )
@@ -1105,11 +1105,15 @@ class LaneService(BaseBusinessService):
             if not open_card:
                 # Design 5.1: a turn that ends and is not a question turn is a step end. Paperclip's
                 # done is not the signal.
-                runs = [
-                    r
-                    for r in await self._paperclip.list_issue_runs(issue_id)
-                    if r.agent_id == asker and r.status is RunStatusType.SUCCEEDED
-                ]
+                runs = turn_ending_runs(
+                    [
+                        r
+                        for r in await self._paperclip.list_issue_runs(issue_id)
+                        if r.agent_id == asker
+                    ],
+                    comments,
+                    asker,
+                )
                 began = max((r.started_at for r in runs if r.started_at is not None), default=None)
                 last = comment_of_this_turn(comments, asker, began)
                 turn = classify_turn(last.body if last is not None else None)

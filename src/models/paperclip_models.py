@@ -155,6 +155,8 @@ class PaperclipRunRecord(_PaperclipRecord):
     status: RunStatusType
     started_at: datetime | None = None
     created_at: datetime | None = None
+    error: str | None = None
+    error_code: str | None = None
 
 
 class PaperclipActivity(_PaperclipRecord):

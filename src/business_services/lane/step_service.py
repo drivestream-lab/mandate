@@ -35,10 +35,12 @@ from src.models.assignment_watch_models import (
     AssignmentWatchWiring,
 )
 from src.engine.lane.run_rules import (
+    FAILED_RUNS,
     end_at_window,
     gave_up_reason,
     is_active,
     recovery_for,
+    turn_ending_runs,
 )
 from src.models.lane_models import StepEndType, StepResult
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference, RungType
@@ -46,7 +48,6 @@ from src.models.paperclip_models import (
     IssueStatusType,
     NewIssue,
     PaperclipIssue,
-    RunStatusType,
 )
 from src.models.role_models import AgentAction
 from src.models.signoff_models import MANDATE_ACTOR
@@ -308,9 +309,14 @@ class StepService(BaseBusinessService):
             runs = [
                 r for r in await self._paperclip.list_issue_runs(issue_id) if r.agent_id == agent_id
             ]
-            ended = [r for r in runs if r.status is RunStatusType.SUCCEEDED]
+            comments = (
+                await self._paperclip.list_comments(issue_id)
+                if on_turn is not None and any(r.status in FAILED_RUNS for r in runs)
+                else []
+            )
+            ended = turn_ending_runs(runs, comments, agent_id)
             active = is_active(runs)
-            recovery = recovery_for(runs, frozenset(recovered))
+            recovery = recovery_for(runs, frozenset(recovered), frozenset(r.run_id for r in ended))
             if recovery is not None:
                 recovered.add(recovery.run_id)
                 if not work_item_id:
