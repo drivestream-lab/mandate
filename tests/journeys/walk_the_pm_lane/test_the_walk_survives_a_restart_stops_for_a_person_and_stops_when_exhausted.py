@@ -168,7 +168,7 @@ async def test_readiness_that_never_passes_the_pins_check_stops_at_escalate(
         (await lane.paperclip.get_issue(i.id)).description or ""
         for i in await lane.paperclip.list_issues()
         if f"Work item: {item}\n" in (i.description or "")
-        and "Step: run-readiness:2" in (i.description or "")
+        and "Step: run-readiness visit 2 " in (i.description or "")
     ]
     assert retries and "unescalated-exhaustion" in retries[0], retries
     assert retries[0].rstrip().endswith("```"), "nothing follows the findings block"

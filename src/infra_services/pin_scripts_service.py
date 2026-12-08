@@ -1,8 +1,9 @@
 """Runs the pinned release's scripts: check.py, attest.py and board_plan.py (design 2.3, 5.1).
 
-Each run is `python3 -I <pin>/scripts/<script> ...` as an argument list (no shell), in the desk,
-with a time limit and a minimal environment: no inherited token of any kind. The pin folder must be
-a git checkout at the commit the programme is pinned to, or nothing runs. attest.py's gh calls get
+Each run is `python3 -I -B <pin>/scripts/<script> ...` as an argument list (no shell), in the desk
+(-B because -I ignores PYTHONDONTWRITEBYTECODE, and a __pycache__ in the pin folder would fail its
+own clean-tree check on the next run), with a time limit and a minimal environment: no
+inherited token of any kind. The pin folder must be a git checkout at the commit the programme is pinned to, or nothing runs. attest.py's gh calls get
 the gate App's token only when the caller supplies one. The run is returned as it ended; the
 engine's pin-script rules decide whether to trust it.
 """
@@ -173,7 +174,7 @@ class SubprocessPinScripts(BaseInfraService):
             if code != 0 or state.strip():
                 raise PinScriptsError("the pin folder has changes against the pinned commit")
             code, out, err, truncated = await self._exec(
-                [self._settings.python, "-I", str(entry), *args],
+                [self._settings.python, "-I", "-B", str(entry), *args],
                 cwd,
                 self.environment(home, token),
                 script.value,

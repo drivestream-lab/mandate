@@ -589,11 +589,23 @@ class LaneService(BaseBusinessService):
             raise AgentFixableRefusalError(
                 f"{', '.join(changes.too_large)} is larger than the limit Mandate reads"
             )
-        index = artifact_of_paths(pin.contract, state.initiative_id, changes.files)
+        # What the desk holds for the step's own paths counts whether or not it changed since the
+        # last commit: a member that writes the same paper again has still written it.
+        offered = dict(changes.files)
+        for path in sorted(
+            allowed_paths(
+                pin.contract, node_of(pin.workflow, state.node), state.initiative_id, also
+            )
+        ):
+            if path not in offered and not path.endswith("/"):
+                text = self._desks.read_file(state.programme, state.meta_repo, path)
+                if text is not None:
+                    offered[path] = text
+        index = artifact_of_paths(pin.contract, state.initiative_id, offered)
         committed = await self._forge.commit_workspace(
             pin, state.meta_repo, state.branch, self._settings.base_branch,
-            state.work_item_id, state.initiative_id, state.node, visit, None, changes.files,
-            drops=hop_drops(policy, state.node, changes.files, index), also=also,
+            state.work_item_id, state.initiative_id, state.node, visit, None, offered,
+            drops=hop_drops(policy, state.node, offered, index), also=also,
             desk=self._desks.path(state.programme, state.meta_repo),
         )  # fmt: skip
         head = committed.sha if committed is not None else await self._tip(state)

@@ -81,6 +81,16 @@ async def test_a_passing_gate_is_trusted(pin: PinTree, good: tuple[Path, str]) -
     assert "docs/readiness/INIT-FX-030/" in result.drop
 
 
+async def test_a_second_run_finds_the_pin_folder_as_clean_as_the_first(
+    pin: PinTree, good: tuple[Path, str]
+) -> None:
+    """The scripts leave no bytecode in the pin folder (`-I` ignores the environment switch), or
+    the folder's own clean-tree check would refuse every run after the first."""
+    desk, head = good
+    for _ in range(2):
+        trusted_check(await _scripts().check(pin, "prd", ITEM, desk, head), GATE)
+
+
 async def test_a_failing_gate_is_trusted_as_a_failure_with_findings(
     pin: PinTree, bad: tuple[Path, str]
 ) -> None:

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from src.business_services.release.merge_service import MergeService, MergeStateType
 from src.engine.gates.merge_rules import APPROVE_CHOICE, merge_decision_record
@@ -22,15 +23,30 @@ from tests.journeys.sign_a_gate.support import STAMP, Services
 from tests.journeys.v3_signoff import ARTIFACT_PATH, journey_attestation
 
 
+class _Numbered(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    number: int
+
+
+_PULL_NUMBERS = TypeAdapter(list[_Numbered])
+
+
 def delete_branches(branches: list[str], token: str) -> None:
-    """Delete the work branches of this run's own items only (the ones the walk recorded). A
-    branch that is already gone is fine."""
+    """Close any pull request still open from, and delete, the work branches of this run's own
+    items only (the ones the walk recorded). A branch that is already gone is fine."""
     with httpx.Client(
         base_url=f"https://api.github.com/repos/drivestream-lab/{META_REPO}",
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
         timeout=30,
     ) as client:
         for branch in dict.fromkeys(branches):
+            open_pulls = client.get(
+                "/pulls", params={"state": "open", "head": f"drivestream-lab:{branch}"}
+            )
+            if open_pulls.status_code == 200:
+                for number in _PULL_NUMBERS.validate_json(open_pulls.content):
+                    client.patch(f"/pulls/{number.number}", json={"state": "closed"})
             response = client.delete(f"/git/refs/heads/{branch}")
             assert response.status_code in (204, 404, 422), (branch, response.status_code)
 
