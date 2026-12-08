@@ -10,6 +10,7 @@ from src.engine.lane.run_rules import (
     NO_RESULT_CODE,
     newest_creation,
     recovery_for,
+    still_going,
     turn_ending_runs,
 )
 from src.engine.lane.step_route_rules import classify_turn
@@ -25,7 +26,13 @@ _QUESTION = "## Q1 of 1\\n\\n**Decision:** which scope?\\n\\nReply A or B.".repl
 
 def _run(status: RunStatusType, code: str | None = None) -> PaperclipRunRecord:
     return PaperclipRunRecord(
-        run_id="r1", agent_id="pm", status=status, started_at=_T0, created_at=_T0, error_code=code
+        run_id="r1",
+        agent_id="pm",
+        status=status,
+        started_at=_T0,
+        finished_at=_T0,
+        created_at=_T0,
+        error_code=code,
     )
 
 
@@ -85,6 +92,7 @@ def _made(run_id: str, status: RunStatusType, minutes: int) -> PaperclipRunRecor
         agent_id="pm",
         status=status,
         started_at=_T0 + timedelta(minutes=minutes),
+        finished_at=None if status is RunStatusType.RUNNING else _T0 + timedelta(minutes=minutes),
         created_at=_T0 + timedelta(minutes=minutes),
     )
 
@@ -113,3 +121,23 @@ def test_after_the_reset_a_newer_run_that_commented_is_a_turn_end() -> None:
     runs = [_made("r1", RunStatusType.FAILED, 0), _made("r2", RunStatusType.SUCCEEDED, 2)]
     assert turn_ending_runs(runs, [_comment(_QUESTION, 3)], "pm") == [runs[1]]
     assert recovery_for(runs, frozenset({"r1"}), since=_T0) is None
+
+
+def test_a_failure_with_no_finish_time_is_not_final_and_is_waited_for() -> None:
+    """The probe timeline: run 3 was marked failed 17s in, then re-woken by Paperclip and
+    succeeded a minute later; the step must not give up in between."""
+    runs = [
+        _made("r1", RunStatusType.FAILED, 0).model_copy(update={"finished_at": _T0}),
+        _made("r2", RunStatusType.FAILED, 1).model_copy(update={"finished_at": _T0}),
+        _made("r3", RunStatusType.FAILED, 2).model_copy(update={"finished_at": None}),
+    ]
+    assert still_going(runs[2]) and not still_going(runs[1])
+    assert recovery_for(runs, frozenset({"r1", "r2"}), since=_T0 + timedelta(minutes=1)) is None
+    finished = runs[2].model_copy(update={"finished_at": _T0 + timedelta(minutes=3)})
+    assert not still_going(finished)
+    assert (
+        recovery_for(
+            [*runs[:2], finished], frozenset({"r1", "r2"}), since=_T0 + timedelta(minutes=1)
+        )
+        is not None
+    )

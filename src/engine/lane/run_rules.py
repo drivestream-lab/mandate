@@ -56,8 +56,28 @@ def latest_run(runs: list[PaperclipRunRecord]) -> PaperclipRunRecord | None:
     return runs[0]
 
 
+def still_going(run: PaperclipRunRecord) -> bool:
+    """Whether the run may still change: queued or running, or marked failed by Paperclip while it
+    has started and not finished (Paperclip re-wakes a run whose session returned no result, so
+    its failure is not final until it has a finish time)."""
+    return run.status in ACTIVE_RUNS or (
+        run.status is RunStatusType.FAILED
+        and run.started_at is not None
+        and run.finished_at is None
+    )
+
+
 def is_active(runs: list[PaperclipRunRecord]) -> bool:
-    return any(r.status in ACTIVE_RUNS for r in runs)
+    return any(still_going(r) for r in runs)
+
+
+def run_summary(runs: Sequence[PaperclipRunRecord]) -> str:
+    """The runs as one log line: id, status, error code, creation and finish time of each."""
+    return "; ".join(
+        f"{r.run_id[:8]} {r.status.value} code={r.error_code} created={r.created_at} "
+        f"finished={r.finished_at}"
+        for r in runs
+    )
 
 
 def newest_creation(runs: Sequence[PaperclipRunRecord]) -> datetime | None:

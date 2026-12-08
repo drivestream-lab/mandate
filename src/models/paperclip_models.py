@@ -154,6 +154,7 @@ class PaperclipRunRecord(_PaperclipRecord):
     agent_id: str
     status: RunStatusType
     started_at: datetime | None = None
+    finished_at: datetime | None = None
     created_at: datetime | None = None
     error: str | None = None
     error_code: str | None = None

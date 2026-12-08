@@ -17,6 +17,7 @@ import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 
+from loguru import logger
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
@@ -40,6 +41,7 @@ from src.engine.lane.run_rules import (
     gave_up_reason,
     is_active,
     newest_creation,
+    run_summary,
     recovery_for,
     turn_ending_runs,
 )
@@ -356,6 +358,28 @@ class StepService(BaseBusinessService):
             recovery = recovery_for(
                 runs, frozenset(recovered), frozenset(r.run_id for r in ended), since
             )
+            logger.info(
+                "step runs seen",
+                step=step,
+                runs=run_summary(runs),
+                since=str(since),
+                recovered=len(recovered),
+                turn_ends=len(ended),
+                decision="none" if recovery is None else f"recover level {recovery.level}",
+            )
+            if (
+                recovery is not None
+                and recovery.gives_up
+                and is_active(
+                    [
+                        r
+                        for r in await self._paperclip.list_issue_runs(issue_id)
+                        if r.agent_id == agent_id
+                    ]
+                )
+            ):
+                # Never give up while the member still has a run going on this issue.
+                recovery = None
             if recovery is not None:
                 recovered.add(recovery.run_id)
                 since = newest_creation(runs)
