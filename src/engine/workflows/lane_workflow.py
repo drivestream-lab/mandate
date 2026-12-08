@@ -17,6 +17,7 @@ from temporalio.exceptions import ActivityError
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel, ConfigDict
 
+    from src.engine.fleet.desk_rules import DeskWaitType, desk_wait_decision
     from src.models.lane_models import LaneState, LaneStatusType, NewWorkItemRequest
     from src.models.workflow_activity_models import (
         ActivityNameType,
@@ -31,7 +32,6 @@ with workflow.unsafe.imports_passed_through():
     )
 
 _SHORT = timedelta(minutes=5)
-_STEP = timedelta(hours=3)
 _HOLD_POLL = timedelta(seconds=5)
 _HOLD_POLL_MAX = timedelta(seconds=60)
 _MERGE_POLL_MAX = timedelta(seconds=15)
@@ -41,6 +41,15 @@ _WAITS_BEFORE_NEW_RUN = 120
 _HEARTBEAT = timedelta(seconds=45)
 """A worker killed hard stops beating; the block is tried again within this time."""
 _RETRIES = RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=2))
+_DESK_WAITS_BEFORE_NEW_RUN = 100
+"""A wait for a busy desk starts a new run after this many retries, so its history stays small.
+Per retry: 11 events (the block's activity: scheduled, started, completed; the timer: started,
+fired; and three workflow-task events after each of the two), so about 1,100 events per run at 100
+retries, against Temporal's limit of 51,200. Each retry also writes the stored `LaneState` twice
+(in the block's input and in its result): about 10 KB each when measured on a typical state, and at
+most about 25 KB (60 history lines, a 6,000-character finding per node), so about 2 MB per run
+typically and 5 MB at most, against Temporal's 50 MB. The time already waited is carried, so the
+bound still ends in the named stop."""
 _ONCE = RetryPolicy(maximum_attempts=1)
 """A block that failed in a way the walk could not name is not tried again blindly: it stops."""
 
@@ -55,6 +64,8 @@ class LaneInput(BaseModel):
     meta_repo: str = ""
     request: NewWorkItemRequest | None = None
     state: LaneState | None = None
+    desk_waited_seconds: float = 0.0
+    """The time already spent waiting for a busy desk, carried across a new run."""
 
 
 @workflow.defn
@@ -123,16 +134,52 @@ class LaneWorkflow:
             remaining = datetime.fromisoformat(plan.window_ends_at) - workflow.now()
             if remaining > timedelta(0):
                 await workflow.sleep(remaining)
-        state = (
-            await workflow.execute_activity(
+        clock = plan.clock
+        waited = start.desk_waited_seconds
+        pause = clock.desk_retry_seconds
+        retries = 0
+        while True:
+            ran = await workflow.execute_activity(
                 ActivityNameType.LANE_RUN_BLOCK.value,
                 LaneRunInput(plan=plan),
                 result_type=LaneStateResult,
-                start_to_close_timeout=_STEP,
+                start_to_close_timeout=timedelta(seconds=clock.block_timeout_seconds),
                 heartbeat_timeout=_HEARTBEAT,
-                retry_policy=_RETRIES,
+                retry_policy=RetryPolicy(
+                    maximum_attempts=clock.block_attempts, initial_interval=timedelta(seconds=2)
+                ),
             )
-        ).state
+            if ran.desk_busy is None:
+                break
+            # The block's desk was busy and nothing ran: wait on a durable timer (a restarted worker
+            # resumes it) and run the block again, without spending an attempt, until no step can
+            # still be holding the desk.
+            if desk_wait_decision(True, waited, clock.desk_limit_seconds) is DeskWaitType.STOP_BUSY:
+                reason = (
+                    f"stop: the desk stayed busy for {int(waited)} seconds, longer than a block "
+                    f"can hold it ({ran.desk_busy}); a person must look at it"
+                )
+                await workflow.execute_activity(
+                    ActivityNameType.LANE_FAIL.value,
+                    LaneFailInput(work_item_id=start.work_item_id, reason=reason),
+                    result_type=LaneFailResult,
+                    start_to_close_timeout=_SHORT,
+                    retry_policy=_RETRIES,
+                )
+                return state.model_copy(
+                    update={"status": LaneStatusType.FAILED, "waiting_reason": reason}
+                )
+            if retries >= _DESK_WAITS_BEFORE_NEW_RUN:
+                workflow.continue_as_new(
+                    LaneInput(
+                        work_item_id=state.work_item_id, state=state, desk_waited_seconds=waited
+                    )
+                )
+            await workflow.sleep(pause)
+            waited += pause
+            retries += 1
+            pause = min(pause * 2, clock.desk_retry_max_seconds)
+        state = ran.state
         if state.status in (LaneStatusType.COMPLETE, LaneStatusType.FAILED):
             return state
         workflow.continue_as_new(LaneInput(work_item_id=state.work_item_id, state=state))

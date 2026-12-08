@@ -6,9 +6,9 @@ The forge is the orchestrator's path of the human-walker skills commit-workspace
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, StrictInt, ValidationError
 
 from src.engine.lane.lane_rules import (
     MAX_FILE_BYTES,
@@ -20,6 +20,7 @@ from src.engine.lane.lane_rules import (
 )
 from src.models.contract_models import DeliveryContract, NodeForge, WorkflowDefinition
 from src.models.lane_models import ForgeBaton
+from src.models.step_route_models import RoundLedger
 
 FORGE_APP_PERMISSIONS: dict[str, str] = {
     "contents": "write",
@@ -71,21 +72,72 @@ def permission_problems(
     )
 
 
+def _manifest_block(manifest_text: str) -> str:
+    """The json under `## manifest`, or the reason there is none (a fixed wording)."""
+    found = _MANIFEST_HEADING.search(manifest_text)
+    if found is None:
+        raise _NoManifestError("the manifest has no `## manifest` section")
+    section = manifest_text[found.end() :]
+    following = _NEXT_HEADING.search(section)
+    block = _JSON_BLOCK.search(section[: following.start()] if following else section)
+    if block is None:
+        raise _NoManifestError("no ```json block under ## manifest")
+    return block.group(1)
+
+
+class _NoManifestError(ValueError):
+    pass
+
+
+class _Grant(BaseModel):
+    """A ledger entry or an escalation: what it chose and the extra rounds it gave."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    choice: str | None = None
+    extra_rounds: StrictInt = 0
+
+
+class _Ledger(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    round: StrictInt | None = None
+    history: list[_Grant] = []
+    escalation: _Grant | None = None
+
+
+def read_round_ledger(manifest_text: str, choices: Collection[str]) -> RoundLedger | str:
+    """The round ledger of a judge's manifest (escalation.md, "The round ledger"): the round being
+    judged, and the extra rounds an extension granted, once, in an earlier round or in the
+    escalation of this one. `choices` is the pin's escalation vocabulary: a choice outside it is
+    refused, and the choice that grants rounds is the one that carries `extra_rounds` (the pin
+    ignores the field on every other). Text is why the ledger cannot be read."""
+    try:
+        ledger = _Ledger.model_validate_json(_manifest_block(manifest_text))
+    except _NoManifestError as error:
+        return str(error)
+    except ValidationError:
+        return "the manifest's round ledger is not as the pin writes it"
+    if ledger.round is None or ledger.round < 1:
+        return "the manifest has no round of 1 or more"
+    entries = [*ledger.history, *([ledger.escalation] if ledger.escalation is not None else [])]
+    if any(e.choice is not None and e.choice not in choices for e in entries):
+        return "the manifest's ledger names an escalation choice the pin does not define"
+    extra = sum(e.extra_rounds for e in entries if e.choice is not None and e.extra_rounds >= 1)
+    return RoundLedger(round_number=ledger.round, extension_rounds=extra)
+
+
 def read_baton(manifest_text: str) -> ForgeBaton | None | str:
     """`handoff.forge` of the json block under `## manifest` (prayog_manifest.manifest reads the
     same block). None when the handoff carries no forge key; text is why the baton is unusable:
     an unknown key (the pin owns action, draft and labels: `bad-forge`), a wrong type, or a
     placeholder left unfilled (commit-workspace and open-pr both refuse a baton with one)."""
-    found = _MANIFEST_HEADING.search(manifest_text)
-    if found is None:
-        return "the manifest has no `## manifest` section"
-    section = manifest_text[found.end() :]
-    following = _NEXT_HEADING.search(section)
-    block = _JSON_BLOCK.search(section[: following.start()] if following else section)
-    if block is None:
-        return "no ```json block under ## manifest"
     try:
-        manifest = _Manifest.model_validate_json(block.group(1))
+        block = _manifest_block(manifest_text)
+    except _NoManifestError as error:
+        return str(error)
+    try:
+        manifest = _Manifest.model_validate_json(block)
     except ValidationError:
         return "the manifest is not a json object with a handoff"
     slots = manifest.handoff.forge

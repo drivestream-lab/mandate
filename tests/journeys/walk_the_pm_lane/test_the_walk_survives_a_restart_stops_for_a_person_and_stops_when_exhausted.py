@@ -46,8 +46,9 @@ def _spawn_worker(lane: Lane, spec: Path) -> subprocess.Popen[str]:
                     f"{role}|{stance}": agent for (role, stance), agent in lane.agents.items()
                 },
                 "holders": sorted(lane.holders),
-                "branch_prefix": lane.branch_prefix,
+                "on_failure": lane.on_failure,
                 "desk_root": str(lane.desk_root),
+                "pin_tree": lane.pin_tree.model_dump(mode="json"),
             }
         )
     )
@@ -132,35 +133,45 @@ async def test_a_comment_from_a_person_stops_the_walk_before_any_agent_is_asked(
     assert mine == []  # no decision issue and no step issue was filed
 
 
-def _pinned_max_rounds() -> int:
-    """max-rounds as the rc.7 pin states it (the run-readiness node's own loop), from the pinned
-    workflow the lane fixture copies, so the assertion never names the number."""
+def _pinned_max_attempts() -> int:
+    """defaults.max-attempts as the rc.7 pin states it, from the pinned workflow the lane fixture
+    copies, so the assertion never names the number."""
     pinned = Path(__file__).resolve().parents[2] / "fixtures" / "lane-rc7" / "workflow.yaml"
     raw = cast("dict[str, object]", yaml.safe_load(pinned.read_text("utf-8")))
-    nodes = cast("dict[str, dict[str, object]]", raw["nodes"])
-    loop = cast("dict[str, object]", nodes["run-readiness"].get("loop") or {})
-    rounds = loop.get("max-rounds")
-    if isinstance(rounds, int):
-        return rounds
-    raise AssertionError("the pin states no max-rounds for run-readiness")
+    defaults = cast("dict[str, object]", raw["defaults"])
+    attempts = defaults.get("max-attempts")
+    if isinstance(attempts, int):
+        return attempts
+    raise AssertionError("the pin states no max-attempts")
 
 
-async def test_readiness_that_never_settles_stops_at_escalate(stuck_lane: Lane) -> None:
+async def test_readiness_that_never_passes_the_pins_check_stops_at_escalate(
+    stuck_lane: Lane,
+) -> None:
+    """The pin's judge refuses a loop at its cap that would go round again without the owner's
+    escalation (`unescalated-exhaustion`); the findings go back to the member, and the run that
+    is the pin's max-attempts-th ends at a person. (A needs-input every round is not capped by the
+    pin: it is bounded only by visit_cap until the conversation, W2-R5, reads `looping`.)"""
     lane = stuck_lane
     async with make_worker(lane.client, lane.queue, lane.service):
         item = await start(lane)
         done = await until(lane, item, _STOPPED, 540)
     seen = await _comments(lane, done.item_issue_id)
     assert done.status is LaneStatusType.WAITING_FOR_HUMAN, (done.history, seen)
-    # The pin's round limit stops it (the node's loop max-rounds, on-exhausted), not a guess.
+    limit = _pinned_max_attempts()
     reason = done.waiting_reason or ""
-    assert "round limit" in reason and "run-readiness>needs-input" in reason, (reason, seen)
-    # The walk stops on the first take past the limit, so the edge was taken exactly limit + 1
-    # times, and the reason names the same limit.
-    limit = _pinned_max_rounds()
-    edge = "run-readiness>needs-input"
-    assert done.edges.get(edge, 0) == limit + 1, (limit, done.edges)
-    assert f"`{edge}` {limit + 1} times" in reason and f"max-rounds is {limit}" in reason, reason
+    assert f"run-readiness did not pass in {limit} runs" in reason, (reason, seen)
+    # Exactly the pin's number of runs happened, each a fresh visit of the step.
+    assert done.visits.get("run-readiness") == limit, (limit, done.visits)
+    # The finding the pin's check.py gave went back to the member on the retry, as quoted data.
+    retries = [
+        (await lane.paperclip.get_issue(i.id)).description or ""
+        for i in await lane.paperclip.list_issues()
+        if f"Work item: {item}\n" in (i.description or "")
+        and "Step: run-readiness visit 2 " in (i.description or "")
+    ]
+    assert retries and "unescalated-exhaustion" in retries[0], retries
+    assert retries[0].rstrip().endswith("```"), "nothing follows the findings block"
 
 
 async def test_an_agent_that_is_not_hired_and_a_kind_the_lane_does_not_walk_are_refused(

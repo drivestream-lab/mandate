@@ -26,7 +26,7 @@ def test_a_decision_issue_names_each_attached_file_and_the_brief_as_data() -> No
 def test_a_step_issue_names_each_attached_file_as_read_only_data() -> None:
     text = instructions_for(
         "write-prd", "INIT-A", "item/INIT-A", "meta", [_OUTLINE, _QUESTIONS], ["docs/prd/x.md"],
-        None,
+        None, "/desk/p/meta",
     )  # fmt: skip
     assert f"- `{_OUTLINE}` is the issue document `{input_key(_OUTLINE)}`" in text
     assert f"- `{_QUESTIONS}` is the issue document `{input_key(_QUESTIONS)}`" in text

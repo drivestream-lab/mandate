@@ -11,6 +11,7 @@ against the card's own options before Mandate answers the card with it.
 import json
 import re
 from collections.abc import Sequence
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
@@ -70,6 +71,24 @@ def read_turn(
     if last is not None and _QUESTION_HEADING.search(last.body):
         return TurnReading(kind=TurnKindType.QUESTION_COMMENT, comment=last)
     return TurnReading(kind=TurnKindType.OTHER)
+
+
+def comment_of_this_turn(
+    comments: Sequence[PaperclipComment], asker: str, turn_started_at: datetime | None
+) -> PaperclipComment | None:
+    """The asker's last comment posted in the turn that just ended: one created at or after that
+    run began. A comment from an earlier turn (a question already answered) is never read again,
+    and neither is one with no time; None when the turn posted nothing."""
+    if turn_started_at is None:
+        return None
+    new = [
+        c
+        for c in comments
+        if c.author_agent_id == asker
+        and c.created_at is not None
+        and c.created_at >= turn_started_at
+    ]
+    return max(new, key=lambda c: c.created_at or turn_started_at, default=None)
 
 
 def question_text(reading: TurnReading, comments: Sequence[PaperclipComment], asker: str) -> str:

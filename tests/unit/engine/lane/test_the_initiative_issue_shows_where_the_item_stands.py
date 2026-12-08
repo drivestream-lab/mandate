@@ -2,13 +2,7 @@
 item stands under the brief (status, step, waiting reason, branch, pull request, steps, decisions,
 latest moves) and the issue's status in step with the item."""
 
-from pathlib import Path
-
-import yaml
-
 from src.engine.gates.reviewers_rules import met_by_signing_app, parse_reviewers
-from src.engine.lane.lane_rules import handoff_problems, parse_handoff
-from src.models.contract_models import WorkflowDefinition
 from src.engine.lane.summary_rules import (
     SUMMARY_MARKER,
     StepIssue,
@@ -74,21 +68,6 @@ def test_a_reviewers_line_owned_by_the_signing_app_is_met_by_its_sign() -> None:
     assert not met_by_signing_app(app, holders, "someone-else")
     assert not met_by_signing_app(app, frozenset({"other[bot]"}), "")  # not a holder
     assert not met_by_signing_app(team, holders, "")  # a team line needs its own approvals
-
-
-def test_a_handoff_into_a_pull_request_action_must_carry_its_slots() -> None:
-    fixture = next(
-        (Path(__file__).resolve().parents[3] / "fixtures" / "lane-rc7").glob("work*.yaml")
-    )
-    workflow = WorkflowDefinition.model_validate(yaml.safe_load(fixture.read_text("utf-8")))
-    bare = parse_handoff(
-        "handoff:\n  contract: sdd-delivery/v3\n  stage: write-prd\n  outcome: promoted\n"
-        "  artifact:\n    path: docs/prd/INIT-X-001.md\n  blockers: []\n  signals: {}\n"
-        "  next_candidates: [prd-pr-action]\n  human_checkpoint: false\n  external_action: true\n"
-    )
-    assert not isinstance(bare, str)
-    problems = handoff_problems(bare, "write-prd", workflow, "sdd-delivery/v3")
-    assert problems and "forge.title" in problems[0]
 
 
 def test_a_merge_by_a_person_is_noted_without_a_head() -> None:

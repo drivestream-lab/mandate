@@ -10,7 +10,6 @@ import asyncio
 import hashlib
 import re
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import UUID
 
 from loguru import logger
@@ -18,14 +17,14 @@ from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.lane.decision_service import DecisionService
-from src.business_services.lane.forge_service import ForgeService, StagedFromType
+from src.business_services.lane.forge_service import ForgeService
 from src.business_services.lane.pin_service import LanePinService
 from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.roster import AgentRoster
 from src.business_services.lane.item_files import read_item_files
 from src.business_services.lane.step_service import (
-    DESK_HANDOFF_PATH,
-    HANDED_OFF,
+    MALFORMED_QUESTION,
+    STEP_END,
     OnTurn,
     StepService,
     escalation_instructions,
@@ -52,16 +51,24 @@ from src.engine.lane.lane_rules import (
     allowed_paths,
     artifact_of_paths,
     artifacts_present,
-    handoff_discrepancies,
-    handoff_problems,
     initiative_id_problem,
-    round_cap,
     next_node_id,
-    handoff_guide,
-    parse_handoff,
+    node_of,
     visit_cap,
 )
+from src.engine.lane.forge_rules import read_baton, read_round_ledger, unsafe_path
+from src.engine.lane.pin_script_rules import PinScriptRefusedError, trusted_check
+from src.engine.lane.step_route_rules import (
+    check_expectation,
+    classify_turn,
+    findings_for_member,
+    outcome_is_looping,
+    route_step,
+    MAX_FINDINGS_CHARS,
+)
+from src.engine.lane.step_route_rules import refuse_other_pin_tree
 from src.engine.lane.turn_rules import (
+    comment_of_this_turn,
     takes_own_words,
     TeammateAnswer,
     answer_summary,
@@ -103,7 +110,15 @@ from src.engine.lane.policy_rules import (
     parse_delivery_authority,
     parse_forge_policy,
 )
-from src.infra_services.desk_service import DeskService
+from src.business_services.lane.pin_scripts import PinScripts, PinScriptsError
+from src.engine.fleet.desk_rules import (
+    DeskBusyError,
+    DeskKindType,
+    DeskRefusedError,
+    work_branch,
+)
+from src.infra_services.desk_service import DeskError, DeskService, NodeDesk
+from src.infra_services.pin_tree_service import PinTreeRefusedError, PinTreeService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.paperclip_service import (
@@ -114,7 +129,6 @@ from src.infra_services.paperclip_service import (
 from src.infra_services.postgres_service import PostgresService
 from src.models.assignment_watch_models import AssignmentWatchWiring
 from src.models.contract_models import (
-    NodeLoop,
     PinnedContract,
     WorkflowDefinition,
     WorkflowNode,
@@ -127,16 +141,15 @@ from src.models.gate_models import PullRequestRef, UntrustedItem, UntrustedSourc
 from src.models.kernel_models import VersionStamp
 from src.models.lane_models import (
     MAX_HISTORY,
+    BlockClock,
     BlockPlan,
     DecisionContext,
     DecisionOutcomeType,
     DecisionPointType,
-    Handoff,
     ForgeBaton,
     HumanState,
     LaneState,
     LaneStatusType,
-    AgentOutput,
     LaneFacts,
     NewWorkItemRequest,
     StepEndType,
@@ -150,6 +163,7 @@ from src.models.paperclip_models import (
     NewIssue,
     NewLabel,
     NewQuestion,
+    RunStatusType,
     PaperclipComment,
     QuestionOption,
 )
@@ -160,16 +174,29 @@ from src.models.policy_models import (
     EscalationRouteType,
     ForgePolicy,
 )
+from src.models.pin_script_models import CheckResult, CheckVerdictType
 from src.models.signoff_models import MANDATE_ACTOR
+from src.models.step_route_models import StepManifest, StepPosition, StepRouteType, TurnClassType
 from src.models.work_item_models import WorkItemStart, WorkItemStop
 
 HOLD_LABEL_COLOR = "#D73A4A"
 MAX_ANSWERS_PER_STEP = 12
 """Questions one step may ask before it stops for a person (the skills cap theirs at 10)."""
-MAX_BLOCKERS = 2
 PERSON_INPUT = "person-decision"
 """What a person wrote after a round limit, given to the next step as its input (their data)."""
 MAX_ANSWER_ATTEMPTS = 2
+
+
+STOPS = (
+    LaneRefusedError,
+    PinScriptRefusedError,
+    PinScriptsError,
+    PinTreeRefusedError,
+    DeskRefusedError,
+    DeskError,
+)
+"""What stops the item at a step end: an unknown or untrusted input is an ER-09 stop, never a
+fallback (the agent-fixable refusals are caught first and go back to the member)."""
 _TURN_STOPPED = frozenset({IssueStatusType.BLOCKED, IssueStatusType.IN_REVIEW})
 _SLUG = re.compile(r"[^a-z0-9]+")
 
@@ -206,6 +233,8 @@ class LaneService(BaseBusinessService):
         items: WorkItemRepository,
         wiring: AssignmentWatchWiring,
         desks: DeskService,
+        pin_trees: PinTreeService,
+        scripts: PinScripts,
         settings: NoInject[LaneSettings | None] = None,
     ) -> None:
         super().__init__()
@@ -223,6 +252,9 @@ class LaneService(BaseBusinessService):
         self._items = items
         self._wiring = wiring
         self._desks = desks
+        self._pin_trees = pin_trees
+        self._scripts = scripts
+        self._prepares = asyncio.Lock()
         self._settings = settings if settings is not None else LaneSettings.get_instance()
         self._members: tuple[HiredMember, ...] | None = None
         self._policy: ForgePolicy | None = None
@@ -256,7 +288,7 @@ class LaneService(BaseBusinessService):
         entry = pin.workflow.entrypoints.get(profile)
         if entry is None:
             raise LaneRefusedError(f"the pinned workflow has no entrypoint for {profile}")
-        initiative = await self._mint(pin, meta_repo, work_item_id, request.brief)
+        initiative = await self._mint(pin, meta_repo, work_item_id, request.brief, request.kind)
         run = await self._paperclip.open_run(work_item_id, "item")
         issue = await self._paperclip.create_issue(
             run,
@@ -275,7 +307,7 @@ class LaneService(BaseBusinessService):
             programme=programme,
             kind=request.kind,
             initiative_id=initiative,
-            branch=f"{self._settings.branch_prefix}/{initiative}",
+            branch=work_branch(pin.contract, request.kind, initiative),
             item_issue_id=issue.id,
             node=entry,
             meta_repo=meta_repo,
@@ -298,8 +330,15 @@ class LaneService(BaseBusinessService):
         await self._transition(state, "start", entry, "intake")
         return state
 
+    async def _taken_branch(
+        self, pin: PinnedContract, meta_repo: str, kind: str, candidate: str
+    ) -> bool:
+        """An id whose work branch exists is not free: no two items, or runs, share a branch."""
+        branch = work_branch(pin.contract, kind, candidate)
+        return await self._forge_github.branch_exists(meta_repo, branch)
+
     async def _mint(
-        self, pin: PinnedContract, meta_repo: str, work_item_id: str, brief: str
+        self, pin: PinnedContract, meta_repo: str, work_item_id: str, brief: str, kind: str
     ) -> str:
         files = await self._forge_github.read_tree_files(meta_repo, self._settings.base_branch)
         interim = self._forge_policy(pin).initiative_ids
@@ -312,7 +351,7 @@ class LaneService(BaseBusinessService):
                 taken = any(f"/{candidate}/" in p or f"/{candidate}." in p for p in files)
                 async with self._postgres.get_session() as session:
                     taken = taken or await self._items.initiative_taken(session, candidate)
-                if not taken:
+                if not taken and not await self._taken_branch(pin, meta_repo, kind, candidate):
                     return candidate
             raise LaneRefusedError("no free initiative id could be minted in the policy's form")
         for attempt in range(8):
@@ -322,7 +361,7 @@ class LaneService(BaseBusinessService):
             taken = any(f"/{candidate}/" in p or f"/{candidate}." in p for p in files)
             async with self._postgres.get_session() as session:
                 taken = taken or await self._items.initiative_taken(session, candidate)
-            if not taken:
+            if not taken and not await self._taken_branch(pin, meta_repo, kind, candidate):
                 return candidate
         raise LaneRefusedError("no free initiative id could be minted")
 
@@ -335,7 +374,7 @@ class LaneService(BaseBusinessService):
         node = _node(pin, state.node)
         point = self._point(node, state)
         if point is None:
-            return BlockPlan(node=state.node, point=None, state=state)
+            return BlockPlan(node=state.node, point=None, state=state, clock=self._clock())
         ctx = await self._context(pin, state, point)
         notice = await self._decisions.post_notice(
             ctx,
@@ -352,6 +391,18 @@ class LaneService(BaseBusinessService):
             notice=notice,
             window_ends_at=ends.astimezone(UTC).isoformat(),
             state=state,
+            clock=self._clock(),
+        )
+
+    def _clock(self) -> BlockClock:
+        settings = self._settings
+        return BlockClock(
+            block_timeout_seconds=settings.block_timeout_seconds,
+            block_attempts=settings.block_attempts,
+            desk_retry_seconds=settings.desk_retry_seconds,
+            desk_retry_max_seconds=settings.desk_retry_max_seconds,
+            desk_limit_seconds=settings.block_timeout_seconds * settings.block_attempts
+            + settings.desk_margin_seconds,
         )
 
     async def run_block(self, plan: BlockPlan) -> LaneState:
@@ -407,141 +458,246 @@ class LaneService(BaseBusinessService):
             async with self._postgres.get_session() as session:
                 stored = await self._items.lane(session, UUID(state.work_item_id))
             brief = stored.brief if stored else None
-        desk: str | None = None
-        project_id: str | None = None
-        if self._desks.enabled and await self._steps.issued(state.work_item_id, state.node, visit):
-            # The step was already given to its agent before a restart (finished or not): carry
-            # on with it, never reset the desk under it.
-            project_id = await self._desk_project(state.meta_repo)
-            desk = str(self._desks.path(state.programme, state.meta_repo))
-            input_files = {
-                k: v for k, v in (await self._input_files(state)).items() if k == BRIEF_INPUT
-            }
-        elif self._desks.enabled:
-            # Preparing the desk is a forge activity: a clean base, the item's branch at its
-            # latest commit, the submodules, handed to the agents' user.
-            project_id = await self._desk_project(state.meta_repo)
-            if project_id is None:
-                return await self._wait(state, f"no desk project for {state.meta_repo}")
-            await self._desks.prepare(
-                state.programme, self._forge_github.owner, state.meta_repo,
-                self._settings.base_branch, state.branch,
-                await self._forge_github.installation_token(),
-            )  # fmt: skip
-            desk = str(self._desks.path(state.programme, state.meta_repo))
-            input_files = {
-                k: v for k, v in (await self._input_files(state)).items() if k == BRIEF_INPUT
-            }
-        else:
-            input_files = await self._input_files(state)
+        if not self._desks.enabled:
+            return await self._stop(state, "desks are not configured: no step runs without one")
+        project_id = await self._desk_project(state.meta_repo)
+        if project_id is None:
+            return await self._wait(state, f"no desk project for {state.meta_repo}")
+        try:
+            if await self._steps.issued(state.work_item_id, state.node, visit):
+                # The step was already given to its agent before a restart (finished or not): carry
+                # on with it, never reset the desk under it.
+                desk = self._desks.path(state.programme, state.meta_repo)
+            else:
+                desk = (await self._prepare_desk(pin, state)).path
+        except (LaneRefusedError, DeskRefusedError, DeskError) as error:
+            return await self._stop(state, str(error))
+        input_files = {
+            k: v for k, v in (await self._input_files(state)).items() if k == BRIEF_INPUT
+        }
         person = await self._person_words(state)
         if person:
             input_files = {**input_files, PERSON_INPUT: brief_document(person)}
         on_turn = self._turn_reader(pin, state, node, visit, agent, project_id)
         result = await self._steps.run(
-            state.work_item_id,
-            state.programme,
-            role,
-            agent,
-            state.node,
-            visit,
-            state.node,
+            state.work_item_id, state.programme, role, agent, state.node, visit, state.node,
             instructions_for(
                 skill, state.initiative_id, state.branch, state.meta_repo,
-                sorted(input_files), allowed, brief,
-                handoff_guide(
-                    await self._pins.envelope_doc(pin), state.node, pin.workflow,
-                    pin.contract.reference, state.skills_ref, None,
-                ),
-                state.problems.get(state.node),
-                author=_is_author(pin, node, skill),
-                desk=desk,
-                owners=_lane_personas(pin, node),
+                sorted(input_files), allowed, brief, str(desk),
                 initiative_issue=state.item_issue_id or None,
+                findings=state.problems.get(state.node),
             ),
-            allowed,
-            input_files,
-            project_id,
-            on_turn,
-            state.item_issue_id,
+            allowed, input_files, project_id, on_turn, state.item_issue_id,
         )  # fmt: skip
-        if desk is not None and result.end is StepEndType.DONE:
-            # The desk is the source; what the agent saved as issue documents fills only what the
-            # desk lacks (an agent told to save a document did so), so no finished work is lost.
-            on_desk = await self._desk_output(state)
-            saved = result.output
-            if saved is not None:
-                on_desk = on_desk.model_copy(
-                    update={
-                        "files": {**saved.files, **on_desk.files},
-                        "handoff_text": on_desk.handoff_text or saved.handoff_text,
-                        "sources": {**saved.sources, **on_desk.sources},
-                    }
-                )
-            result = result.model_copy(update={"output": on_desk})
         state = state.model_copy(
             update={
                 "visits": {**state.visits, state.node: visit},
                 "total_visits": state.total_visits + 1,
             }
         )
-        if desk is not None and result.end is not StepEndType.DONE:
-            # The step did not finish: keep what it wrote, so a re-run starts from it.
+        if result.end is not StepEndType.DONE:
+            # The step did not end: keep what it wrote, so a re-run starts from it.
             await self._checkpoint(pin, state, visit, 0)
         if result.end is StepEndType.STALLED:
             return await self._escalate(pin, state, f"the step stalled: {result.detail}")
         if result.end is StepEndType.RUN_FAILED:
             # The agent's runs failed in Paperclip: retry the hop (it counts against max-attempts),
-            # then a person. The run detail is Mandate's, and is not a handoff problem to echo.
+            # then a person. The run detail is Mandate's, and is not a finding to echo.
             return await self._failed(pin, state, result.detail or "the agent's run failed")
-        outcome_name, handoff, problem = self._read_handoff(pin, state, result.output)
-        if result.end is not StepEndType.DONE or handoff is None:
+        if result.end is StepEndType.MALFORMED_QUESTION:
+            # "A message with two or more Q{n} headings is a failed run" (question-message.md
+            # rule 2): back to the member as a failed attempt.
             return await self._failed(
-                pin, state, problem or result.detail or "the step failed", echo=problem
-            )
-        files = result.output.files if result.output else {}
-        index = artifact_of_paths(pin.contract, state.initiative_id, files)
-        try:
-            await self._forge.commit_workspace(
-                pin, state.meta_repo, state.branch, self._settings.base_branch,
-                state.work_item_id, state.initiative_id, state.node, visit,
-                handoff.forge.baton() if handoff.forge else None, files,
-                drops=hop_drops(policy, state.node, files, index), also=also,
-                desk=Path(desk) if desk else StagedFromType.ISSUE_DOCUMENTS,
+                pin, state, "the message carried two or more questions",
+                echo="Your last message had two or more `Q{n}` headings. Ask one question per "
+                "message, as the pin's question protocol says.",
             )  # fmt: skip
+        return await self._step_end(pin, state, node, visit, also, policy)
+
+    async def _step_end(
+        self,
+        pin: PinnedContract,
+        state: LaneState,
+        node: WorkflowNode,
+        visit: int,
+        also: tuple[str, ...],
+        policy: ForgePolicy,
+    ) -> LaneState:
+        """The member's turn ended and is not a question: the forge commits (H), the pin's check.py
+        judges H, and the pinned workflow routes the verdict (design 5.1)."""
+        try:
+            result, head = await self._commit_and_check(pin, state, visit, also, policy)
         except AgentFixableRefusalError as error:
             return await self._failed(pin, state, str(error), echo=str(error))
+        except STOPS as error:
+            return await self._stop(state, str(error))
+        manifest: StepManifest | None = None
+        if result.verdict is CheckVerdictType.PASS:
+            read = await self._manifest(pin, state, result, head)
+            if isinstance(read, str):
+                return await self._stop(state, read)
+            manifest = read
+        position = self._position(pin, state, result, manifest)
+        try:
+            route = route_step(pin.workflow, state.kind, state.node, result, position)
         except LaneRefusedError as error:
-            return await self._failed(pin, state, str(error))
-        slots = handoff.forge
-        carried = state.carried_forge
-        if slots is not None and (slots.title or slots.body_from or slots.body_path):
-            carried = {
-                "title": slots.title or carried.get("title", ""),
-                "body_from": slots.body_from or slots.body_path or carried.get("body_from", ""),
+            return await self._stop(state, str(error))
+        if route.kind is StepRouteType.FINDINGS:
+            return await self._failed(
+                pin, state, "check.py failed", echo=findings_for_member(result.findings)
+            )
+        moved = state.model_copy(
+            update={
+                "last_outcome": result.outcome,
+                "attempts": {**state.attempts, state.node: position.attempt},
             }
-        for note in handoff_discrepancies(handoff, state.node, pin.workflow):
-            state = _note(state, f"discrepancy at {state.node}: {note}")
-        state = state.model_copy(
+        )
+        if route.kind is StepRouteType.ESCALATE:
+            # SEAM, owner W2-R5: the ladder (owner, coordinator, person) replaces this card path.
+            return await self._escalate(pin, moved, route.reason, content=route.target is not None)
+        if route.kind is StepRouteType.STOP:
+            return await self._stop(moved, route.reason)
+        if route.kind is StepRouteType.PERSON:
+            return await self._wait(moved, route.reason)
+        if route.kind is StepRouteType.WALK_COMPLETE:
+            return await self._finish(moved, LaneStatusType.COMPLETE, route.reason)
+        carried = moved.carried_forge
+        if manifest is not None and manifest.baton is not None:
+            slots = manifest.baton
+            if slots.title or slots.body_from:
+                carried = {
+                    "title": slots.title or carried.get("title", ""),
+                    "body_from": slots.body_from or carried.get("body_from", ""),
+                }
+        moved = moved.model_copy(
             update={
                 "person_after": None,
                 "person_decision": None,
                 "carried_forge": carried,
-                "last_outcome": outcome_name,
+                "attempts": {k: v for k, v in moved.attempts.items() if k != state.node},
                 "problems": {k: v for k, v in state.problems.items() if k != state.node},
             }
         )
-        target = next_node_id(pin.workflow, state.node, outcome_name)
-        edge = f"{state.node}>{outcome_name}"
-        taken = state.edges.get(edge, 0) + 1
-        state = state.model_copy(update={"edges": {**state.edges, edge: taken}})
-        loop = round_cap(pin.workflow, state.node)
-        if loop is not None and taken > loop.max_rounds:
-            return await self._exhausted(pin, state, target, edge, taken, loop)
-        if pin.workflow.nodes[target].type is WorkflowNodeType.STOP:
-            # The agent's own outcome ends the walk: retry it, then a person (on-exhausted).
-            return await self._failed(pin, state, f"the agent reported {outcome_name}")
-        return await self._advance(state, target, outcome_name)
+        return await self._advance(moved, route.target or "", result.outcome or "")
+
+    async def _desk_when_free(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
+        """The prepare, once. A busy desk or a failing git command (transient) is `DeskBusyError`:
+        nothing ran, the block returns at once and the workflow waits with a durable timer (so the
+        wait spends no activity attempt and survives a worker restart). A permanent refusal is
+        raised as it is and stops the item. The longest a desk can be held is the block's activity
+        timeout times its attempts (`block_timeout_seconds`, `block_attempts`): the prepare lock below is an `async with`, released when
+        the activity ends or is cancelled, and a step's own timeout must fit inside it (settings
+        refuse to load otherwise)."""
+        token = await self._forge_github.installation_token()
+        try:
+            async with self._prepares:
+                return await self._desks.prepare_node_desk(
+                    pin.contract, pin.workflow, state.node, state.kind, state.initiative_id,
+                    state.programme, self._forge_github.owner, state.meta_repo,
+                    state.meta_repo, self._settings.base_branch, token,
+                )  # fmt: skip
+        except (DeskRefusedError, DeskError) as error:
+            transient = (
+                error.refusal.transient if isinstance(error, DeskRefusedError) else error.transient
+            )
+            if not transient:
+                raise
+            raise DeskBusyError(str(error)) from error
+
+    async def _prepare_desk(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
+        """The desk of the node on the item's work branch. Prepares are serialised: two never race
+        on the shared folder. Preparing also clears what API commits left as local changes."""
+        desk = await self._desk_when_free(pin, state)
+        if desk.kind is not DeskKindType.META:
+            raise LaneRefusedError("the service desk of the spec lane is not wired yet (W2b)")
+        if desk.branch != state.branch:
+            raise LaneRefusedError("the desk is on another branch than the item's work branch")
+        return desk
+
+    async def _commit_and_check(
+        self,
+        pin: PinnedContract,
+        state: LaneState,
+        visit: int,
+        also: tuple[str, ...],
+        policy: ForgePolicy,
+    ) -> tuple[CheckResult, str]:
+        """The forge commits what the step wrote (H), the desk is brought to H, and the pin's
+        check.py judges H; the result is trusted only when every rule of `trusted_check` holds."""
+        expected = check_expectation(pin.workflow, state.node, state.initiative_id)
+        changes = await self._desks.changes(state.programme, state.meta_repo)
+        if changes.too_large:
+            raise AgentFixableRefusalError(
+                f"{', '.join(changes.too_large)} is larger than the limit Mandate reads"
+            )
+        # What the desk holds for the step's own paths counts whether or not it changed since the
+        # last commit: a member that writes the same paper again has still written it.
+        offered = dict(changes.files)
+        for path in sorted(
+            allowed_paths(
+                pin.contract, node_of(pin.workflow, state.node), state.initiative_id, also
+            )
+        ):
+            if path not in offered and not path.endswith("/"):
+                text = self._desks.read_file(state.programme, state.meta_repo, path)
+                if text is not None:
+                    offered[path] = text
+        index = artifact_of_paths(pin.contract, state.initiative_id, offered)
+        committed = await self._forge.commit_workspace(
+            pin, state.meta_repo, state.branch, self._settings.base_branch,
+            state.work_item_id, state.initiative_id, state.node, visit, None, offered,
+            drops=hop_drops(policy, state.node, offered, index), also=also,
+            desk=self._desks.path(state.programme, state.meta_repo),
+        )  # fmt: skip
+        head = committed.sha if committed is not None else await self._tip(state)
+        desk = await self._prepare_desk(pin, state)
+        if desk.head != head:
+            raise LaneRefusedError("the desk is not at the head the forge committed")
+        tree = await self._pin_trees.pin_tree()
+        refuse_other_pin_tree(tree.commit, pin.commit)
+        run = await self._desks.check(
+            self._scripts, tree, state.node, state.initiative_id, desk, head
+        )
+        return trusted_check(run, expected), head
+
+    async def _manifest(
+        self, pin: PinnedContract, state: LaneState, result: CheckResult, head: str
+    ) -> StepManifest | str:
+        """What the judged manifest at H says that the walk needs: the forge baton, and the round
+        ledger of a loop's node. Text is why it cannot be used (an ER-09 stop)."""
+        if result.handoff is None:
+            return StepManifest()
+        if (why := unsafe_path(result.handoff.path)) is not None:
+            return f"the handoff path {why}"
+        text = await self._forge_github.read_file_text(state.meta_repo, result.handoff.path, head)
+        baton = read_baton(text)
+        if isinstance(baton, str):
+            return baton
+        if node_of(pin.workflow, state.node).loop is None:
+            return StepManifest(baton=baton)
+        ledger = read_round_ledger(text, pin.contract.manifest.vocab.escalation_choice)
+        return ledger if isinstance(ledger, str) else StepManifest(baton=baton, ledger=ledger)
+
+    def _position(
+        self,
+        pin: PinnedContract,
+        state: LaneState,
+        result: CheckResult,
+        manifest: StepManifest | None,
+    ) -> StepPosition:
+        ledger = manifest.ledger if manifest is not None else None
+        return StepPosition(
+            attempt=state.attempts.get(state.node, 0) + 1,
+            round_number=ledger.round_number if ledger else 1,
+            extension_rounds=ledger.extension_rounds if ledger else 0,
+            looping=outcome_is_looping(pin.workflow, state.node, result.outcome or ""),
+            merged_gates=frozenset(state.merged_gates),
+            last_node=self._authority().last_node,
+        )
+
+    async def _stop(self, state: LaneState, reason: str) -> LaneState:
+        """An unknown or untrusted input stops the item (ER-09); it never falls back."""
+        return await self._finish(state, LaneStatusType.FAILED, f"stop: {reason}"[:300])
 
     async def _gate(
         self,
@@ -582,10 +738,13 @@ class LaneService(BaseBusinessService):
                 f"({result.merge_commit})",
             )
             merged = self._forge_policy(pin).outcomes.merge_on
+            # The merge is recorded in the ledger by this lane transition (`via`) and kept in the
+            # state: a route back before a merged gate stops with a person (design 4).
+            done = state.model_copy(update={"merged_gates": (*state.merged_gates, state.node)})
             return await self._advance(
-                _note(state, merged_note(result.head, result.merge_commit)),
+                _note(done, merged_note(result.head, result.merge_commit)),
                 next_node_id(pin.workflow, state.node, merged),
-                merged,
+                f"{merged}; gate {state.node} merged",
             )
         facts = await self._facts(pin, state)
         options = offered_options(DecisionPointType.GATE, facts, node.outcomes)
@@ -698,7 +857,6 @@ class LaneService(BaseBusinessService):
             "status": LaneStatusType.RUNNING,
             "waiting_reason": None,
             "resumes": state.resumes + 1,
-            "edges": {},
             "escalation": None,
             "awaiting_merge": False,
         }
@@ -775,7 +933,40 @@ class LaneService(BaseBusinessService):
             await self._decisions.record_human(
                 ctx, seen, "the window did not pass without a person"
             )
-            return _human_reason(seen)
+            pushed = await self._push_on_ask(state, plan.notice.comment_id)
+            return pushed or _human_reason(seen)
+        return None
+
+    async def _push_on_ask(self, state: LaneState, notice_id: str) -> str | None:
+        """A person's "push the branch" (the phrase is policy's): the forge pushes the desk as it
+        is, one commit per ask. Returns why it was refused, or None."""
+        phrase = self._authority().push_phrase.strip().lower()
+        comments = sorted(
+            await self._paperclip.list_comments(state.item_issue_id),
+            key=lambda c: (c.created_at is None, c.created_at),
+        )
+        ids = [c.id for c in comments]
+        if notice_id not in ids:
+            return None
+        asks = [
+            c
+            for c in comments[ids.index(notice_id) + 1 :]
+            if c.author_agent_id is None
+            and c.author_type == "user"
+            and c.body.strip().lower() == phrase
+        ]
+        if not asks or not self._desks.enabled:
+            return None
+        changes = await self._desks.changes(state.programme, state.meta_repo)
+        try:
+            await self._forge.push_desk(
+                await self._pin(state), state.meta_repo, state.branch, self._settings.base_branch,
+                state.work_item_id, state.kind, state.initiative_id, state.node,
+                max(state.visits.get(state.node, 0) + 1, 1), len(asks), changes.files,
+                changes.deleted, self._desks.path(state.programme, state.meta_repo),
+            )  # fmt: skip
+        except LaneRefusedError as error:
+            return f"the push of the branch was refused: {error}"
         return None
 
     def _point(self, node: WorkflowNode, state: LaneState) -> DecisionPointType | None:
@@ -899,7 +1090,7 @@ class LaneService(BaseBusinessService):
         the card with the teammate's answer inside a Delivery Coordinator run, which wakes the
         asker. A human-only card is sent back to be asked again. A turn that neither finishes
         nor asks stops the step for a person."""
-        asked = {"answers": 0, "blockers": 0, "turns": 0}
+        asked = {"answers": 0, "turns": 0}
         noticed: set[str] = set()
 
         async def on_turn(issue_id: str) -> str | None:
@@ -910,14 +1101,22 @@ class LaneService(BaseBusinessService):
             reading = read_turn(cards, comments, asker)
             step = f"{state.node}:{visit}"
             open_card = reading.kind in (TurnKindType.QUESTION_CARD, TurnKindType.HUMAN_ONLY_CARD)
-            if (
-                not open_card
-                and self._desks.enabled
-                and self._desks.read_file(state.programme, state.meta_repo, DESK_HANDOFF_PATH)
-            ):
-                # The agent left its handoff and asks nothing: the step is finished. Paperclip's
-                # done is not the signal (it can refuse done without a registered deliverable).
-                return HANDED_OFF
+            if not open_card:
+                # Design 5.1: a turn that ends and is not a question turn is a step end. Paperclip's
+                # done is not the signal.
+                runs = [
+                    r
+                    for r in await self._paperclip.list_issue_runs(issue_id)
+                    if r.agent_id == asker and r.status is RunStatusType.SUCCEEDED
+                ]
+                began = max((r.started_at for r in runs if r.started_at is not None), default=None)
+                last = comment_of_this_turn(comments, asker, began)
+                turn = classify_turn(last.body if last is not None else None)
+                if turn is TurnClassType.MALFORMED_QUESTION:
+                    return MALFORMED_QUESTION
+                if turn is TurnClassType.STEP_END or last is None:
+                    return STEP_END
+                reading = TurnReading(kind=TurnKindType.QUESTION_COMMENT, comment=last)
             if reading.kind is TurnKindType.HUMAN_ONLY_CARD and reading.card is not None:
                 # The agent judged that a person must decide: an escalation. A notice goes on the
                 # item once per card, and the step waits; the person's answer wakes the agent.
@@ -932,21 +1131,6 @@ class LaneService(BaseBusinessService):
                         "issue; the step waits for you.",
                     )  # fmt: skip
                 return None
-            if reading.kind is TurnKindType.OTHER:
-                issue = await self._paperclip.get_issue(issue_id)
-                if issue.status not in _TURN_STOPPED:
-                    return None
-                # A turn that stops on a blocker is put to a teammate like a question: a teammate
-                # who reads the files may know how to go on. Past the limit it goes to a person.
-                asked["blockers"] += 1
-                own = [c for c in comments if c.author_agent_id == asker]
-                if asked["blockers"] > MAX_BLOCKERS or not own:
-                    return (
-                        f"the agent ended its turn with the issue {issue.status.value}, without "
-                        "finishing the step or asking a question"
-                    )
-                last = max(own, key=lambda c: (c.created_at is None, c.created_at))
-                reading = TurnReading(kind=TurnKindType.QUESTION_COMMENT, comment=last)
             asked["answers"] += 1
             if asked["answers"] > MAX_ANSWERS_PER_STEP:
                 return f"more than {MAX_ANSWERS_PER_STEP} questions in one step"
@@ -1203,30 +1387,6 @@ class LaneService(BaseBusinessService):
                     return role, member.stance.value, agent
         return None
 
-    async def _exhausted(
-        self,
-        pin: PinnedContract,
-        state: LaneState,
-        target: str,
-        edge: str,
-        taken: int,
-        loop: NodeLoop,
-    ) -> LaneState:
-        """The same pin edge was taken more times than its node's loop max-rounds: apply the
-        loop's on-exhausted (escalate), so a person decides. Their words on the item become the
-        next step's input when they resume it."""
-        how, limit = loop.on_exhausted, loop.max_rounds
-        moved = state.model_copy(update={"node": target, "phase": "start"})
-        await self._transition(moved, state.node, target, f"{edge} (round limit)")
-        return await self._escalate(
-            pin, moved,
-            f"round limit: the walk took `{edge}` {taken} times; the contract's max-rounds is "
-            f"{limit} and on-exhausted is `{how}`. Before {target} runs again, the owner "
-            "recommends, the delivery coordinator decides within its authority, and otherwise "
-            "a person decides on a card",
-            content=True,
-        )  # fmt: skip
-
     async def _person_words(self, state: LaneState) -> str | None:
         """A person's decision for the next step: their words on an escalation card, or what they
         wrote on the item after a round-limit notice; None when there is none."""
@@ -1449,29 +1609,6 @@ class LaneService(BaseBusinessService):
         """The id of the repo's desk project (onboarding names it after the repo)."""
         return next((p.id for p in await self._paperclip.list_projects() if p.name == repo), None)
 
-    async def _desk_output(self, state: LaneState) -> AgentOutput:
-        """What the agent left on the desk: the files it wrote, and its handoff."""
-        changes = await self._desks.changes(state.programme, state.meta_repo)
-        handoff = self._desks.read_file(state.programme, state.meta_repo, DESK_HANDOFF_PATH)
-        files = {p: t for p, t in changes.files.items() if p != DESK_HANDOFF_PATH}
-        parsed = parse_handoff(handoff) if handoff else None
-        if parsed is not None and not isinstance(parsed, str):
-            # A paper the handoff names may be on the branch already (a checkpoint committed
-            # it), so it is unchanged on the desk: it is offered as it stands, and the forge
-            # makes no new commit for the same content.
-            named = [parsed.artifact.path] if parsed.artifact.path else []
-            named += list(parsed.forge.includable) if parsed.forge else []
-            for path in named:
-                if path not in files and path != DESK_HANDOFF_PATH:
-                    text = self._desks.read_file(state.programme, state.meta_repo, path)
-                    if text is not None:
-                        files[path] = text
-        return AgentOutput(
-            files=files,
-            handoff_text=handoff,
-            sources={**{p: "desk" for p in files}, **({"handoff": "desk"} if handoff else {})},
-        )
-
     def _cap(self, pin: PinnedContract, state: LaneState) -> int:
         lane = derive_lane(pin.contract, pin.workflow, state.profile)
         return visit_cap(pin.contract, pin.workflow, len(lane.entries))
@@ -1531,28 +1668,17 @@ class LaneService(BaseBusinessService):
             models=self._settings.stamp_models,
         )
 
-    def _read_handoff(
-        self, pin: PinnedContract, state: LaneState, output: object
-    ) -> tuple[str, Handoff | None, str | None]:
-        text = getattr(output, "handoff_text", None)
-        if text is None:
-            return "", None, "the agent left no handoff"
-        parsed = parse_handoff(text)
-        if isinstance(parsed, str):
-            return "", None, parsed
-        problems = handoff_problems(parsed, state.node, pin.workflow, pin.contract.reference)
-        if problems:
-            return "", None, "; ".join(problems)
-        return parsed.outcome, parsed, None
-
     async def _failed(
         self, pin: PinnedContract, state: LaneState, reason: str, echo: str | None = None
     ) -> LaneState:
         """A failed hop: one more try while max-attempts allows, then a person (on-exhausted).
-        `echo` is Mandate's own validation message about the handoff; the retry quotes it."""
+        `echo` is what the retry quotes to the member: check.py's findings (already capped and
+        quoted as data) or Mandate's own wording about a path or a limit."""
         attempts = state.attempts.get(state.node, 0) + 1
         limit = pin.workflow.defaults.max_attempts
-        problems = {**state.problems, state.node: echo[:400]} if echo else state.problems
+        problems = (
+            {**state.problems, state.node: echo[:MAX_FINDINGS_CHARS]} if echo else state.problems
+        )
         moved = state.model_copy(
             update={"attempts": {**state.attempts, state.node: attempts}, "problems": problems}
         )
@@ -1728,18 +1854,6 @@ def _recommendation_lines(by: str, answer: TeammateAnswer) -> str:
 
 def _skill_of(node: WorkflowNode, node_id: str) -> str:
     return node.skill or node_id
-
-
-def _lane_personas(pin: PinnedContract, node: WorkflowNode) -> tuple[str, ...]:
-    """The personas of the node's lane in the contract: the owners of its decisions."""
-    lane = pin.contract.lanes.get(node.lane or "")
-    return lane.personas if lane else ()
-
-
-def _is_author(pin: PinnedContract, node: WorkflowNode, skill: str) -> bool:
-    """An author writes the lane's artifacts and is not the lane's judge (the contract's lanes)."""
-    lane = pin.contract.lanes.get(node.lane or "")
-    return bool(node.produces) and (lane is None or lane.judge != skill)
 
 
 def _note(state: LaneState, line: str) -> LaneState:

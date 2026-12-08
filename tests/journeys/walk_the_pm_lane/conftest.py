@@ -3,7 +3,7 @@ runs the production LaneWorkflow, and the scripted agents hired into the roles o
 
 import tempfile
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 
 import pytest_asyncio
@@ -17,6 +17,8 @@ from src.business_services.lane.step_service import StepService
 from src.business_services.roles.role_service import HIRE_OPTION
 from src.configs.github_app_settings import GitHubAppSettings
 from src.configs.lane_settings import LaneSettings
+from src.configs.pin_tree_settings import PinTreeSettings
+from src.infra_services.pin_tree_service import PinTreeService
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -52,7 +54,7 @@ from tests.journeys.test_agents.conftest import AgentDesk
 from tests.contract.paperclip.conftest import settings_for
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
 from tests.journeys.walk_the_pm_lane.assembly import assemble, journey_settings
-from tests.journeys.walk_the_pm_lane.cleanup import revert_prds
+from tests.journeys.walk_the_pm_lane.cleanup import delete_branches, revert_prds
 
 __all__ = [
     "agent_host",
@@ -70,6 +72,10 @@ __all__ = [
 ]
 
 TASK_QUEUE_PREFIX = "lane-journey-"
+
+
+MANDATE_PIN_REPO = "drivestream-lab/prayog-skills"
+MANDATE_PIN_COMMIT = "7a1dd092ed75bf2535e961219ac2644601017855"  # prayog-skills v3.0.0-rc.7
 
 
 class Lane:
@@ -97,17 +103,20 @@ class Lane:
         holders: frozenset[str],
         paperclip_settings: dict[str, str],
         temporal: str,
-        branch_prefix: str,
         desk_root: Path,
+        pin_tree: PinTreeSettings,
+        on_failure: str,
     ) -> None:
+        self.pin_tree = pin_tree
         self.desk_root = desk_root
         self.holders = holders
         self.paperclip_settings = paperclip_settings
         self.temporal = temporal
-        self.branch_prefix = branch_prefix
+        self.on_failure = on_failure
         self.desk = desk
         self.steps = steps
         self.started: list[str] = []
+        self.branches: list[str] = []
         self.items = items
         self.paperclip = paperclip
         self.service = service
@@ -161,6 +170,8 @@ async def build_lane(
     sandbox_github: SandboxGitHub,
     test_app_credentials: AppCredentials,
     mandate_identity: MandateIdentity,
+    on_failure: str = "rerun",
+    times: Mapping[str, float] | None = None,
 ) -> AsyncIterator[Lane]:
     hiring = Services(postgres)
     items = WorkItemRepository()
@@ -177,7 +188,7 @@ async def build_lane(
         )
         assert chosen == HIRE_OPTION
         agents[(role, stance)] = agent
-    settings = journey_settings(run_namespace.prefix)
+    settings = journey_settings(on_failure=on_failure, times=times)
     # The stack's Paperclip, with Mandate's own key as the provisioner's (as the fleet journeys
     # do): recovery reads and resets the step agents' runs through it.
     board = PaperclipProvisioningService(
@@ -190,9 +201,16 @@ async def build_lane(
     )
     await board.initialize()  # recovers a failed run: clear its error, reset its session
     await _desk_project(board, mandate_identity, slug, journey_stack.desk_root)
+    # Mandate's own pin settings (what PIN_TREE_REPO and PIN_TREE_COMMIT would hold): the rc.7
+    # release. Never the sandbox meta repo's pin: an item pinned to another commit must stop.
+    pin_settings = PinTreeSettings(
+        repo=MANDATE_PIN_REPO, commit=MANDATE_PIN_COMMIT,
+        cache_dir=Path(tempfile.gettempdir()) / "mandate-journey-pin-cache",
+    )  # fmt: skip
     service, steps, services = assemble(
         postgres, paperclip, github_app, forge_github, repository_access, agents, settings,
         frozenset({board_user.user_id}), board, journey_stack.desk_root,
+        PinTreeService(pin_settings),
     )  # fmt: skip
     client = await Client.connect(
         journey_stack.temporal_address, data_converter=pydantic_data_converter
@@ -201,7 +219,7 @@ async def build_lane(
         service, settings, services, client, f"{TASK_QUEUE_PREFIX}{uuid.uuid4().hex[:8]}",
         slug, agents, forge_github, postgres, items, paperclip, desk, steps,
         frozenset({board_user.user_id}), settings_dict(mandate_identity), journey_stack.temporal_address,
-        run_namespace.prefix, journey_stack.desk_root,
+        journey_stack.desk_root, pin_settings, on_failure,
     )  # fmt: skip
     try:
         yield built
@@ -213,6 +231,9 @@ async def build_lane(
                 initiatives, forge_github, github_app, services, sandbox_github, run_namespace,
                 test_app_credentials.installation_token((META_REPO,)),
             )  # fmt: skip
+        # The item's work branch is `{kind}/{id}`, no longer under the run's prefix: this run's
+        # own items' branches are deleted, so a later run can mint the same id.
+        delete_branches(built.branches, test_app_credentials.installation_token((META_REPO,)))
 
 
 @pytest_asyncio.fixture
@@ -256,11 +277,48 @@ async def stuck_lane(
     test_app_credentials: AppCredentials,
     mandate_identity: MandateIdentity,
 ) -> AsyncIterator[Lane]:
-    """The same lane with a challenger that always needs input: readiness never settles."""
+    """The same lane with a challenger that writes the pin's exhausted-loop paper every time: the pin's
+    check.py fails it each run, and the failures go back to the member until max-attempts."""
     async for built in build_lane(
         {"READINESS": "stuck"}, postgres, paperclip, github_app, forge_github,
         repository_access, programme, desk, board_user, journey_stack, run_namespace,
-        sandbox_github, test_app_credentials, mandate_identity,
+        sandbox_github, test_app_credentials, mandate_identity, on_failure="person",
+    ):  # fmt: skip
+        yield built
+
+
+BUSY_TIMES: dict[str, float] = {
+    "step_timeout_seconds": 90,
+    "block_timeout_seconds": 100,
+    "block_attempts": 1,
+    "desk_margin_seconds": 5,
+    "desk_retry_seconds": 2,
+    "desk_retry_max_seconds": 4,
+}
+"""The busy-desk journeys' times: the longest wait is one 100 s block attempt plus 5 s."""
+
+
+@pytest_asyncio.fixture
+async def busy_lane(
+    postgres: PostgresService,
+    paperclip: PaperclipService,
+    github_app: GitHubAppService,
+    forge_github: GitHubForgeService,
+    repository_access: GitHubRepositoryAccessService,
+    programme: Programme,
+    desk: AgentDesk,
+    board_user: BoardUser,
+    journey_stack: StackAddresses,
+    run_namespace: RunNamespace,
+    sandbox_github: SandboxGitHub,
+    test_app_credentials: AppCredentials,
+    mandate_identity: MandateIdentity,
+) -> AsyncIterator[Lane]:
+    """The lane with short step, block and desk times, so a busy desk reaches its limit in the run."""
+    async for built in build_lane(
+        {}, postgres, paperclip, github_app, forge_github, repository_access, programme,
+        desk, board_user, journey_stack, run_namespace, sandbox_github, test_app_credentials,
+        mandate_identity, times=BUSY_TIMES,
     ):  # fmt: skip
         yield built
 

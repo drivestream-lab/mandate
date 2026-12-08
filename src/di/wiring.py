@@ -66,6 +66,7 @@ from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.desk_service import DeskService
 from src.business_services.lane.pin_scripts import PinScripts
 from src.infra_services.pin_scripts_service import SubprocessPinScripts
+from src.infra_services.pin_tree_service import PinTreeService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.configs.fleet_settings import FleetSettings
 from src.configs.github_app_settings import GitHubAppSettings
@@ -131,6 +132,7 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (GitHubForgeService, GitHubForgeService),
     (DeskService, DeskService),
     (PinScripts, SubprocessPinScripts),
+    (PinTreeService, PinTreeService),
     (RepositoryAccess, GitHubRepositoryAccessService),
     (OutsideContentService, OutsideContentService),
     (GateOpeningService, GateOpeningService),

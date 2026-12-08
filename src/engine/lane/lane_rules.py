@@ -1,4 +1,4 @@
-"""Pure rules for walking the PM lane: routing from the pinned `nodes`, the handoff envelope, the
+"""Pure rules for walking the PM lane: routing from the pinned `nodes`, the
 includable allowlist, the pin's forge policy and the limits. No IO.
 
 The pinned workflow and contract are the only source of edges, artifact paths, labels and limits;
@@ -6,26 +6,17 @@ nothing here names a node, a skill or a label of its own except as a test of wha
 """
 
 import hashlib
-import json
 import re
 from collections.abc import Iterable
-from typing import cast
-
-import yaml
-from pydantic import ValidationError
 
 from src.models.contract_models import (
     DeliveryContract,
-    NodeLoop,
     WorkflowDefinition,
     WorkflowNode,
-    WorkflowNodeType,
 )
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
-from src.models.lane_models import Handoff
 
-_FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
 NOT_A_PATH_TEMPLATE = "pull-request"
 """Artifacts with this path or a non-file path live off the tree and are never committed."""
 MAX_INCLUDABLE_FILES = 40
@@ -42,132 +33,6 @@ class AgentFixableRefusalError(LaneRefusedError):
     agent on the retry; any other LaneRefusedError is internal and is never echoed."""
 
 
-def parse_handoff(text: str) -> Handoff | str:
-    """The envelope in the text (plain YAML from `handoff:` or one fenced yaml block), or the exact
-    reason it cannot be read. Only the wrapping is forgiven; the fields are checked strictly. The
-    reason is built from the parser's own fixed wording and field names, never from the agent's
-    text, because it is quoted back to the agent on the retry."""
-    body = text
-    fenced = _FENCE.findall(text)
-    if len(fenced) > 1:
-        return "the handoff holds more than one fenced block; leave exactly one fenced yaml block"
-    if fenced:
-        body = fenced[0]
-    try:
-        loaded = yaml.safe_load(body)
-    except yaml.YAMLError as error:
-        mark = getattr(error, "problem_mark", None)
-        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
-        reason = getattr(error, "problem", None) or "it cannot be parsed"
-        return f"the handoff is not valid YAML{where} ({reason})"
-    if not isinstance(loaded, dict) or "handoff" not in loaded:
-        return (
-            "the handoff has no top-level handoff key; the document must be one fenced yaml "
-            "block that starts with `handoff:`"
-        )
-    try:
-        return Handoff.model_validate(loaded["handoff"])
-    except ValidationError as error:
-        found = sorted(
-            {f"{'.'.join(str(p) for p in e['loc'])} ({e['msg']})" for e in error.errors()}
-        )
-        return f"the handoff fails its required fields: {'; '.join(found)}"
-
-
-ENVELOPE_PATH = "references/handoff-envelope.md"
-"""Where the pinned skills release keeps the envelope format; read at the pin, never retyped."""
-_REQUIRED_FIELDS = re.compile(
-    r"^## Required fields\s*\n(.*?)(?=^#{2,3} |\Z)", re.DOTALL | re.MULTILINE
-)
-
-
-def _flow(value: object) -> str:
-    return json.dumps(value)
-
-
-def handoff_guide(
-    envelope_doc: str,
-    node_id: str,
-    workflow: WorkflowDefinition,
-    contract_reference: str,
-    skills_ref: str,
-    artifact_path: str | None,
-) -> str:
-    """What the agent is told about its handoff, built from the pinned envelope document and the
-    pinned workflow: the required-fields table as the pin writes it, and a template filled for this
-    node (stage, the pin's contract, the artifact path, and per outcome the pin's edge). The
-    template's keys are the ones the pin's own example carries."""
-    node = node_of(workflow, node_id)
-    example = _FENCE.search(envelope_doc)
-    loaded: object = yaml.safe_load(example.group(1)) if example else None
-    sample = cast("dict[str, object]", loaded) if isinstance(loaded, dict) else {}
-    keys = sample.get("handoff")
-    if not isinstance(keys, dict):
-        raise LaneRefusedError(f"{ENVELOPE_PATH} at the pin holds no handoff example")
-    example_fields = cast("dict[str, object]", keys)
-    table = _REQUIRED_FIELDS.search(envelope_doc)
-    if table is None:
-        raise LaneRefusedError(f"{ENVELOPE_PATH} at the pin has no Required fields section")
-    outcomes = list(node.outcomes)
-    if not outcomes:
-        raise LaneRefusedError(f"{node_id} has no outcomes in the pinned workflow")
-    first = outcomes[0]
-    rows: dict[str, tuple[str, bool]] = {}
-    for name, target_id in node.outcomes.items():
-        target = workflow.nodes[target_id]
-        rows[name] = (
-            _flow([] if target.type is WorkflowNodeType.STOP else [target_id]),
-            target.type is WorkflowNodeType.EXTERNAL_ACTION,
-        )
-    first_next, first_external = rows.get(first, ("[]", False))
-    filled: dict[str, str] = {
-        "contract": contract_reference,
-        "stage": node_id,
-        "outcome": f"{first}  # one of: {', '.join(outcomes) or first}",
-        "blockers": "[]",
-        "signals": "{}",
-        "next_candidates": first_next,
-        "human_checkpoint": "false",
-        "external_action": _flow(first_external),
-    }
-    lines = ["handoff:"]
-    for key, value in example_fields.items():
-        if key == "artifact":
-            lines += [
-                "  artifact:",
-                f"    path: {_flow(artifact_path)}",
-            ]
-        elif key == "forge":
-            continue
-        elif key in filled:
-            lines.append(f"  {key}: {filled[key]}")
-        else:
-            lines.append(f"  {key}: {_flow(value)}")
-    template = "\n".join(lines)
-    per_outcome = [
-        f"- {name}: next_candidates {nxt}, external_action {_flow(ext)}, human_checkpoint false"
-        for name, (nxt, ext) in rows.items()
-    ]
-    return "\n".join(
-        [
-            f"HANDOFF (pinned {skills_ref}, `{ENVELOPE_PATH}`; the contract is {contract_reference}):",
-            "The required fields, as the pin states them:",
-            table.group(1).strip(),
-            "",
-            f"Save your handoff as the issue document `{HANDOFF_DOCUMENT_KEY}`. The document holds "
-            "ONLY one fenced yaml block whose top-level key is `handoff:`, no other text. Use this "
-            "template for this step and change only `outcome` (and `blockers`, `signals`):",
-            "```yaml",
-            template,
-            "```",
-            "For each outcome the pin sets these (keep them in step with your outcome):",
-            *per_outcome,
-            "Mandate reads the outcome to route the walk; it checks the stage, contract and outcome "
-            "against the pin and refuses a handoff that is not this envelope.",
-        ]
-    )
-
-
 def node_of(workflow: WorkflowDefinition, node_id: str) -> WorkflowNode:
     node = workflow.nodes.get(node_id)
     if node is None:
@@ -182,51 +47,6 @@ def next_node_id(workflow: WorkflowDefinition, node_id: str, outcome: str) -> st
     if target is None:
         raise LaneRefusedError(f"{outcome} is not an outcome of {node_id} in the pinned workflow")
     return target
-
-
-def handoff_problems(
-    handoff: Handoff, node_id: str, workflow: WorkflowDefinition, contract_reference: str
-) -> tuple[str, ...]:
-    """What makes this envelope unusable for this node: the contract, stage or outcome is wrong."""
-    node = node_of(workflow, node_id)
-    problems: list[str] = []
-    if handoff.contract != contract_reference:
-        problems.append(f"the handoff is for {handoff.contract}, not {contract_reference}")
-    if handoff.stage != node_id:
-        problems.append(f"the handoff stage is {handoff.stage}, not {node_id}")
-    if handoff.outcome not in node.outcomes:
-        problems.append(f"{handoff.outcome} is not an outcome of {node_id}")
-    target_id = node.outcomes.get(handoff.outcome)
-    target = workflow.nodes.get(target_id) if target_id else None
-    if not problems and target is not None and target.type is WorkflowNodeType.EXTERNAL_ACTION:
-        slots = handoff.forge
-        if slots is None or not slots.title or not (slots.body_from or slots.body_path):
-            # The next node opens the pull request from these slots; without them it cannot.
-            problems.append(
-                f"your handoff leads to {target_id}, which opens the pull request: give "
-                "`forge.title` and `forge.body-from` as your skill's forge baton says"
-            )
-    return tuple(problems)
-
-
-def handoff_discrepancies(
-    handoff: Handoff, node_id: str, workflow: WorkflowDefinition
-) -> tuple[str, ...]:
-    """Where the envelope's advisory fields disagree with the pin. They never steer the walk: the
-    pin's edge does. Mandate records these and goes on."""
-    target_id = workflow.nodes[node_id].outcomes.get(handoff.outcome)
-    if target_id is None:
-        return ()
-    target = workflow.nodes[target_id]
-    found: list[str] = []
-    expected = () if target.type is WorkflowNodeType.STOP else (target_id,)
-    if handoff.next_candidates != expected:
-        found.append(f"next_candidates {list(handoff.next_candidates)} is not {list(expected)}")
-    if handoff.external_action != (target.type is WorkflowNodeType.EXTERNAL_ACTION):
-        found.append("external_action does not match the next node")
-    if handoff.human_checkpoint:
-        found.append("human_checkpoint is true, but the pin has no human-checkpoint node here")
-    return tuple(found)
 
 
 def _expand(template: str, initiative: str, n_max: int | None) -> tuple[str, ...]:
@@ -268,12 +88,6 @@ def initiative_id_problem(contract: DeliveryContract, initiative: str) -> str | 
     return None
 
 
-def round_cap(workflow: WorkflowDefinition, node_id: str) -> NodeLoop | None:
-    """The round cap on the edges out of a node: only a node with its own `loop` (an author-judge
-    loop) has one. Every other edge is bounded only by visit_cap and max-attempts."""
-    return node_of(workflow, node_id).loop
-
-
 def visit_cap(contract: DeliveryContract, workflow: WorkflowDefinition, lane_size: int) -> int:
     """The most node visits one item may need, derived from the pin and never typed in: every node
     of the lane, once per candidate the largest `n-max` allows, each with up to the largest loop
@@ -304,7 +118,6 @@ def drop_paths(
     return tuple(sorted(gone))
 
 
-HANDOFF_DOCUMENT_KEY = "handoff"
 MAX_DOCUMENT_KEY = 64
 MAX_EXCERPT_CHARS = 2_000
 """The most agent-written text one brief carries, per excerpt."""

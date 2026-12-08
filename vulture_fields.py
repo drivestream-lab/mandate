@@ -254,3 +254,7 @@ _.PRINCIPAL
 
 # src/models/paperclip_models.py (a field of Paperclip's question payload)
 _.resolved_by_user_id
+
+# src/models/contract_models.py and readiness_models.py (the pin's `example` of a digest line, kept
+# so the contract loads whole; no code reads it)
+_.example

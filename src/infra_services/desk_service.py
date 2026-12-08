@@ -36,7 +36,13 @@ MAX_READ_BYTES = 200_000
 
 
 class DeskError(RuntimeError):
-    """A git command on the desk failed; the message names the command, never a token."""
+    """A git command on the desk failed; the message names the command, never a token. A failed
+    or timed-out git command is transient (it may succeed on the next try); a desk that is not
+    configured or a name that is not plain is permanent."""
+
+    def __init__(self, message: str, *, transient: bool = True) -> None:
+        super().__init__(message)
+        self.transient = transient
 
 
 @dataclass(frozen=True)
@@ -81,10 +87,10 @@ class DeskService(BaseInfraService):
     def path(self, programme: str, repo: str) -> Path:
         """The desk of one programme repo: <root>/<programme>/<repo>."""
         if self._settings.root is None:
-            raise DeskError("desks are not configured (DESK_ROOT)")
+            raise DeskError("desks are not configured (DESK_ROOT)", transient=False)
         for part in (programme, repo):
             if not part or "/" in part or part in (".", ".."):
-                raise DeskError("a programme or repo name is not a plain name")
+                raise DeskError("a programme or repo name is not a plain name", transient=False)
         return self._settings.root / programme / repo
 
     async def prepare(

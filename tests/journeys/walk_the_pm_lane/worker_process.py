@@ -22,7 +22,9 @@ from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_service import PaperclipService
+from src.infra_services.pin_tree_service import PinTreeService
 from src.infra_services.postgres_service import PostgresService
+from src.configs.pin_tree_settings import PinTreeSettings
 from tests.journeys.journey_support import forge_secrets_folder, signer_secrets_folder
 from tests.journeys.walk_the_pm_lane.assembly import assemble, journey_settings, make_worker
 
@@ -65,10 +67,11 @@ async def main() -> None:
         forge,
         GitHubRepositoryAccessService(github),
         agents,
-        journey_settings(spec["branch_prefix"]),
+        journey_settings(on_failure=spec["on_failure"]),
         frozenset(spec["holders"]),
         board,
         Path(spec["desk_root"]),
+        PinTreeService(PinTreeSettings.model_validate(spec["pin_tree"])),
     )
     client = await Client.connect(spec["temporal"], data_converter=pydantic_data_converter)
     async with make_worker(client, spec["queue"], service):

@@ -56,9 +56,11 @@ class LaneIntakeInput(ActivityInput):
 
 
 class LaneStateResult(ActivityOutput):
-    """The walk's state after an activity."""
+    """The walk's state after an activity. `desk_busy` is the reason when a block could not start
+    because its desk was busy: nothing ran, the workflow waits and runs the block again."""
 
     state: LaneState
+    desk_busy: str | None = None
 
 
 class LaneStateInput(ActivityInput):

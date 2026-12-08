@@ -35,6 +35,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("models/ledger_models.py", "decision"): "the ledger's entry type",
     ("models/review_decision_models.py", "decision"): "the ledger's entry type",
     ("models/persona_models.py", "product"): "a persona's discipline (its craft), not a pin value",
+    ("models/merge_gate_models.py", "upstream"): (
+        "a gate rule's upstream relation (R6b's), not the escalation choice of the same word"
+    ),
     ("models/signoff_models.py", "success"): "a GitHub commit status state",
     ("infra_services/temporal_lane_client_service.py", "failed"): "a Temporal workflow status",
     ("models/paperclip_models.py", "failed"): "a Paperclip run or issue status",
@@ -89,6 +92,7 @@ def _vocabulary() -> set[str]:
     words.update(_names(_at(contract, "kinds")))
     words.update(_names(_at(contract, "merge_gates")))
     words.update(_names(_at(contract, "manifest", "vocab", "recommend_action")))
+    words.update(_names(_at(contract, "manifest", "vocab", "escalation_choice")))
     assert words, "the fixture pin gave no vocabulary"
     return words
 

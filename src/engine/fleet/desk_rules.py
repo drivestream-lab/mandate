@@ -32,6 +32,44 @@ class DeskRefusalType(StrEnum):
     UNKNOWN_KIND = "unknown-kind"
     DESK_BUSY = "desk-busy"
 
+    @property
+    def transient(self) -> bool:
+        """True when the same call may succeed later with nobody's input; every other refusal is
+        permanent (the branch, the kind, a profile or a paper will not change by waiting)."""
+        return self in TRANSIENT_REFUSALS
+
+
+TRANSIENT_REFUSALS = frozenset({DeskRefusalType.DESK_BUSY})
+"""Transient: desk-busy (another step's work is on the folder until it is committed or reset).
+Permanent: unknown-profile, bad-branch, no-meta-profile, prd-not-on-meta, no-repo-profile,
+unknown-meta-profile, unknown-kind."""
+
+
+class DeskWaitType(StrEnum):
+    WAIT = "wait"
+    """Transient and inside the bound: another step may still legitimately hold the desk."""
+    STOP_BUSY = "stop-busy"
+    """Transient past the bound: nothing can still be holding it, so a person must look."""
+    STOP_REFUSED = "stop-refused"
+    """Permanent: waiting changes nothing."""
+
+
+def desk_wait_decision(
+    transient: bool, waited_seconds: float, limit_seconds: float
+) -> DeskWaitType:
+    """What an item does when a block could not get its desk. The limit is how long a desk can
+    legitimately be held plus a margin: one block's own activity timeout, which ends any hold (the
+    prepare lock is released when the activity ends or is cancelled), plus `desk_margin_seconds`."""
+    if not transient:
+        return DeskWaitType.STOP_REFUSED
+    return DeskWaitType.WAIT if waited_seconds < limit_seconds else DeskWaitType.STOP_BUSY
+
+
+class DeskBusyError(Exception):
+    """A block could not start because its desk is busy or a git command on it failed (transient):
+    nothing ran. The block's activity returns it as a result; the workflow waits and runs it again.
+    """
+
 
 class DeskRefusedError(Exception):
     """A desk is refused by name; the detail says what was found."""

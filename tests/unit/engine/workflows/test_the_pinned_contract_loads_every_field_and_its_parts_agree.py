@@ -6,7 +6,7 @@ from typing import cast
 import pytest
 import yaml
 
-from src.engine.lane.lane_rules import round_cap
+from src.engine.lane.lane_rules import node_of
 from src.engine.workflows.contract_rules import (
     ContractRefusedError,
     contract_refusals,
@@ -191,9 +191,9 @@ def test_a_name_the_contract_does_not_define_is_refused() -> None:
 
 def test_only_a_node_with_its_own_loop_has_a_round_cap() -> None:
     workflow = parse_workflow(WORKFLOW_TEXT)
-    capped = {n for n in workflow.nodes if round_cap(workflow, n) is not None}
+    capped = {n for n in workflow.nodes if node_of(workflow, n).loop is not None}
     assert capped == {"run-readiness", "review-spec"}
-    loop = round_cap(workflow, "run-readiness")
+    loop = node_of(workflow, "run-readiness").loop
     assert loop is not None and loop.on_exhausted is OnExhaustedType.ESCALATE
     # Every other edge (write-prd findings back to itself, for one) is bounded by visit_cap.
-    assert round_cap(workflow, "write-prd") is None
+    assert node_of(workflow, "write-prd").loop is None

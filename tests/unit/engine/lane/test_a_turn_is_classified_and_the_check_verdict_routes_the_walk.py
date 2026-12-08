@@ -368,3 +368,26 @@ def test_findings_go_back_as_capped_text_quoted_in_a_fence_the_text_cannot_close
     capped = findings_for_member(many)
     assert len(capped) <= MAX_FINDINGS_CHARS + 80
     assert "[truncated" in capped
+
+
+def test_findings_over_the_cap_keep_a_marker_close_every_fence_and_end_the_block() -> None:
+    many = [CheckFinding(code=f"C{n}", message="x" * 5_000) for n in range(MAX_FINDINGS)]
+    capped = findings_for_member(many)
+    assert len(capped) <= MAX_FINDINGS_CHARS
+    last = capped.splitlines()[-1]
+    assert last.startswith("[truncated: ") and "findings omitted" in last
+    body = capped.rsplit("\n\n", 1)[0]
+    fences = [line for line in body.splitlines() if line.startswith("```") and not line[3:]]
+    assert len(fences) >= 2 and body.splitlines()[-1] == fences[-1]
+    one = findings_for_member([CheckFinding(code="C1", message="x" * 5_000)])
+    assert "[truncated: " in one and one.splitlines()[-1].startswith("`")
+
+
+def test_a_pin_tree_at_another_commit_than_the_items_pin_is_an_er09_stop() -> None:
+    from src.business_services.lane.lane_service import STOPS
+    from src.engine.lane.step_route_rules import refuse_other_pin_tree
+
+    refuse_other_pin_tree("a" * 40, "a" * 40)
+    with pytest.raises(LaneRefusedError) as raised:
+        refuse_other_pin_tree("a" * 40, "b" * 40)
+    assert isinstance(raised.value, STOPS)
