@@ -14,9 +14,21 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.business_services.lane.pin_scripts import PinScripts
 from src.configs.desk_settings import DeskSettings
+from src.engine.fleet.desk_rules import (
+    DeskKindType,
+    DeskRefusalType,
+    DeskRefusedError,
+    desk_kind,
+    profile_names_a_profile,
+    upstream_artifact_paths,
+    work_branch,
+)
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
+from src.models.contract_models import DeliveryContract, WorkflowDefinition
+from src.models.pin_script_models import PinTree, ScriptRun
 
 logger = get_logger()
 
@@ -35,6 +47,18 @@ class DeskChanges:
     files: dict[str, str]
     deleted: tuple[str, ...]
     too_large: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NodeDesk:
+    """A desk prepared for one node: its kind, folder, work branch and head commit (the ref the
+    step's check runs at). An app desk has the meta desk beside it, in `meta_path`."""
+
+    kind: DeskKindType
+    path: Path
+    branch: str
+    head: str
+    meta_path: Path | None
 
 
 class DeskService(BaseInfraService):
@@ -94,6 +118,68 @@ class DeskService(BaseInfraService):
         await self._hand_over(desk)
         return head
 
+    async def prepare_node_desk(
+        self,
+        contract: DeliveryContract,
+        workflow: WorkflowDefinition,
+        node: str,
+        kind: str,
+        item_id: str,
+        programme: str,
+        owner: str,
+        meta_repo: str,
+        repo: str,
+        base: str,
+        token: str | None = None,
+    ) -> NodeDesk:
+        """The desk a node works on, picked by the node's `profile`, on the item's work branch
+        (`branches.work`). A service desk gets the meta desk beside it at `base`, where the merged
+        PRD must be (the pin's scripts read `../<meta>/...`), and must carry the repo's
+        `.harness/profile.yaml`. Anything missing is refused by name; nothing is written for it."""
+        desk_type = desk_kind(workflow, node, self._settings.meta_profile)
+        branch = work_branch(contract, kind, item_id)
+        await self._refuse_if_busy(
+            programme, meta_repo, branch if desk_type is DeskKindType.META else base
+        )
+        if desk_type is DeskKindType.META:
+            head = await self.prepare(programme, owner, meta_repo, base, branch, token)
+            return NodeDesk(desk_type, self.path(programme, meta_repo), branch, head, None)
+        await self.prepare(programme, owner, meta_repo, base, base, token)
+        wanted = upstream_artifact_paths(contract, item_id)
+        if not wanted:
+            raise DeskRefusedError(
+                DeskRefusalType.PRD_NOT_ON_META, "the contract names no upstream paper on meta"
+            )
+        for rel in wanted:
+            if not self.has_file(programme, meta_repo, rel):
+                raise DeskRefusedError(
+                    DeskRefusalType.PRD_NOT_ON_META, f"{rel} is not on {meta_repo} {base}"
+                )
+        await self._refuse_if_busy(programme, repo, branch)
+        head = await self.prepare(programme, owner, repo, base, branch, token)
+        profile = self.read_file(programme, repo, ".harness/profile.yaml")
+        if profile is None or not profile_names_a_profile(profile):
+            raise DeskRefusedError(
+                DeskRefusalType.NO_REPO_PROFILE,
+                f"{repo} has no .harness/profile.yaml with a profile",
+            )
+        return NodeDesk(
+            desk_type, self.path(programme, repo), branch, head, self.path(programme, meta_repo)
+        )
+
+    async def check(
+        self,
+        scripts: PinScripts,
+        pin: PinTree,
+        node: str,
+        item_id: str,
+        desk: NodeDesk,
+        ref: str | None = None,
+    ) -> ScriptRun:
+        """check.py for `node` in the desk, at `ref` (default: the desk's head), through the port.
+        The scripts read the checkout at that commit, with the meta desk beside it."""
+        return await scripts.check(pin, node, item_id, desk.path, ref or desk.head)
+
     async def changes(self, programme: str, repo: str) -> DeskChanges:
         """What changed in the working tree since the last prepare (tracked and untracked)."""
         desk = self.path(programme, repo)
@@ -133,6 +219,38 @@ class DeskService(BaseInfraService):
         if target.stat().st_size > MAX_READ_BYTES:
             return None
         return target.read_text("utf-8", errors="replace")
+
+    def has_file(self, programme: str, repo: str, path: str) -> bool:
+        """Whether a file is on the desk, however large (`read_file` gives None over the limit)."""
+        desk = self.path(programme, repo).resolve()
+        target = (desk / path).resolve()
+        return desk in target.parents and target.is_file()
+
+    async def _refuse_if_busy(self, programme: str, repo: str, branch: str) -> None:
+        """Preparing resets the desk, so an existing desk that holds work another step has not
+        committed and pushed is refused, not reset: uncommitted changes, untracked files or
+        commits not on origin, on any branch but the one being prepared (whose leftovers the
+        next prepare is meant to discard). Nothing is lost; the caller retries when it is free."""
+        desk = self.path(programme, repo)
+        if not (desk / ".git").exists():
+            return
+        current = (await self._git(desk, None, "rev-parse", "--abbrev-ref", "HEAD")).strip()
+        if current == branch:
+            return
+        found: list[str] = []
+        status = await self._git(desk, None, "status", "--porcelain=v1", "--untracked-files=all")
+        lines = status.splitlines()
+        if any(not line.startswith("??") for line in lines):
+            found.append("uncommitted changes")
+        if any(line.startswith("??") for line in lines):
+            found.append("untracked files")
+        unpushed = await self._git(desk, None, "log", "--oneline", "HEAD", "--not", "--remotes")
+        if unpushed.strip():
+            found.append("commits not on origin")
+        if found:
+            raise DeskRefusedError(
+                DeskRefusalType.DESK_BUSY, f"{repo} on {current} has {', '.join(found)}"
+            )
 
     async def _has_remote_branch(self, desk: Path, token: str | None, branch: str) -> bool:
         out = await self._git(desk, token, "branch", "--remotes", "--list", f"origin/{branch}")

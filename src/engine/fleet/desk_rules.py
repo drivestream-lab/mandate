@@ -6,13 +6,47 @@ folder. The repos are the launchpad harness config's (`config/harness-<org>.yaml
 the meta repo always among them.
 """
 
+import re
+from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict
 
+from src.models.contract_models import DeliveryContract, WorkflowDefinition
 from src.models.provisioning_models import DeskProject
+
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+class DeskRefusalType(StrEnum):
+    """Why a desk is not prepared for a node. Each is a name in the step's reason."""
+
+    UNKNOWN_PROFILE = "unknown-profile"
+    BAD_BRANCH = "bad-branch"
+    NO_META_PROFILE = "no-meta-profile"
+    PRD_NOT_ON_META = "prd-not-on-meta"
+    NO_REPO_PROFILE = "no-repo-profile"
+    UNKNOWN_META_PROFILE = "unknown-meta-profile"
+    UNKNOWN_KIND = "unknown-kind"
+    DESK_BUSY = "desk-busy"
+
+
+class DeskRefusedError(Exception):
+    """A desk is refused by name; the detail says what was found."""
+
+    def __init__(self, refusal: DeskRefusalType, detail: str) -> None:
+        super().__init__(f"{refusal.value}: {detail}")
+        self.refusal = refusal
+        self.detail = detail
+
+
+class DeskKindType(StrEnum):
+    """The meta repo's desk, or a service repo's desk (which has the meta desk beside it)."""
+
+    META = "meta"
+    APP = "app"
 
 
 class DeskSpec(BaseModel):
@@ -83,3 +117,79 @@ def desk_drift(spec: DeskSpec, project: DeskProject | None) -> tuple[str, ...]:
         if held != wanted:
             found.append(field)
     return tuple(found)
+
+
+def desk_kind(workflow: WorkflowDefinition, node_id: str, meta_profile: str | None) -> DeskKindType:
+    """The desk a node works on, from the node's `profile`: `meta_profile` (Mandate's setting) is
+    the meta repo's, any other profile the workflow's nodes name is a service repo's. A node with
+    no profile, or one the workflow does not know, is refused by name."""
+    node = workflow.nodes.get(node_id)
+    profile = node.profile if node is not None else None
+    known = {n.profile for n in workflow.nodes.values() if n.profile}
+    if profile is None or profile not in known:
+        raise DeskRefusedError(
+            DeskRefusalType.UNKNOWN_PROFILE, f"node {node_id} has no profile of this workflow"
+        )
+    if not meta_profile:
+        raise DeskRefusedError(DeskRefusalType.NO_META_PROFILE, "DESK_META_PROFILE is not set")
+    if meta_profile not in known:
+        raise DeskRefusedError(
+            DeskRefusalType.UNKNOWN_META_PROFILE,
+            f"DESK_META_PROFILE {meta_profile} is a profile no node of this workflow uses",
+        )
+    return DeskKindType.META if profile == meta_profile else DeskKindType.APP
+
+
+def _git_safe_name(name: str) -> bool:
+    """A plain name that git also accepts inside a branch name: no `..`, `@{`, trailing dot or
+    `.lock`, no component starting with a dot or dash (the first character is checked by the
+    plain pattern, the rest cannot contain `/`)."""
+    return bool(
+        _PLAIN.fullmatch(name)
+        and ".." not in name
+        and "@{" not in name
+        and not name.endswith((".", ".lock"))
+    )
+
+
+def work_branch(contract: DeliveryContract, kind: str, item_id: str) -> str:
+    """The item's work branch from `branches.work` (`{kind}/{id}`, the only shape the contract
+    rules accept). The kind must be one of the contract's kinds; kind and id must be names git
+    accepts in a branch, and a template left unfilled is refused."""
+    if kind not in contract.kinds:
+        raise DeskRefusedError(
+            DeskRefusalType.UNKNOWN_KIND, f"{kind} is not a kind of the contract"
+        )
+    if not _git_safe_name(kind) or not _git_safe_name(item_id):
+        raise DeskRefusedError(
+            DeskRefusalType.BAD_BRANCH, "kind and id must be names git accepts in a branch"
+        )
+    branch = contract.branches.work.replace("{kind}", kind).replace("{id}", item_id)
+    if "{" in branch or "}" in branch:
+        raise DeskRefusedError(DeskRefusalType.BAD_BRANCH, "the work branch template is not filled")
+    return branch
+
+
+def upstream_artifact_paths(contract: DeliveryContract, item_id: str) -> tuple[str, ...]:
+    """Where the meta repo holds the paper a service repo's first gate reads from upstream: the
+    artifact of each gate that another gate names as its `upstream` and that has none itself (the
+    PRD, the root of the chain), with the item's id filled in. A root gate whose artifact the
+    contract lacks is refused, not skipped."""
+    names = sorted(
+        {g.upstream for g in contract.merge_gates.values() if g.upstream}
+        & {name for name, g in contract.merge_gates.items() if not g.upstream}
+    )
+    missing = [name for name in names if name not in contract.artifacts]
+    if missing:
+        raise DeskRefusedError(
+            DeskRefusalType.PRD_NOT_ON_META, f"the contract has no artifact {', '.join(missing)}"
+        )
+    return tuple(contract.artifacts[name].path.replace("{id}", item_id) for name in names)
+
+
+def profile_names_a_profile(text: str) -> bool:
+    """`.harness/profile.yaml` carries the top-level `profile:` key launchpad writes (the pin's
+    scripts read that line to find the repo's layout)."""
+    return any(
+        line.startswith("profile:") and line.partition(":")[2].strip() for line in text.splitlines()
+    )

@@ -57,12 +57,13 @@ async def revert_prds(
             work_item=f"cleanup-{namespace.run_id}",
             title=f"[{namespace.prefix}] journey cleanup",
             body="Drops the promoted PRDs the lane journeys merged.",
-            labels=(f"{CLEANUP_GATE.value}/revised",),
+            revise_labels=(),  # the forge labels only an existing pull request: done below
             head=branch,
         ),
     )
     sandbox.track_pull_request(META_REPO, pull.number)
     ref = PullRequestRef(repo=META_REPO, number=pull.number)
+    await forge.add_label(ref, f"{CLEANUP_GATE.value}/revised")
     rule = GateRule(
         gate=CLEANUP_GATE,
         branch="develop",

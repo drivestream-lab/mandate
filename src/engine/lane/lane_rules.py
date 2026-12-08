@@ -16,7 +16,6 @@ from pydantic import ValidationError
 
 from src.models.contract_models import (
     DeliveryContract,
-    NodeForge,
     NodeLoop,
     WorkflowDefinition,
     WorkflowNode,
@@ -24,7 +23,7 @@ from src.models.contract_models import (
 )
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
-from src.models.lane_models import Handoff, HandoffForge
+from src.models.lane_models import Handoff
 
 _FENCE = re.compile(r"```(?:yaml|yml)?\s*\n(.*?)```", re.DOTALL)
 NOT_A_PATH_TEMPLATE = "pull-request"
@@ -254,49 +253,6 @@ def allowed_paths(
     return frozenset(found)
 
 
-def split_includable(
-    requested: Iterable[str], allowed: frozenset[str]
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """(accepted, refused) of the paths a handoff asks to include. A path counts only when it is
-    exactly an allowed file, or sits under an allowed directory; traversal and absolute paths
-    never count, whatever they look like."""
-    accepted: list[str] = []
-    refused: list[str] = []
-    for path in dict.fromkeys(requested):
-        clean = path == path.strip() and not path.startswith("/") and "\\" not in path
-        parts = path.split("/")
-        if clean and ".." not in parts and "." not in parts and "" not in parts[:-1] and path:
-            if path in allowed or any(a.endswith("/") and path.startswith(a) for a in allowed):
-                accepted.append(path)
-                continue
-        refused.append(path)
-    return tuple(accepted), tuple(refused)
-
-
-def pin_forge_problems(
-    pin: NodeForge, handoff: HandoffForge | None, require: tuple[str, ...]
-) -> tuple[str, ...]:
-    """Where a handoff's forge slots break the pin: the pin wins, so a label the pin does not name
-    (so no approval label either), a draft ask or a missing required slot fails closed."""
-    if handoff is None:
-        return ("the handoff carries no forge slots",) if require else ()
-    problems: list[str] = []
-    if handoff.action is not None and handoff.action != pin.action:
-        problems.append(f"the handoff asks for {handoff.action}, the pin for {pin.action}")
-    if handoff.draft is not None and handoff.draft != pin.draft:
-        problems.append("the handoff asks for a pull request state the pin does not allow")
-    extra = set(handoff.apply_labels) - set(pin.revise_labels)
-    if extra:
-        problems.append(f"the handoff adds labels outside the pin: {sorted(extra)}")
-    if handoff.remove_labels:
-        problems.append("the pin removes no labels, so the handoff may not either")
-    slots = {"title": handoff.title, "body-from": handoff.body_from or handoff.body_path}
-    for name in require:
-        if not slots.get(name):
-            problems.append(f"the required slot {name} is missing")
-    return tuple(problems)
-
-
 def commit_policy(node: WorkflowNode) -> str:
     """`disabled`, `optional` or `required`: the pin's commit_workspace (disabled when absent)."""
     return (node.forge.commit_workspace if node.forge else None) or "disabled"
@@ -346,57 +302,6 @@ def drop_paths(
         prefix = template.split("{n}")[0] if "{n}" in template else template
         gone.update(path for path in existing if path.startswith(prefix) and "{" not in path)
     return tuple(sorted(gone))
-
-
-def workspace_commit_plan(
-    contract: DeliveryContract,
-    workflow: WorkflowDefinition,
-    node_id: str,
-    initiative: str,
-    handoff: Handoff,
-    offered_files: dict[str, str],
-    also: Iterable[str] = (),
-) -> tuple[dict[str, str], tuple[str, ...]]:
-    """What the forge commits after a content hop: (files, refusals).
-
-    Only paths inside the node's `produces` templates, resolved for this initiative, are
-    committed. When the handoff names `forge.includable` (a skill-level allowlist, as write-prd
-    has) those paths are asked for; otherwise the set is the handoff's `artifact.path` plus every
-    produced path the agent attached. The text comes from what the agent attached and
-    is cut off at nothing: a file over the size limit is refused. A path asked for but not
-    attached, a path outside the allowlist and a `required` policy with nothing to publish are
-    refusals, and any refusal means nothing is committed."""
-    node = node_of(workflow, node_id)
-    policy = commit_policy(node)
-    if policy == "disabled":
-        return {}, ()
-    allowed = allowed_paths(contract, node, initiative, also)
-    named = handoff.forge.includable if handoff.forge else ()
-    if named:
-        requested: tuple[str, ...] = named
-    else:
-        produced = sorted(p for p in offered_files if p in allowed)
-        own = handoff.artifact.path
-        requested = tuple(dict.fromkeys(([own] if own else []) + produced))
-    accepted, refused = split_includable(requested, allowed)
-    refusals = [f"{path} is not includable for {node_id}" for path in refused]
-    if len(accepted) > MAX_INCLUDABLE_FILES:
-        refusals.append(f"{len(accepted)} files are more than {MAX_INCLUDABLE_FILES}")
-    files: dict[str, str] = {}
-    for path in accepted:
-        text = offered_files.get(path)
-        if text is None:
-            refusals.append(
-                f"no file at {path} was found: write it at that path in your working folder "
-                f"(with no working folder, save it as the issue document `{document_key(path)}`)"
-            )
-        elif len(text.encode("utf-8")) > MAX_FILE_BYTES:
-            refusals.append(f"{path} is larger than {MAX_FILE_BYTES} bytes")
-        else:
-            files[path] = text
-    if policy == "required" and not files and not refusals:
-        refusals.append(f"{node_id} requires files to publish and none were included")
-    return ({} if refusals else files), tuple(refusals)
 
 
 HANDOFF_DOCUMENT_KEY = "handoff"

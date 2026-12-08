@@ -1,7 +1,7 @@
 """GitHub as the forge identity: the only writer of a work item's branch and pull request.
 
 Mandate's ForgeClient needs exactly two things from GitHub: commit files and deletes to a branch
-(`commit_workspace`) and open a ready pull request with labels (`open_pr`). Both are safe to
+(`commit_workspace`) and open a ready pull request (`open_pr`; its revise labels only on one that already exists). Both are safe to
 repeat: a commit carries a trailer naming (work item, node, visit), and a branch that already holds
 the trailer answers with that commit; a pull request is looked up by head and base before it is
 created. Merging is not here: a merge at the prd gate goes through MergeService at its rung.
@@ -228,8 +228,8 @@ class GitHubForgeService(GitHubAppService):
     async def open_pull(
         self, repo: str, request: ForgePullRequestRequest
     ) -> ForgePullRequestResult:
-        """A ready pull request from the head into the base, with its labels. One that is already
-        open for the same head and base is reused, and labels are put on it either way."""
+        """A ready pull request from the head into the base. One that is already open for the same
+        head and base is reused, and only then do the revise labels go on it."""
         root = f"/repos/{self._settings.owner}/{repo}"
         listed = _LISTED_PULLS.validate_json(
             (
@@ -265,8 +265,11 @@ class GitHubForgeService(GitHubAppService):
         if pull.draft:
             raise GitHubError(f"{repo}#{pull.number} is a draft; the pin asks for a ready request")
         ref = PullRequestRef(repo=repo, number=pull.number)
-        for label in request.labels:
-            await self.add_label(ref, label)
+        if not created:
+            # An update after review needs re-approval: `*/revised` goes on only a pull request
+            # that already exists, never on the first open (open-pr Process 4, `revised-on-open`).
+            for label in request.revise_labels:
+                await self.add_label(ref, label)
         return ForgePullRequestResult(number=pull.number, head_sha=pull.head.sha, created=created)
 
     async def _create(self, path: str, body: dict[str, object]) -> str:
