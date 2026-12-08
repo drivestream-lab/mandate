@@ -144,3 +144,11 @@ def test_a_hire_the_enrolment_did_not_record_for_that_agent_and_role_places_nobo
         current_assignments([_enrolled(role="intent-decider"), _hire()], frozenset(), ready) == ()
     )
     assert current_assignments([_hire()], frozenset(), ready) == ()
+
+
+def test_a_gate_holders_word_alone_never_places_a_persona() -> None:
+    """A holder's decision that cites a persona but no ready enrolment places nobody: only an
+    enrolment hires a persona (the role-card path is the holder's, until W2-R6b)."""
+    holder = _hire(actor="holder-1", enrolment_evidence=False)
+    assert current_assignments([holder], frozenset({"holder-1"}), {}) == ()
+    assert current_assignments([_enrolled(), holder], frozenset({"holder-1"}), {}) == ()

@@ -60,7 +60,7 @@ def test_a_persona_is_read_with_its_frontmatter_text_and_hash_unchanged() -> Non
     [
         ("# no frontmatter\n", "must start with a --- frontmatter fence"),
         ("---\nrole: product-manager\n", "is not closed"),
-        ("---\n[unclosed\n---\n", "not valid YAML"),
+        ("---\n[unclosed\n---\n", "the frontmatter: expected"),
         ("---\n- a list\n---\n", "must be a mapping"),
         (_file(stance="challenger"), "stance"),
         (_file(discipline="magic"), "discipline"),
@@ -72,6 +72,12 @@ def test_a_persona_is_read_with_its_frontmatter_text_and_hash_unchanged() -> Non
         (_file(reports_to=None), "reports_to: Field required"),
         (_file(title=None), "title: Field required"),
         (_file(owner="kd"), "owner: Extra inputs are not permitted"),
+        (
+            _file().replace("stance: builder\n", "stance: judge\nstance: coordinator\n"),
+            "stance appears twice",
+        ),
+        (_file(stance="coordinator"), "no other role may"),
+        (_file(role="delivery-coordinator"), "holds the coordinator stance"),
     ],
 )
 def test_a_malformed_persona_is_refused_by_the_name_of_what_is_wrong(text: str, cause: str) -> None:

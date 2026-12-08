@@ -8,11 +8,14 @@
 # (no-baseline-for-role), a skill that is not its role's in the workflow is refused
 # (skill-not-of-role), a lane skill no hire holds is refused (role-skill-unassigned), and a hire
 # whose superior is not hired is refused (persona-refused).
-version: 0.5.0
+version: 0.5.1
 # Appended to every member's persona: how the team works, whatever the job. Versioned in its file.
 team_practice: personas/shared/team-practice.md
 runtime: claude_local
 rung: L0
+# The models a hire may run on (Haiku, Sonnet or Opus, KD 7 Dec 2026). A persona that names another
+# model is refused (unknown-model); a new model is a change here, which KD reviews.
+models: [claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5]
 # The ten W2 hires (design 3.2), superiors first. Skills follow the table of the design.
 hires:
   delivery-coordinator:

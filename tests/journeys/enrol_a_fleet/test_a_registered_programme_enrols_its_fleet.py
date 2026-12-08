@@ -7,14 +7,12 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
 
 from src.business_services.programmes.programme_readiness_service import ProgrammeReadinessService
-from src.engine.personas.persona_rules import parse_persona
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.paperclip_company_client import company_client
 from src.infra_services.postgres_service import PostgresService
-from src.models.fleet_models import Catalogue, OnboardingStateType, RegisterProgrammeRequest
+from src.models.fleet_models import OnboardingStateType, RegisterProgrammeRequest
 from tests.contract.paperclip.paperclip_stack import MandateIdentity
 from src.models.ledger_models import StoredLedgerEntry
 from src.models.role_models import RoleAssignment
@@ -31,15 +29,48 @@ _ROOT = Path(__file__).resolve().parents[3]
 _PERSONAS = _ROOT / "personas"
 
 
+_TEAM_PRACTICE = "personas/shared/team-practice.md"
+
+# Design w2-rc7-agent-org 3.2, written out: persona file, role, stance, reports to, model, skills.
+# These are the expected values, not read back from the product's own parser: a change to a
+# persona's frontmatter or to the hiring list that moves any of them fails this journey.
+_HAIKU, _SONNET, _OPUS = "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"
+_ORG: dict[str, tuple[str, str, str, str, frozenset[str]]] = {
+    "delivery-coordinator": (
+        "delivery-coordinator", "coordinator", "board", _HAIKU, frozenset(),
+    ),
+    "head-of-product": (
+        "intent-decider", "decider", "delivery-coordinator", _HAIKU, frozenset({"sign-gate"}),
+    ),
+    "senior-product-manager": (
+        "product-manager", "owner", "delivery-coordinator", _OPUS, frozenset(),
+    ),
+    "product-manager": (
+        "product-manager", "builder", "senior-product-manager", _SONNET,
+        frozenset({"write-outline", "write-prd"}),
+    ),
+    "product-reviewer": (
+        "product-manager", "judge", "senior-product-manager", _OPUS, frozenset({"run-readiness"}),
+    ),
+    "architect": (
+        "design-decider", "decider", "delivery-coordinator", _HAIKU, frozenset({"sign-gate"}),
+    ),
+    "tech-lead": ("tech-lead", "owner", "delivery-coordinator", _OPUS, frozenset()),
+    "engineer": (
+        "tech-lead", "builder", "tech-lead", _SONNET, frozenset({"ground-prd", "write-spec"}),
+    ),
+    "quality-engineer": (
+        "quality-engineer", "builder", "tech-lead", _SONNET, frozenset({"write-tests"}),
+    ),
+    "spec-reviewer": (
+        "tech-lead", "judge", "tech-lead", _OPUS, frozenset({"review-spec"}),
+    ),
+}  # fmt: skip
+
+
 def _shared_persona() -> str:
-    """The team practice every agent is given after its own persona, as the catalogue names it."""
-    return (_ROOT / _catalogue().team_practice).read_text(encoding="utf-8")
-
-
-def _catalogue() -> Catalogue:
-    return Catalogue.model_validate(
-        yaml.safe_load((_ROOT / "fleet" / "catalogue.yaml").read_text(encoding="utf-8"))
-    )
+    """The team practice every agent is given after its own persona."""
+    return (_ROOT / _TEAM_PRACTICE).read_text(encoding="utf-8")
 
 
 _HOLDER = "harness-user"
@@ -66,7 +97,10 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         assert runs and record.state is OnboardingStateType.REGISTERING
         done = await service.run(record.onboarding_id)
         assert done.state is OnboardingStateType.READY, (done.reason, done.detail)
-        hires = _hires()
+        hires = {
+            f"{role}.{stance}": (pid, set(skills))
+            for pid, (role, stance, _, _, skills) in _ORG.items()
+        }
         assert set(done.agent_ids) == {"delivery-coordinator", *hires}
         assert len(hires) == 10
 
@@ -83,6 +117,7 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
             agent = await paperclip.agent(agent_id)
             assert agent is not None
             assert agent.status != "paused", "the fleet is switched on"
+            assert agent.adapter_config.get("model") == _ORG[persona_id][3]
             assigns = key == "delivery-coordinator.coordinator"
             assert (
                 agent.permissions.can_create_agents,
@@ -106,7 +141,7 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         # The org follows the personas: each member reports to the persona it names.
         by_persona = {persona_id: done.agent_ids[key] for key, (persona_id, _) in hires.items()}
         for key, (persona_id, _) in hires.items():
-            above = _reports_to(persona_id)
+            above = _ORG[persona_id][2]
             member = await paperclip.agent(done.agent_ids[key])
             assert member is not None
             assert member.reports_to == by_persona.get(above), (persona_id, above)
@@ -149,9 +184,7 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
             i for i, t in enumerate(types) if t == "decision"
         )
         assigned = await _assignments(services, {_HOLDER})
-        assert sorted(a.role for a in assigned) == sorted(
-            _frontmatter(persona_id)["role"] for persona_id, _ in hires.values()
-        )
+        assert sorted(a.role for a in assigned) == sorted(role for role, *_ in _ORG.values())
 
         # A second registration with no drift reconciles and changes nothing: no repair is
         # recorded, no new hire, no second fleet_enrolled, and the agents are the same agents.
@@ -167,30 +200,6 @@ async def test_a_registered_programme_gets_its_fleet_checked_and_switched_on(
         assert again_state is not None and again_state.agent_ids == done.agent_ids
     finally:
         await paperclip.close()
-
-
-def _frontmatter(persona_id: str) -> dict[str, str]:
-    text = (_PERSONAS / "library" / f"{persona_id}.md").read_text(encoding="utf-8")
-    persona = parse_persona(f"{persona_id}.md", text)
-    return {
-        "role": persona.role,
-        "stance": persona.stance.value,
-        "reports_to": persona.reports_to,
-    }
-
-
-def _reports_to(persona_id: str) -> str:
-    return _frontmatter(persona_id)["reports_to"]
-
-
-def _hires() -> dict[str, tuple[str, set[str]]]:
-    """The agent key of each hire of the catalogue (its persona's role and stance), with the
-    persona and the skills the catalogue gives it."""
-    found: dict[str, tuple[str, set[str]]] = {}
-    for persona_id, setup in _catalogue().hires.items():
-        info = _frontmatter(persona_id)
-        found[f"{info['role']}.{info['stance']}"] = (persona_id, set(setup.skills))
-    return found
 
 
 async def _entries(services: Services) -> list[StoredLedgerEntry]:

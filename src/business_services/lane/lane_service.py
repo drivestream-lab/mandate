@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
-import yaml
 from loguru import logger
 from injector import NoInject, inject
 
@@ -121,8 +120,8 @@ from src.models.contract_models import (
     WorkflowNode,
     WorkflowNodeType,
 )
-from src.engine.fleet.plan_rules import HiredMember, hired_members
-from src.models.fleet_models import Catalogue, FleetRefusedError
+from src.engine.fleet.plan_rules import HiredMember, hired_members, read_catalogue
+from src.models.fleet_models import FleetRefusedError
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import PullRequestRef, UntrustedItem, UntrustedSourceType
 from src.models.kernel_models import VersionStamp
@@ -1499,9 +1498,10 @@ class LaneService(BaseBusinessService):
     def _hired_members(self) -> tuple[HiredMember, ...]:
         """The hiring list read against the persona library, once."""
         if self._members is None:
-            catalogue = Catalogue.model_validate(
-                yaml.safe_load(self._settings.catalogue_file.read_text("utf-8"))
-            )
+            try:
+                catalogue = read_catalogue(self._settings.catalogue_file.read_text("utf-8"))
+            except FleetRefusedError as refused:
+                raise LaneRefusedError(str(refused)) from refused
             root = self._settings.personas_dir
             texts = {
                 f"personas/{path.relative_to(root)}": path.read_bytes().decode("utf-8")

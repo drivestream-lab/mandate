@@ -11,7 +11,13 @@ import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from src.models.contract_models import DeliveryContract, GraphBlock, WorkflowDefinition
-from src.models.fleet_models import FleetRefusalType, FleetRefusedError, Lane, LaneEntry
+from src.models.fleet_models import (
+    FleetRefusalType,
+    FleetRefusedError,
+    Lane,
+    LaneEntry,
+    StanceSources,
+)
 
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SKILL_BLOCKS = frozenset({"step", "review"})
@@ -145,6 +151,24 @@ def derive_lane(
                 f"{lane_entry.role} is on the lane of {kind} but is not a role of the contract",
             )
     return Lane(kind=kind, entries=tuple(entries))
+
+
+def stance_sources(contract: DeliveryContract, workflow: WorkflowDefinition) -> StanceSources:
+    """The roles the contract gives each stance: the personas of the lanes (builders), the roles
+    that run a lane's judge skill (judges), the owners of decision kinds and the deciders of merge
+    gates."""
+    runs = skill_roles(workflow)
+    return StanceSources(
+        builders=frozenset(role for lane in contract.lanes.values() for role in lane.personas),
+        judges=frozenset(
+            role
+            for lane in contract.lanes.values()
+            if lane.judge is not None
+            for role in runs.get(lane.judge, frozenset())
+        ),
+        owners=frozenset(kind.owner for kind in contract.decision_kinds.values()),
+        deciders=frozenset(gate.decider for gate in contract.merge_gates.values()),
+    )
 
 
 def skill_roles(workflow: WorkflowDefinition) -> dict[str, frozenset[str]]:

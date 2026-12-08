@@ -17,6 +17,7 @@ from tests.unit.engine.fleet.fleet_support import (
     lane,
     personas,
     roles,
+    sources,
     workflow,
 )
 
@@ -33,6 +34,7 @@ def _decision(onboarding: str = "o-1", at: datetime | None = None) -> DecisionRe
         roles(),
         workflow(),
         personas(),
+        sources(),
     )
     agent = next(a for a in plan.agents if a.persona_id == "product-manager")
     return enrolment_decision(

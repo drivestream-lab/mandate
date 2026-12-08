@@ -55,8 +55,9 @@ def role_service(services: Services) -> RoleService:
 
 
 async def hire(service: RoleService, request: HireRequest, board_user: BoardUser) -> str:
-    """The board user, a person, hires the agent: their decision is written to the ledger as the
-    hire of the card's role, the way the ledger reads who is hired where."""
+    """A role-card hire (the card path, kept until W2-R6b): the board user, a gate holder, hires the
+    agent, and the decision is written to the ledger as the hire of the card's role. No running
+    code writes one; a persona is hired only by an enrolment."""
     card = request.card
     record = DecisionRecord(
         actor=board_user.user_id,

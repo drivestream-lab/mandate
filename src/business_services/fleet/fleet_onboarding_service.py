@@ -47,6 +47,7 @@ from src.engine.fleet.lane_rules import (
     derive_lane,
     read_harness_pin,
     read_profile,
+    stance_sources,
 )
 from src.engine.fleet.reconcile_rules import (
     CLAUDE_RUNTIME,
@@ -68,6 +69,7 @@ from src.engine.fleet.plan_rules import (
     persona_held,
     pinned_skill_keys,
     plan_fleet,
+    read_catalogue,
     retry_wanted,
 )
 from src.engine.fleet.rights_rules import (
@@ -99,6 +101,7 @@ from src.infra_services.paperclip_provisioning_service import (
 from src.infra_services.paperclip_service import PaperclipError
 from src.infra_services.postgres_service import PostgresService
 from src.logging import get_logger
+from src.models.persona_models import ORG_CEILING
 from src.models.fleet_models import (
     AgentRights,
     Catalogue,
@@ -491,12 +494,18 @@ class FleetOnboardingService(BaseBusinessService):
             )  # fmt: skip
             digests[key] = skills_digest({slug: skill_files[slug] for slug in planned.skills})
             await self._beat(job)
-        # 7b. Reporting lines: each member reports to the persona its frontmatter names, and the
-        # coordinator reports to the board (no superior). The relay stays outside the tree.
+        # 7b. Reporting lines: each member reports to the persona its frontmatter names, and a
+        # member that reports to the board has no superior. The relay stays outside the tree.
         by_persona = {a.persona_id: agent_ids[a.key] for a in plan.agents}
         for planned in plan.agents:
-            superior = by_persona.get(planned.reports_to)
             found = agents[planned.key]
+            if planned.reports_to == ORG_CEILING:
+                if found.reports_to is not None:
+                    await self._paperclip.update_agent(
+                        found.id, UpdateAgentRequest(no_superior=True)
+                    )
+                continue
+            superior = by_persona.get(planned.reports_to)
             if superior is not None and found.reports_to != superior:
                 await self._paperclip.update_agent(
                     found.id, UpdateAgentRequest(reports_to=superior)
@@ -564,12 +573,7 @@ class FleetOnboardingService(BaseBusinessService):
         )
         lane = derive_lane(contract, workflow, profile.profile)
         catalogue_text, personas = self._local_texts()
-        try:
-            catalogue = Catalogue.model_validate(yaml.safe_load(catalogue_text))
-        except (yaml.YAMLError, ValidationError) as error:
-            raise FleetRefusedError(
-                FleetRefusalType.INPUTS_UNREADABLE, "the fleet catalogue does not load"
-            ) from error
+        catalogue = read_catalogue(catalogue_text)
         roles = ContractRoles(
             core=contract.roles.core,
             deciders=contract.roles.deciders,
@@ -584,6 +588,7 @@ class FleetOnboardingService(BaseBusinessService):
             roles,
             workflow,
             personas,
+            stance_sources(contract, workflow),
         )
         return _Inputs(
             pin=pin, skills_commit=submodule, lane=lane, roles=roles, plan=plan, catalogue=catalogue
@@ -959,8 +964,7 @@ class FleetOnboardingService(BaseBusinessService):
             ):
                 raise FleetRefusedError(
                     FleetRefusalType.PERSONA_DIGEST_MISMATCH,
-                    f"{planned.key}: Paperclip holds different text than "
-                    f"{planned.persona_file}",
+                    f"{planned.key}: Paperclip holds different text than {planned.persona_file}",
                 )
         if existed:
             await self._ledger.append_fleet_repaired(

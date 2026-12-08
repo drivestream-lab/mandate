@@ -231,7 +231,8 @@ _.scenario
 # src/models/review_decision_models.py
 _.REJECTED
 
-# src/models/role_models.py
+# src/models/role_models.py (the role card path, owner W2-R6b: it deletes RoleCard with the
+# reviewers switch-over)
 _.budget
 _.monthly_limit_cents
 

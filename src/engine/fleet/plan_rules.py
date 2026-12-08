@@ -11,7 +11,10 @@ import uuid
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
+from pydantic import ValidationError
+
 from src.engine.fleet.lane_rules import skill_roles as roles_of_skills
+from src.engine.gates.plain_yaml import read_named_yaml
 from src.engine.personas.persona_rules import PersonaRefusedError, content_hash, load_library
 from src.models.contract_models import WorkflowDefinition
 from src.models.fleet_models import (
@@ -22,6 +25,7 @@ from src.models.fleet_models import (
     Lane,
     OnboardingStateType,
     PlannedAgent,
+    StanceSources,
 )
 from src.models.persona_models import COORDINATOR_ROLE as COORDINATOR_AGENT_ROLE
 from src.models.persona_models import ORG_CEILING, Persona, PersonaStanceType
@@ -52,6 +56,24 @@ class HiredMember:
     @property
     def stance(self) -> PersonaStanceType:
         return self.persona.stance
+
+
+def read_catalogue(text: str) -> Catalogue:
+    """The hiring list as written: one plain YAML document in which no key repeats (a repeated
+    hire is refused, never dropped), checked against the closed catalogue model."""
+    reading = read_named_yaml(text, "the fleet catalogue")
+    if reading.problem is not None:
+        raise FleetRefusedError(FleetRefusalType.INPUTS_UNREADABLE, reading.problem)
+    try:
+        return Catalogue.model_validate(reading.document)
+    except ValidationError as error:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+            for item in error.errors()
+        )
+        raise FleetRefusedError(
+            FleetRefusalType.INPUTS_UNREADABLE, f"the fleet catalogue does not load: {problems}"
+        ) from error
 
 
 def catalogue_digest(text: str) -> str:
@@ -106,6 +128,7 @@ def plan_fleet(
     roles: ContractRoles,
     workflow: WorkflowDefinition,
     persona_texts: Mapping[str, str],
+    sources: StanceSources,
 ) -> FleetPlan:
     """Check the hiring list against the lane and the pin, and plan every agent. Refuses by name."""
     members = hired_members(catalogue, persona_texts)
@@ -114,6 +137,14 @@ def plan_fleet(
             raise FleetRefusedError(
                 FleetRefusalType.UNKNOWN_ROLE,
                 f"{member.persona.persona_id} has role {member.role}, which is not in the contract",
+            )
+    refuse_stances(members, sources)
+    for member in members:
+        if member.persona.model not in catalogue.models:
+            raise FleetRefusedError(
+                FleetRefusalType.UNKNOWN_MODEL,
+                f"{member.persona.persona_id} names the model {member.persona.model}, which the "
+                f"catalogue does not list ({', '.join(catalogue.models)})",
             )
     hired_roles = {member.role for member in members}
     for role in lane.roles():
@@ -151,6 +182,33 @@ def plan_fleet(
         coordinator_name=f"{programme} {RELAY_NAME}",
         coordinator_setup_id=setup_id(company_id, programme, COORDINATOR_ROLE),
     )
+
+
+def refuse_stances(members: tuple[HiredMember, ...], sources: StanceSources) -> None:
+    """Each member's stance must be one the contract gives its role (design 3.1), and exactly one
+    member is the coordinator, who alone may assign work."""
+    by_stance = {
+        PersonaStanceType.BUILDER: sources.builders,
+        PersonaStanceType.JUDGE: sources.judges,
+        PersonaStanceType.OWNER: sources.owners,
+        PersonaStanceType.DECIDER: sources.deciders,
+    }
+    for member in members:
+        roles = by_stance.get(member.stance)
+        if roles is not None and member.role not in roles:
+            raise FleetRefusedError(
+                FleetRefusalType.STANCE_NOT_OF_ROLE,
+                f"{member.persona.persona_id} is a {member.stance.value} as {member.role}, and the "
+                f"pinned contract gives {member.role} no such part",
+            )
+    coordinators = [
+        m.persona.persona_id for m in members if m.stance is PersonaStanceType.COORDINATOR
+    ]
+    if len(coordinators) != 1:
+        raise FleetRefusedError(
+            FleetRefusalType.NOT_ONE_ASSIGNER,
+            f"exactly one hire must be the coordinator, who alone assigns work; found {coordinators}",
+        )
 
 
 def _shared_persona(catalogue: Catalogue, persona_texts: Mapping[str, str]) -> tuple[str, str]:

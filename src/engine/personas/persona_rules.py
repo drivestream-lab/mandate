@@ -10,10 +10,16 @@ repair and no default.
 import hashlib
 from collections.abc import Mapping
 
-import yaml
 from pydantic import ValidationError
 
-from src.models.persona_models import ORG_CEILING, Persona, PersonaFrontmatter
+from src.engine.gates.plain_yaml import mapping_of, read_named_yaml
+from src.models.persona_models import (
+    COORDINATOR_ROLE,
+    ORG_CEILING,
+    Persona,
+    PersonaFrontmatter,
+    PersonaStanceType,
+)
 
 _FENCE = "---"
 _SUFFIX = ".md"
@@ -97,17 +103,25 @@ def _frontmatter(file_name: str, content: str) -> PersonaFrontmatter:
     )
     if closing is None:
         raise PersonaRefusedError(f"{file_name}: the frontmatter is not closed by a --- line")
-    try:
-        loaded = yaml.safe_load("\n".join(lines[1:closing]))
-    except yaml.YAMLError as error:
-        raise PersonaRefusedError(f"{file_name}: the frontmatter is not valid YAML") from error
-    if not isinstance(loaded, dict):
+    reading = read_named_yaml("\n".join(lines[1:closing]), f"{file_name}: the frontmatter")
+    if reading.problem is not None:
+        raise PersonaRefusedError(reading.problem)
+    loaded = mapping_of(reading.document)
+    if loaded is None:
         raise PersonaRefusedError(f"{file_name}: the frontmatter must be a mapping")
     try:
-        return PersonaFrontmatter.model_validate(loaded)
+        frontmatter = PersonaFrontmatter.model_validate(loaded)
     except ValidationError as error:
         problems = "; ".join(
             f"{'.'.join(str(part) for part in item['loc']) or 'frontmatter'}: {item['msg']}"
             for item in error.errors()
         )
         raise PersonaRefusedError(f"{file_name}: {problems}") from error
+    if (frontmatter.stance is PersonaStanceType.COORDINATOR) != (
+        frontmatter.role == COORDINATOR_ROLE
+    ):
+        raise PersonaRefusedError(
+            f"{file_name}: the {COORDINATOR_ROLE} role holds the coordinator stance and no other "
+            f"role may (role {frontmatter.role}, stance {frontmatter.stance.value})"
+        )
+    return frontmatter

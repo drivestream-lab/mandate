@@ -111,6 +111,13 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         await paperclip.update_agent(
             coordinator, UpdateAgentRequest(adapter_config={"command": "false"})
         )
+        # The coordinator persona reports to the board; someone hangs it under another member.
+        org_head = ids["delivery-coordinator.coordinator"]
+        head_before = before["delivery-coordinator.coordinator"]
+        assert head_before is not None and head_before.reports_to is None
+        await paperclip.update_agent(org_head, UpdateAgentRequest(reports_to=builder))
+        moved = await paperclip.agent(org_head)
+        assert moved is not None and moved.reports_to == builder
 
         # Registering again repairs all of it, in place: the same agents, the same ids.
         again, runs = await service.register(request, _HOLDER)
@@ -118,6 +125,8 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         repaired = await service.run(again.onboarding_id)
         assert repaired.state is OnboardingStateType.READY, (repaired.reason, repaired.detail)
         assert dict(repaired.agent_ids) == ids
+        head_after = await paperclip.agent(org_head)
+        assert head_after is not None and head_after.reports_to is None
 
         after = {k: await paperclip.agent(v) for k, v in ids.items()}
         assert all(d is not None and d.id == ids[k] for k, d in after.items())

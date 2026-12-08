@@ -3,12 +3,11 @@ fleet rules."""
 
 from pathlib import Path
 
-import yaml
-
-from src.engine.fleet.lane_rules import derive_lane
+from src.engine.fleet.lane_rules import derive_lane, stance_sources
+from src.engine.fleet.plan_rules import read_catalogue
 from src.engine.workflows.contract_rules import parse_contract, parse_workflow
 from src.models.contract_models import WorkflowDefinition
-from src.models.fleet_models import Catalogue, Lane
+from src.models.fleet_models import Catalogue, Lane, StanceSources
 from src.models.role_models import ContractRoles
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -40,7 +39,11 @@ def catalogue_text() -> str:
 
 
 def catalogue() -> Catalogue:
-    return Catalogue.model_validate(yaml.safe_load(catalogue_text()))
+    return read_catalogue(catalogue_text())
+
+
+def sources() -> StanceSources:
+    return stance_sources(parse_contract(CONTRACT_TEXT), workflow())
 
 
 def personas() -> dict[str, str]:

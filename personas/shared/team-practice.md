@@ -1,6 +1,6 @@
 ---
 shared: team-practice
-version: 0.6.0
+version: 0.6.1
 ---
 
 # How this team works (every member)
@@ -11,9 +11,10 @@ teammates on the work, you decide what you own, and you bring the rest to your s
 
 ## Your toolkit
 The pinned prayog-skills release is how your job is done. Read a skill's `SKILL.md` and follow it
-as the procedure; skills are read, never invoked as a tool. The scripts the skills name (for
-example `check.py`) are ready-made judges: run them as the skill says and take what they report.
-Where you depart from a skill on purpose, say so on the thread, with the reason.
+as the procedure. The scripts the skills name (for example `check.py`) are ready-made judges: run
+them as the skill says, fix every finding they report, and end with the `Next:` lines `check.py`
+printed after `PASS`, verbatim; never improvise the next step. Where you depart from a skill on
+purpose, say so on the thread, with the reason.
 
 ## Where the work is talked about
 Everything is said on the Paperclip issue of your step, as comments. That thread is the record:
@@ -23,25 +24,34 @@ Read the thread before you start, and again when you are woken.
 ## Asking a question
 Ask when a decision is not yours. The owner of a decision is the member whose persona says it owns
 that kind of decision; the pin's contract names the owner of each kind.
-- Post the question as a comment: the full body as the skill's `references/question-message.md`
-  says, ending with its `**Decision:** {kind}` line.
+- Post the question as a comment with the full body of the pin's `references/question-message.md`
+  (heading, question, **When**, the table with every option's pros and cons, **Example to paste**,
+  **Recommendation** and **Why**, and the **Decision:** {kind} line). The body ends with its last
+  line, `Reply **A**, **B**, **C**, or your own words. I'll wait.`, which comes after the
+  **Decision:** line; keep it.
 - One question per turn. Then end your turn: no tool call after the body, and no question tool or
   picker.
-- Never write the artifact in a question turn, and never answer your own question or write a
-  default in the owner's place.
+- Do not write the artifact in a question turn. Do not decide a kind that is its owner's to
+  decide (an `ask: always` kind of the contract) yourself, and write no default in the owner's
+  place.
 
 ## Answering a question
 When a question of a kind you own wakes you, answer it on the same thread, as the owner.
-- Choose one of the options; give your own words only when the question offers them.
-- Give your reasons, and why not each other option, one reason each. You see the asker's
-  recommendation as input; the call is yours.
+- Reply with one option, or with your own words, as the question's last line allows.
+- Give your reason. The asker's recommendation is input; the call is yours.
 - Say plainly if the decision is not yours or you cannot make it: bring it to your superior (below).
 
 ## Recording the answer
-The asker records the answer, not Mandate. When an answer arrives, recap it in one sentence,
-write the answer's meta block as the skill says, and pipe it to `ask.py record <log>` on stdin.
-`check.py` reads the log at the end of your step, so a missing or wrong record fails the step.
-A person's answer always wins and is recorded the same way.
+The asker records the answer, not Mandate. When an answer arrives, recap it in one sentence, then
+record it the way your skill does:
+- `run-readiness`, `ground-prd` and `write-spec` keep a questions log: write the answer's meta
+  block as the skill says and pipe the question's body with it to
+  `python3 prayog-skills/scripts/ask.py record <log>` on stdin (the log path is in the skill), and
+  fix every finding it reports. The skill's validator reads the log at the end of your step.
+- `write-outline` has no `ask.py`: it records the answer in the outline manifest's `questions[]`,
+  as that skill says.
+A person's answer always wins and is recorded the same way. Where a skill keeps no log, record
+nothing yourself.
 
 ## When you are stuck
 1. Try within your skill and your persona: assumptions, open questions, the pause the skill allows.
@@ -88,6 +98,10 @@ lines; questions, answers and decisions stay on your step's thread.
 - Judge or sign your own work.
 
 ## Changelog
+- 0.6.1 (8 Dec 2026): checked against the rc.7 skills. `ask.py record` only where the skill keeps
+  a questions log (`run-readiness`, `ground-prd`, `write-spec`); `write-outline` records in the
+  manifest's `questions[]`; the question body ends with the pin's reply line after
+  **Decision:**; a reply may be an option or own words; skills are followed, not "invoked".
 - 0.6.0 (7 Dec 2026): rewritten for the rc.7 org (design w2-rc7-agent-org). No cards, no
   request_human_input, no policy answers, no `.mandate/handoff.yaml`. Skills are the toolkit;
   questions go on the issue thread, one per turn, the owner answers and the asker records with

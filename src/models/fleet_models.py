@@ -45,6 +45,9 @@ class FleetRefusalType(StrEnum):
     INPUTS_UNREADABLE = "inputs-unreadable"
     AMBIGUOUS_SHARED_ACCOUNT = "ambiguous-shared-account"
     REPAIR_NOT_HELD = "repair-not-held"
+    STANCE_NOT_OF_ROLE = "stance-not-of-role"
+    NOT_ONE_ASSIGNER = "not-one-assigner"
+    UNKNOWN_MODEL = "unknown-model"
 
 
 class FleetRefusedError(Exception):
@@ -108,6 +111,10 @@ class Catalogue(_Catalogue):
         default_factory=dict, description="Runtime settings besides the model"
     )
     rung: RungType = Field(description="The rung a hire is recorded at")
+    models: tuple[str, ...] = Field(
+        min_length=1,
+        description="The models a hire may run on; a persona naming another is refused",
+    )
     hires: dict[str, CatalogueHire] = Field(
         min_length=1, description="Persona id to its setup, in the order they are hired"
     )
@@ -148,6 +155,19 @@ class Lane(BaseModel):
             for entry in self.entries
             if entry.role == role and entry.gate_class is not None
         )
+
+
+class StanceSources(BaseModel):
+    """The roles the pinned contract and workflow give each stance (design 3.1): builders run the
+    lane's writing skills, judges run a lane's judge skill, owners own a decision kind, deciders
+    decide a merge gate. The coordinator is Mandate's own role and is not in the contract."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    builders: frozenset[str]
+    judges: frozenset[str]
+    owners: frozenset[str]
+    deciders: frozenset[str]
 
 
 class PlannedAgent(BaseModel):

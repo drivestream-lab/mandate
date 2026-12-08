@@ -56,15 +56,17 @@ def _is_hiring_decision(
     enrolments: Mapping[str, tuple[str, str]],
     enrolled: Mapping[str, frozenset[tuple[str, str]]],
 ) -> bool:
-    """A hiring decision carries a persona (or, before the persona-first org, a role card) as
-    evidence and was made by a gate holder, or is the hire of an enrolment that is ready: its onboarding is on this programme, was registered by the
-    very person the decision names (the registrant is the one who hired, KD's design), and its
-    `fleet_enrolled` entry lists this agent in this role. The decision's own claims are not enough.
+    """A hiring decision counts in one of two ways. A gate holder's decision that cites a role card
+    counts (the card path, kept until W2-R6b deletes it with the reviewers switch-over). A persona
+    is hired only by an enrolment: its decision cites persona evidence, its onboarding is on this
+    programme, was registered by the very person the decision names, and its `fleet_enrolled`
+    entry lists this agent in this role. The decision's own claims are not enough, and a holder's
+    word never places a persona.
     """
-    if not any(item.kind in (ROLE_CARD_EVIDENCE, PERSONA_EVIDENCE) for item in record.evidence):
-        return False
-    if record.actor in holders:
+    if record.actor in holders and any(item.kind == ROLE_CARD_EVIDENCE for item in record.evidence):
         return True
+    if not any(item.kind == PERSONA_EVIDENCE for item in record.evidence):
+        return False
     return any(
         item.kind == ENROLMENT_EVIDENCE
         and enrolments.get(item.reference) == (programme, record.actor)
@@ -92,8 +94,8 @@ def current_assignments(
 ) -> tuple[RoleAssignment, ...]:
     """Who is hired where: the latest hiring decision per agent, programme and role, in ledger
     order, counts when it says hire. A correction replaces the decision it corrects. Only a
-    decision that cites a role card and was made by a holder counts; any other entry whose role
-    looks like a hiring is ignored."""
+    holder's decision that cites a role card (until W2-R6b) or the hire of a ready enrolment counts;
+    any other entry whose role looks like a hiring is ignored."""
     latest: dict[tuple[str, str, str], tuple[str, str | None]] = {}
     enrolled = _enrolled_agents(entries)
     for entry in sorted(entries, key=lambda item: item.sequence):

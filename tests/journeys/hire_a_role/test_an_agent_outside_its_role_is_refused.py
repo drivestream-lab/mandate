@@ -1,7 +1,9 @@
 """Journey: an agent acts only in the role and programme it was hired into. Everything else is
 refused, and the refusal is in the ledger.
 
-Hires are real: a person's decision recorded in the ledger, for a real Paperclip agent.
+The agents are real Paperclip agents. Their hires are role-card hires a gate holder's decision
+writes to the ledger (the card path, kept until W2-R6b deletes it): no running code writes them.
+That a hire by enrolment is placed is proved in tests/journeys/enrol_a_fleet.
 """
 
 import pytest
