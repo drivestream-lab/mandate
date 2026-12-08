@@ -111,7 +111,13 @@ from src.engine.lane.policy_rules import (
     parse_forge_policy,
 )
 from src.business_services.lane.pin_scripts import PinScripts, PinScriptsError
-from src.engine.fleet.desk_rules import DeskKindType, DeskRefusedError, work_branch
+from src.engine.fleet.desk_rules import (
+    DeskKindType,
+    DeskRefusedError,
+    DeskWaitType,
+    desk_wait_decision,
+    work_branch,
+)
 from src.infra_services.desk_service import DeskError, DeskService, NodeDesk
 from src.infra_services.pin_tree_service import PinTreeRefusedError, PinTreeService
 from src.infra_services.github_app_service import GitHubAppService
@@ -179,10 +185,6 @@ MAX_ANSWERS_PER_STEP = 12
 PERSON_INPUT = "person-decision"
 """What a person wrote after a round limit, given to the next step as its input (their data)."""
 MAX_ANSWER_ATTEMPTS = 2
-
-
-class DeskNotFreeError(Exception):
-    """The desk stayed busy or failing for the whole wait: a retry of the run, never a stop."""
 
 
 STOPS = (
@@ -567,34 +569,39 @@ class LaneService(BaseBusinessService):
         return await self._advance(moved, route.target or "", result.outcome or "")
 
     async def _desk_when_free(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
-        """The prepare, retried while the desk is busy or a git command fails (transient); a
-        permanent refusal is raised at once, and a desk that stays unfree past the wait raises
-        `DeskNotFreeError`, which retries the run and never ends the item."""
+        """The prepare, waited for while the desk is busy or a git command fails (transient), inside
+        this block, so the wait spends none of the activity's retries. Another step can hold the
+        desk for as long as a step may run, so the bound is `step_timeout_seconds` plus
+        `desk_margin_seconds`; past it nothing can still be holding it and the item stops with a
+        named reason for a person. A permanent refusal stops at once (`desk_wait_decision`)."""
         token = await self._forge_github.installation_token()
         loop = asyncio.get_running_loop()
-        give_up = loop.time() + self._settings.desk_wait_seconds
+        began = loop.time()
+        bound = self._settings.step_timeout_seconds + self._settings.desk_margin_seconds
         while True:
             try:
                 async with self._prepares:
-                    desk = await self._desks.prepare_node_desk(
+                    return await self._desks.prepare_node_desk(
                         pin.contract, pin.workflow, state.node, state.kind, state.initiative_id,
                         state.programme, self._forge_github.owner, state.meta_repo,
                         state.meta_repo, self._settings.base_branch, token,
                     )  # fmt: skip
-                break
             except (DeskRefusedError, DeskError) as error:
                 transient = (
                     error.refusal.transient
                     if isinstance(error, DeskRefusedError)
                     else error.transient
                 )
-                if not transient:
-                    raise
-                if loop.time() >= give_up:
-                    # Not a stop: the run is retried (Temporal) until the desk is free.
-                    raise DeskNotFreeError(str(error)) from error
-                await asyncio.sleep(self._settings.desk_retry_seconds)
-        return desk
+                match desk_wait_decision(transient, loop.time() - began, bound):
+                    case DeskWaitType.STOP_REFUSED:
+                        raise
+                    case DeskWaitType.STOP_BUSY:
+                        raise LaneRefusedError(
+                            f"the desk stayed busy for {bound} seconds, longer than a step can "
+                            f"hold it: a person must look at it ({error})"
+                        ) from error
+                    case DeskWaitType.WAIT:
+                        await asyncio.sleep(self._settings.desk_retry_seconds)
 
     async def _prepare_desk(self, pin: PinnedContract, state: LaneState) -> NodeDesk:
         """The desk of the node on the item's work branch. Prepares are serialised: two never race

@@ -45,6 +45,25 @@ Permanent: unknown-profile, bad-branch, no-meta-profile, prd-not-on-meta, no-rep
 unknown-meta-profile, unknown-kind."""
 
 
+class DeskWaitType(StrEnum):
+    WAIT = "wait"
+    """Transient and inside the bound: another step may still legitimately hold the desk."""
+    STOP_BUSY = "stop-busy"
+    """Transient past the bound: nothing can still be holding it, so a person must look."""
+    STOP_REFUSED = "stop-refused"
+    """Permanent: waiting changes nothing."""
+
+
+def desk_wait_decision(
+    transient: bool, waited_seconds: float, bound_seconds: float
+) -> DeskWaitType:
+    """What a step does when its desk could not be prepared. The bound is how long a desk can
+    legitimately be held: a step's timeout plus a margin (both settings)."""
+    if not transient:
+        return DeskWaitType.STOP_REFUSED
+    return DeskWaitType.WAIT if waited_seconds < bound_seconds else DeskWaitType.STOP_BUSY
+
+
 class DeskRefusedError(Exception):
     """A desk is refused by name; the detail says what was found."""
 
