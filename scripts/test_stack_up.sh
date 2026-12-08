@@ -19,6 +19,10 @@ run_id="${1:?usage: test_stack_up.sh <run-id>}"
 project="mandate-journey-$run_id"
 export STACK_AUTH_SECRET="${STACK_AUTH_SECRET:-$(openssl rand -hex 32)}"
 export STACK_SIGNING_SECRET="${STACK_SIGNING_SECRET:-$(openssl rand -hex 32)}"
+# The desks live in a folder both the host and the Paperclip container see at one path.
+export STACK_DESK_ROOT="/tmp/mandate-journey-desks/$run_id"
+mkdir -p "$STACK_DESK_ROOT"
+chmod 777 "$STACK_DESK_ROOT"
 compose=(docker compose -p "$project" -f "$compose_file")
 
 # An interrupt while the stack starts removes what already exists (down is safe to repeat).
@@ -35,5 +39,6 @@ fi
 port_of() { "${compose[@]}" port "$1" "$2" | sed -E 's/.*://'; }
 echo "STACK_PROJECT=$project"
 echo "PAPERCLIP_URL=http://127.0.0.1:$(port_of paperclip 3100)"
+echo "DESK_ROOT=$STACK_DESK_ROOT"
 echo "POSTGRES_PORT=$(port_of postgres 5432)"
 echo "TEMPORAL_ADDRESS=127.0.0.1:$(port_of temporal 7233)"

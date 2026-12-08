@@ -24,6 +24,7 @@ from src.infra_services.github_repository_access_service import GitHubRepository
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.models.programme_models import Programme
+from src.models.provisioning_models import CreateDeskProjectRequest, DeskWorkspaceRequest
 from tests.journeys.assignment_watch.conftest import (
     agent_host,
     app_postgres,
@@ -97,7 +98,9 @@ class Lane:
         paperclip_settings: dict[str, str],
         temporal: str,
         branch_prefix: str,
+        desk_root: Path,
     ) -> None:
+        self.desk_root = desk_root
         self.holders = holders
         self.paperclip_settings = paperclip_settings
         self.temporal = temporal
@@ -186,9 +189,10 @@ async def build_lane(
         )
     )
     await board.initialize()  # recovers a failed run: clear its error, reset its session
+    await _desk_project(board, mandate_identity, slug, journey_stack.desk_root)
     service, steps, services = assemble(
         postgres, paperclip, github_app, forge_github, repository_access, agents, settings,
-        frozenset({board_user.user_id}), board,
+        frozenset({board_user.user_id}), board, journey_stack.desk_root,
     )  # fmt: skip
     client = await Client.connect(
         journey_stack.temporal_address, data_converter=pydantic_data_converter
@@ -197,7 +201,7 @@ async def build_lane(
         service, settings, services, client, f"{TASK_QUEUE_PREFIX}{uuid.uuid4().hex[:8]}",
         slug, agents, forge_github, postgres, items, paperclip, desk, steps,
         frozenset({board_user.user_id}), settings_dict(mandate_identity), journey_stack.temporal_address,
-        run_namespace.prefix,
+        run_namespace.prefix, journey_stack.desk_root,
     )  # fmt: skip
     try:
         yield built
@@ -259,6 +263,29 @@ async def stuck_lane(
         sandbox_github, test_app_credentials, mandate_identity,
     ):  # fmt: skip
         yield built
+
+
+async def _desk_project(
+    board: PaperclipProvisioningService, identity: MandateIdentity, slug: str, root: Path
+) -> None:
+    """The meta repo's desk project, as onboarding makes it: the step issues are filed under it, and
+    its workspace is the desk folder the host and the Paperclip container share."""
+    company = identity.company_id
+    if META_REPO in {p.name for p in await board.desk_projects(company)}:
+        return
+    await board.create_desk_project(
+        company,
+        CreateDeskProjectRequest(
+            name=META_REPO,
+            description=f"The shared desk of {META_REPO} for {slug}",
+            workspace=DeskWorkspaceRequest(
+                name=META_REPO,
+                cwd=str(root / slug / META_REPO),
+                repo_url=f"https://github.com/drivestream-lab/{META_REPO}.git",
+                repo_ref="develop",
+            ),
+        ),
+    )
 
 
 def settings_dict(identity: MandateIdentity) -> dict[str, str]:

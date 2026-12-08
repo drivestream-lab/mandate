@@ -37,6 +37,8 @@ class StackAddresses:
     postgres_user: str
     postgres_database: str
     postgres_password: str
+    desk_root: Path
+    """The folder the host and the Paperclip container both see at this path: the programme's desks."""
 
     def __repr__(self) -> str:
         return f"StackAddresses(project={self.project!r}, paperclip_url={self.paperclip_url!r})"

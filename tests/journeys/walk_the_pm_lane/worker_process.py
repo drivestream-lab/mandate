@@ -68,6 +68,7 @@ async def main() -> None:
         journey_settings(spec["branch_prefix"]),
         frozenset(spec["holders"]),
         board,
+        Path(spec["desk_root"]),
     )
     client = await Client.connect(spec["temporal"], data_converter=pydantic_data_converter)
     async with make_worker(client, spec["queue"], service):

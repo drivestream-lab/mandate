@@ -68,6 +68,10 @@ services:
       # test of the claude_local runtime reports it unavailable (the lab's Paperclip sets them).
       PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT: /opt/paperclip-runner/provider-pack
       PAPERCLIP_ACPX_PROVIDER_PACKAGE_MANIFEST: /opt/paperclip-runner/provider-pack/package.json
+    volumes:
+      # The desks (shared checkouts of the programme repos): Mandate, on the host, prepares them and
+      # the scripted agents write in them from here, so the folder has the same path on both sides.
+      - "${STACK_DESK_ROOT:?set by test_stack_up.sh}:${STACK_DESK_ROOT}"
     ports:
       - "127.0.0.1::3100"
     healthcheck:

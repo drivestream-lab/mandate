@@ -1,62 +1,37 @@
 """A scripted product-manager agent for the lane journeys (ADR-022: a real Paperclip run, scripted
-output). It reads the step issue Mandate filed, does the skill's job in the way the pinned skills
-describe it, and leaves the files and its handoff as issue documents under the keys Mandate named.
+output). It reads the step issue Mandate filed, works in the desk the issue names (the shared
+checkout of the meta repo, on the item's branch), and writes the papers of the pinned skills there:
+files copied from the pin's own good fixtures (`pm_papers/`, see SOURCE.txt), which the pin's
+check.py passes for the node, and the handoff envelope Mandate reads today.
 
-It runs write-outline, write-prd (draft or promote) and run-readiness, routed as the pinned
-workflow says (rc.6). The readiness rounds follow the item's files Mandate attached to the step
-(the lines `- `<path>` is the issue document `<key>``): no questions yet raises a blocking one
-and asks for input; questions answered and a lone candidate, a rival is named (findings, so
-write-prd drafts n=2); two candidates, readiness passes and recommends promoting n=2, and
-write-prd promotes (outcome promoted, so the pull request opens). It calls no model and holds no
-GitHub identity.
+It runs write-outline, write-prd (a candidate, or the promote) and run-readiness. Which paper it
+writes comes from what is on the desk: the readiness rounds follow the report already there (no
+report: a blocking question is open and it asks for input; that round's report: a rival is
+named and write-prd drafts candidate 2; then a pass that recommends promoting, and write-prd
+promotes, so the pull request opens). It calls no model and holds no GitHub identity.
 """
 
 import json
 import os
 import re
 import sys
+from pathlib import Path
 
 from tests.agents.agent_runtime import call_paperclip
 
 _CONTRACT = "sdd-delivery/v3"
-_QUESTION = """```yaml
-question: Should the first release cover refunds?
-scenario: a customer asks for a refund after the window
-example: a refund after 31 days
-recommendation: A, keep the first release small
-options:
-  - id: A
-    text: leave refunds out
-    pros: smaller first release
-    cons: some customers write in
-  - id: B
-    text: include refunds
-    pros: fewer support requests
-    cons: a larger first release
-raiser: product-manager
-blocks: true
-answer: "{answer}"
-round: {round}
-```
-"""
+_PAPERS = Path(__file__).parent / "pm_papers"
+_HANDOFF = ".mandate/handoff.yaml"
 
 
-def _key(path: str) -> str:
-    key = path.lower().replace("/", "--").replace(".", "_")
-    return key
+def _paper(name: str, ident: str) -> str:
+    return (_PAPERS / name).read_text("utf-8").replace("@ID@", ident)
 
 
-def _put(issue_id: str, key: str, body: str) -> None:
-    call_paperclip(
-        "PUT",
-        f"/api/issues/{issue_id}/documents/{key}",
-        {"format": "markdown", "body": body},
-    )
-
-
-def _document(issue_id: str, key: str) -> str:
-    found = json.loads(call_paperclip("GET", f"/api/issues/{issue_id}/documents/{key}"))
-    return str(found.get("body") or "")
+def _write(desk: Path, path: str, text: str) -> None:
+    target = desk / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, "utf-8")
 
 
 def _handoff(
@@ -79,27 +54,30 @@ def _handoff(
     return "```yaml\n" + json.dumps(envelope) + "\n```\n"
 
 
+def _candidate(ident: str, n: int) -> str:
+    return f"docs/prd/{ident}/{n}.md"
+
+
 def main() -> int:
     run = json.loads(call_paperclip("GET", f"/api/heartbeat-runs/{os.environ['PAPERCLIP_RUN_ID']}"))
     issue_id = run["issueId"]
     text = json.loads(call_paperclip("GET", f"/api/issues/{issue_id}"))["description"]
     skill = re.match(r"/([a-z-]+) (\S+)\n", text)
-    assert skill is not None
+    folder = re.search(r"at (/\S+), prepared", text)
+    assert skill is not None and folder is not None, "the issue names no skill or no desk"
     name, ident = skill.group(1), skill.group(2)
-    attached = dict(re.findall(r"^- `([^`]+)` is the issue document `([^`]+)`", text, re.M))
-    present = list(attached)
-    candidates = [p for p in present if re.fullmatch(rf"docs/prd/{re.escape(ident)}/\d+\.md", p)]
+    desk = Path(folder.group(1))
     report = f"docs/readiness/{ident}/report.md"
+    questions = f"docs/readiness/{ident}/questions.md"
+    seen = (desk / report).read_text("utf-8") if (desk / report).is_file() else ""
     if name == "write-outline":
         path = f"docs/outline/{ident}.md"
-        _put(issue_id, _key(path), f"# Outline {ident}\n\nA scripted outline.\n")
-        _put(issue_id, "handoff", _handoff(name, "pass", ["outline"], path, {"includable": [path]}))
+        _write(desk, path, _paper("outline.md", ident))
+        handoff = _handoff(name, "pass", ["outline"], path, {"includable": [path]})
     elif name == "write-prd":
-        verdict = _document(issue_id, attached[report]) if report in attached else ""
-        promote = re.search(r"promote n=(\d+)", verdict)
-        if promote:
-            n = promote.group(1)
+        if '"action": "promote"' in seen:
             path = f"docs/prd/{ident}.md"
+            _write(desk, path, _paper("prd.md", ident))
             forge: dict[str, object] = {
                 "action": "open_pr",
                 "draft": False,
@@ -108,43 +86,25 @@ def main() -> int:
                 "body-from": path,
                 "includable": [path],
             }
-            outcome, nxt = "promoted", "prd-pr-action"
+            handoff = _handoff(name, "promoted", ["prd-pr-action"], path, forge)
         else:
-            n = str(len(candidates) + 1)
-            path = f"docs/prd/{ident}/{n}.md"
-            forge = {"includable": [path]}
-            outcome, nxt = "pass", "run-readiness"
-        kind = "promote" if promote else "draft"
-        _put(issue_id, _key(path), f"# PRD {ident} ({kind} n={n})\n\nA scripted PRD.\n")
-        _put(issue_id, "handoff", _handoff(name, outcome, [nxt], path, forge))
+            n = 2 if (desk / _candidate(ident, 1)).is_file() else 1
+            path = _candidate(ident, n)
+            _write(desk, path, _paper(f"candidate-{n}.md", ident))
+            handoff = _handoff(name, "pass", ["run-readiness"], path, {"includable": [path]})
     elif name == "run-readiness":
-        questions = f"docs/readiness/{ident}/questions.md"
-        has_questions = questions in present
-        if os.environ.get("READINESS") == "stuck" or not has_questions:
-            outcome, answer, round_ = "needs-input", "", 1
-        elif len(candidates) < 2:
-            outcome, answer, round_ = "findings", "A", 2
+        if os.environ.get("READINESS") == "stuck" or not seen:
+            round_ = 1
         else:
-            outcome, answer, round_ = "pass", "A", 3
-        _put(issue_id, _key(questions), _QUESTION.format(answer=answer, round=round_))
-        rival = " red-team: rival shape named" if len(candidates) == 1 else ""
-        promote = f" recommend: promote n={len(candidates)}" if outcome == "pass" else ""
-        _put(
-            issue_id,
-            _key(report),
-            f"# Readiness {ident}\n\nverdict {outcome}.{rival}{promote}\n",
-        )
-        nxt = {"pass": "write-prd", "findings": "write-prd", "needs-input": "run-readiness"}[
-            outcome
-        ]
-        _put(
-            issue_id,
-            "handoff",
-            _handoff(name, outcome, [nxt], report, {"includable": [questions, report]}),
-        )
+            round_ = 2 if '"outcome": "needs-input"' in seen else 3
+        _write(desk, report, _paper(f"readiness-{round_}-report.md", ident))
+        _write(desk, questions, _paper(f"readiness-{round_}-questions.md", ident))
+        outcome, nxt = ("needs-input", "run-readiness") if round_ == 1 else ("pass", "write-prd")
+        handoff = _handoff(name, outcome, [nxt], report, {"includable": [questions, report]})
     else:
         print(f"unknown skill {name}", file=sys.stderr)
         return 2
+    _write(desk, _HANDOFF, handoff)
     call_paperclip("PATCH", f"/api/issues/{issue_id}", {"status": "done"})
     return 0
 
