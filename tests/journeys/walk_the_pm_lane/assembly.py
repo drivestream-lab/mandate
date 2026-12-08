@@ -25,8 +25,13 @@ from src.business_services.lane.pin_service import LanePinService
 from src.business_services.lane.prd_gate_service import PrdGateService
 from src.business_services.lane.step_service import StepService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
-from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
-from src.business_services.release.merge_service import MergeService
+from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
+from src.business_services.gates.gate_facts_reader import GateFactsReader
+from src.business_services.gates.gate_item_service import GateItemService
+from src.business_services.gates.merge_gate_service import MergeGateService
+from src.infra_services.gate_checkout_service import GateCheckoutService
+from src.infra_services.pin_scripts_service import SubprocessPinScripts
+from src.infra_services.pin_tree_service import PinTreeService
 from src.configs.lane_settings import LaneSettings
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
 from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
@@ -136,19 +141,16 @@ def assemble(
         settings,
     )
     forge = ForgeService(forge_github)
-    gate = PrdGateService(
-        github_app,
-        forge_github,
-        forge,
-        decisions,
-        ReadinessFactsService(ledger),
-        MergeService(services.check, ledger),
-        ledger,
-        wiring,
-    )
+    pins = LanePinService(repository_access)
+    items = GateItemService(postgres, WorkItemRepository(), pins, repository)
+    scripts, pin_trees, checkouts = SubprocessPinScripts(), PinTreeService(), GateCheckoutService()
+    reader = GateFactsReader(scripts, pin_trees, checkouts)
+    checks = GateDecisionCheckService(reader, ledger, items)
+    merges = MergeGateService(scripts, pin_trees, checkouts, ledger, forge, checks, reader, items)
+    gate = PrdGateService(github_app, forge_github, decisions, merges, ledger)
     service = LaneService(
         paperclip,
-        LanePinService(repository_access),
+        pins,
         decisions,
         steps,
         forge,

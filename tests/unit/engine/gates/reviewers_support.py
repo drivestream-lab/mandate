@@ -6,7 +6,6 @@ from src.models.signoff_models import PullReview, ReviewerKindType, ReviewStateT
 
 ORG = "drivestream-lab"
 HEAD = "a" * 40
-OLD_HEAD = "b" * 40
 
 SANDBOX = b"""# REVIEWERS - CODEOWNERS format with blocking|advisory.
 docs/prd/ @drivestream-lab/platform-engineer blocking

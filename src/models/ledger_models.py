@@ -28,6 +28,7 @@ class LedgerEntryType(StrEnum):
     FLEET_STATE = "fleet_state"
     FLEET_ENROLLED = "fleet_enrolled"
     FLEET_REPAIRED = "fleet_repaired"
+    GATE_STEP = "gate_step"
 
 
 class RungType(StrEnum):

@@ -5,6 +5,7 @@ rules judge only these. Gates, branches, attestation fields and labels come from
 contract, never from here.
 """
 
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,6 +32,7 @@ class GateConditionType(StrEnum):
     UNKNOWN_GATE = "unknown-gate"
     WRONG_BRANCH = "wrong-branch"
     GATE_APPROVE = "gate-approve"
+    APPROVE_REVIVED = "approve-revived"
     ATTESTATION_FIELDS = "attestation-fields"
     RE_ATTEST = "re-attest"
     FACTS_HEAD = "facts-head"
@@ -118,7 +120,38 @@ class GateReview(BaseModel):
     reviewer: str = Field(min_length=1)
     state: ReviewStateType
     commit_id: str = Field(pattern=_SHA)
+    submitted_at: datetime
     attestation: AttestRecord | None
+
+
+class TimelineEvent(BaseModel):
+    """One event of the pull request's issue timeline: GitHub's id and server time, and its type."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    event_id: int
+    kind: str = Field(min_length=1)
+    created_at: datetime
+
+
+class PushScan(BaseModel):
+    """Timeline events newer than a point, and whether the whole timeline was read."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    events: tuple[TimelineEvent, ...]
+    complete: bool
+
+
+class SignEntry(BaseModel):
+    """The ledger's sign entry for a pull request and gate: the review Mandate posted on a head,
+    and whether it still belongs to the current epoch (no advance came after it)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    review_id: int
+    head: str = Field(pattern=_SHA)
+    current: bool
 
 
 class SpecUpstream(BaseModel):
@@ -158,6 +191,9 @@ class GateDecisionFacts(BaseModel):
     """The service repo's ADR directory from its profile layout (spec_lint.py:253), if any."""
     labels: tuple[str, ...]
     upstream: SpecUpstream | None
+    sign_entry: SignEntry | None
+    pushes_after_approve: PushScan
+    """Timeline events after the gate App's latest Approve was submitted."""
 
 
 class GateCondition(BaseModel):

@@ -44,7 +44,6 @@ class ReviewerKindType(StrEnum):
     MANNEQUIN = "Mannequin"
 
 
-GOVERNED_BRANCHES = frozenset({"develop", "main"})
 """The lines every merge into which is a gate."""
 
 
@@ -81,6 +80,7 @@ class PullRequestSnapshot(BaseModel):
     ref: PullRequestRef
     base_ref: str = Field(min_length=1, description="The branch the pull request merges into")
     head_sha: str = Field(pattern=_SHA)
+    head_ref: str | None = Field(default=None, description="The branch the pull request is from")
     labels: tuple[str, ...]
     is_draft: bool
     reviews: tuple[PullReview, ...]
@@ -150,26 +150,9 @@ class GateRule(BaseModel):
     )
 
     @property
-    def approved_label(self) -> str:
-        return f"{self.gate.value}/approved"
-
-    @property
-    def revised_label(self) -> str:
-        return f"{self.gate.value}/revised"
-
-    @property
-    def stale_label(self) -> str:
-        return f"{self.gate.value}/stale"
-
-    @property
     def upstream(self) -> GateIdType | None:
         """The gate upstream of this one in the contract, or None."""
         return GATE_UPSTREAM[self.gate]
-
-    @property
-    def needs_readiness(self) -> bool:
-        """True for the PRD gate: it needs a finished readiness stage."""
-        return self.gate is GateIdType.PRD
 
 
 class AttestedUpstream(BaseModel):
@@ -265,34 +248,11 @@ class Attestation(BaseModel):
         return self
 
 
-class SignoffReading(BaseModel):
-    """A complete signoff on the current head: label, attested Approve and ready, by a holder."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    signer: str
-    label: str
-    head_sha: str
-    review_id: int
-    body_digest: str = Field(pattern=r"^[0-9a-f]{64}$", description="SHA-256 of the Approve body")
-    signed_at: datetime
-    attestation: Attestation
-
-
 class GateDecisionStateType(StrEnum):
     """What Mandate posts on the head."""
 
     SUCCESS = "success"
     FAILURE = "failure"
-
-
-class SignoffAssessment(BaseModel):
-    """The result of reading a pull request against a gate: a signoff, or the reason for none."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    signoff: SignoffReading | None
-    reason: str | None
 
 
 class GateDecisionOutcome(BaseModel):
@@ -306,69 +266,9 @@ class GateDecisionOutcome(BaseModel):
     signer: str | None
 
 
-class EscalationNote(BaseModel):
-    """Something the re-check could not settle and a person must look at."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    repo: str
-    number: int | None
-    reason: str
-
-
-class RecheckReport(BaseModel):
-    """What one pass over the open governed pull requests posted and escalated."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    outcomes: tuple[GateDecisionOutcome, ...]
-    escalations: tuple[EscalationNote, ...]
-
-
 MANDATE_ACTOR = "mandate[app]"
 """Who the ledger names for what Mandate itself records, such as a voided signoff. No GitHub
 login can contain brackets, so no account can be mistaken for it."""
-
-
-class ArtifactLink(BaseModel):
-    """A pull request whose change makes another pull request's signoff stale.
-
-    The caller passes the links it knows; nothing is discovered or stored here.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    upstream: PullRequestRef
-    downstream: PullRequestRef
-
-
-class DecisionLink(BaseModel):
-    """A pull request holding a non-merge decision, and the merge pull request downstream of it."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    artifact: PullRequestRef
-    downstream: PullRequestRef
-    decision_role: str = Field(
-        min_length=1,
-        pattern=_NON_BLANK,
-        description="The role this one decision is recorded under (it names the decision's gate)",
-    )
-    holder: str = Field(
-        min_length=1,
-        pattern=_NON_BLANK,
-        description="Who holds this decision: only their word counts",
-    )
-
-
-class UpstreamHead(BaseModel):
-    """The head an upstream pull request had when a downstream signoff was recorded."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    owner: str = Field(min_length=1, pattern=_NON_BLANK, description="Owner of upstream.repo")
-    upstream: PullRequestRef
-    head_sha: str = Field(pattern=_SHA)
 
 
 class TreeEntry(BaseModel):

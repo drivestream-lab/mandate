@@ -3,7 +3,16 @@
 from src.engine.gates.reviewers_rules import parse_reviewers
 from src.engine.workflows.contract_rules import parse_workflow
 from src.models.contract_models import PinnedContract
-from src.models.merge_gate_models import DropEntry, GateDecisionFacts, GateReview, ReviewersAtBase
+from datetime import UTC, datetime
+
+from src.models.merge_gate_models import (
+    DropEntry,
+    GateDecisionFacts,
+    GateReview,
+    PushScan,
+    ReviewersAtBase,
+    SignEntry,
+)
 from src.models.pin_script_models import (
     AttestRecord,
     AttestStamp,
@@ -79,10 +88,12 @@ def approve(
         reviewer=reviewer,
         state=state,
         commit_id=commit,
+        submitted_at=APPROVED_AT,
         attestation=attestation or record(),
     )
 
 
+APPROVED_AT = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
 READINESS = f"docs/readiness/{ITEM}/"
 
 
@@ -128,5 +139,7 @@ def facts(**changes: object) -> GateDecisionFacts:
         adr_dir=None,
         labels=(),
         upstream=None,
+        sign_entry=SignEntry(review_id=10, head=H_PRIME, current=True),
+        pushes_after_approve=PushScan(events=(), complete=True),
     )
     return base.model_copy(update=changes)

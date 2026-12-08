@@ -19,10 +19,7 @@ from injector import inject
 from src.business_services.base_business_service import BaseBusinessService
 from src.engine.fleet.desk_rules import work_branch
 from src.engine.lane.forge_rules import (
-    FORGE_APP_PERMISSIONS,
-    GATE_APP_PERMISSIONS,
     baton_problems,
-    permission_problems,
     staging_plan,
     unsafe_path,
 )
@@ -34,7 +31,6 @@ from src.engine.lane.lane_rules import (
     drop_paths,
     node_of,
 )
-from src.infra_services.github_app_service import GitHubAppService, GitHubError
 from src.infra_services.github_forge_service import GitHubForgeService
 from src.models.contract_models import PinnedContract
 from src.models.lane_models import (
@@ -149,7 +145,6 @@ class ForgeService(BaseBusinessService):
 
     async def commit_drop(
         self,
-        pin: PinnedContract,
         repo: str,
         branch: str,
         base: str,
@@ -157,10 +152,17 @@ class ForgeService(BaseBusinessService):
         initiative: str,
         node_id: str,
         visit: int,
-        drop_at: str,
+        paths: tuple[str, ...],
     ) -> ForgeCommitResult | None:
-        """Only deletions: the papers the contract drops at a gate or a promote."""
-        deletes = await self._deletes(pin, repo, branch, base, initiative, drop_at, {})
+        """Only deletions: the files under the paths check.py printed as the gate's drop. None
+        when none of them is on the branch (nothing left to drop)."""
+        ref = branch if await self._branch_exists(repo, branch) else base
+        present = await self._github.read_tree_files(repo, ref)
+        deletes = tuple(
+            file
+            for file in present
+            if any(file == path or file.startswith(path.removesuffix("/") + "/") for path in paths)
+        )
         if not deletes:
             return None
         return await self._github.commit_files(
@@ -171,7 +173,7 @@ class ForgeService(BaseBusinessService):
                 work_item=work_item,
                 node=node_id,
                 visit=visit,
-                message=f"{node_id}: drop {drop_at} papers of {initiative}",
+                message=f"{node_id}: drop the papers of {initiative} at the gate",
                 deletes=deletes,
             ),
         )
@@ -258,18 +260,6 @@ class ForgeService(BaseBusinessService):
                 files=dict(files),
                 deletes=deletes,
             ),
-        )
-
-    async def missing_app_permissions(self, gate: GitHubAppService) -> tuple[str, ...]:
-        """Every permission the forge App and the gate App lack, by name, read live from each
-        App's own installation (as the App itself). Empty when both hold what the design needs."""
-        try:
-            forge = await self._github.installation_permissions()
-            decider = await gate.installation_permissions()
-        except GitHubError as error:
-            return (f"the App permissions cannot be read: {error}",)
-        return permission_problems("forge", FORGE_APP_PERMISSIONS, forge) + permission_problems(
-            "gate", GATE_APP_PERMISSIONS, decider
         )
 
     async def _deletes(

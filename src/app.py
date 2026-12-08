@@ -26,6 +26,7 @@ from src.di.wiring import (
     close_api_clients,
     initialize_api_clients,
     verify_api_clients,
+    check_app_permissions,
     verify_wiring,
 )
 from src.exceptions.app_exceptions import BaseAppException
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
         try:
             await initialize_all_services()
             verify_api_clients(container, await initialize_api_clients(container))
+            await check_app_permissions(container, WiringScopeType.APP)
             container.get(TelemetryService).instrument_app(app)
             logger.info("All services initialized successfully")
         except Exception:

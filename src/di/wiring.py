@@ -17,14 +17,12 @@ from pydantic_settings import BaseSettings as PydanticBaseSettings
 
 from src.business_services.fleet.fleet_onboarding_service import FleetOnboardingService
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
+from src.business_services.gates.gate_facts_reader import GateFactsReader, PinTreeProvider
+from src.business_services.gates.gate_item_service import GateItemService
 from src.business_services.gates.gate_opening_service import GateOpeningService
-from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
+from src.business_services.gates.merge_gate_service import MergeGateService
 from src.business_services.gates.outside_content_service import OutsideContentService
-from src.business_services.gates.reviewers_scope_service import ReviewersScopeService
-from src.business_services.gates.reviewers_service import ReviewersService
 from src.business_services.gates.sealed_call_service import SealedCallService
-from src.business_services.gates.signoff_service import SignoffService
-from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.fleet.coordinator_binding_service import CoordinatorBindingService
 from src.business_services.lane.forge_service import ForgeService
@@ -48,8 +46,6 @@ from src.business_services.programmes.programme_from_meta_service import (
 from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
-from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
-from src.business_services.release.merge_service import MergeService
 from src.business_services.roles.role_service import RoleService
 from src.business_services.runner.assignment_watch_service import AssignmentWatchService
 from src.database.postgres.connection_manager import PostgresConnectionManager
@@ -65,6 +61,9 @@ from src.engine.kernel.clock import Clock
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.desk_service import DeskService
 from src.business_services.lane.pin_scripts import PinScripts
+from src.engine.gates.gate_sign_rules import startup_permission_problems
+from src.infra_services.github_app_service import GitHubError
+from src.infra_services.gate_checkout_service import GateCheckoutService
 from src.infra_services.pin_scripts_service import SubprocessPinScripts
 from src.infra_services.pin_tree_service import PinTreeService
 from src.infra_services.github_forge_service import GitHubForgeService
@@ -116,8 +115,6 @@ APP_SERVICES: tuple[WiredService, ...] = (
     (InboundEventService, InboundEventService),
     (OutboxTransport, UnwiredOutboxTransportService),
     (OutboxDispatchService, OutboxDispatchService),
-    (SignoffService, SignoffService),
-    (SignoffVoidingService, SignoffVoidingService),
     (SealedCallService, SealedCallService),
     (TemporalLaneClient, TemporalLaneClient),
     (WorkItemQueryService, WorkItemQueryService),
@@ -136,12 +133,12 @@ WORKER_ONLY_SERVICES: tuple[WiredService, ...] = (
     (RepositoryAccess, GitHubRepositoryAccessService),
     (OutsideContentService, OutsideContentService),
     (GateOpeningService, GateOpeningService),
-    (NonMergeDecisionService, NonMergeDecisionService),
-    (ReviewersScopeService, ReviewersScopeService),
-    (ReviewersService, ReviewersService),
-    (ReadinessFactsService, ReadinessFactsService),
+    (PinTreeProvider, PinTreeService),
+    (GateCheckoutService, GateCheckoutService),
+    (GateItemService, GateItemService),
+    (GateFactsReader, GateFactsReader),
     (GateDecisionCheckService, GateDecisionCheckService),
-    (MergeService, MergeService),
+    (MergeGateService, MergeGateService),
     (RoleService, RoleService),
     (ForgeService, ForgeService),
     (DecisionService, DecisionService),
@@ -259,3 +256,25 @@ async def close_api_clients(injector: Injector) -> None:
             await injector.get(client_type).close()
         except Exception as error:  # a client that never built has nothing to close
             logger.warning("API client not closed", client=client_type.__name__, error=str(error))
+
+
+async def check_app_permissions(injector: Injector, scope: WiringScopeType) -> None:
+    """Stop the process when a configured App lacks a permission the design needs (design 3.11).
+
+    The API holds the gate App only; the worker holds both. An App that is not configured is left
+    to the routes that need it; the other App's permissions are still judged. A reading that
+    fails is a problem, never a pass."""
+    gate_app = injector.get(GitHubAppService)
+    forge_app = injector.get(GitHubForgeService) if scope is WiringScopeType.WORKER else None
+    unreadable: list[str] = []
+    granted: dict[str, dict[str, str] | None] = {"forge": None, "gate": None}
+    for name, client in (("gate", gate_app), ("forge", forge_app)):
+        if client is None or not client.is_initialised:
+            continue
+        try:
+            granted[name] = await client.installation_permissions()
+        except (GitHubError, OSError):
+            unreadable.append(name)
+    problems = startup_permission_problems(granted["forge"], granted["gate"], unreadable)
+    if problems:
+        raise WiringError(list(problems))

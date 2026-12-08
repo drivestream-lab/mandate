@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 
-import yaml
 
 from src.models.ledger_models import RungType
 from src.models.signoff_models import (
@@ -16,7 +15,6 @@ from src.models.signoff_models import (
 OWNER = "drivestream-lab"
 HEAD = "a" * 40
 DIGEST = "c" * 64
-UPSTREAM_HEAD = "d" * 40
 
 
 def rule(
@@ -68,11 +66,4 @@ def attestation(
         artifact_paths=tuple(paths),
         upstream_heads=tuple(upstream),
         stamp=stamp(repo),
-    )
-
-
-def body_of(built: Attestation) -> str:
-    """An Approve body carrying this attestation, as the contract writes it."""
-    return yaml.safe_dump(
-        {"attestation": built.model_dump(mode="json", by_alias=True)}, sort_keys=False
     )

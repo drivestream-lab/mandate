@@ -23,7 +23,6 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from src.configs.github_app_settings import GitHubAppSettings
 from src.engine.gates.gate_decision_rules import PAGE_SIZE, next_page
-from src.engine.gates.reviewers_rules import team_unreadable
 from src.infra_services.base_infra_service import BaseInfraService
 from src.logging import get_logger
 from src.engine.gates.untrusted_rules import NOT_READ
@@ -35,13 +34,13 @@ from src.models.gate_models import (
     UnreadContent,
     UntrustedSourceType,
 )
+from src.models.merge_gate_models import DiffEntry, DiffStatusType, TimelineEvent
 from src.models.reviewers_models import (
     Account,
     Authorship,
     ChangedFiles,
     CommitFact,
     RepositoryFile,
-    TeamMembers,
 )
 from src.models.signoff_models import (
     GATE_DECISION_CONTEXT,
@@ -72,12 +71,6 @@ class GitHubError(Exception):
         self.status = status
 
 
-class TeamNotReadableError(GitHubError):
-    """GitHub answered that the team is not there for this App (a missing team, or an App
-    without organisation Members read): the only answer under which membership is treated as
-    unreadable. Any other fault is a GitHubError and fails the check."""
-
-
 def token_is_fresh(now: float, expires_at: float) -> bool:
     """A cached installation token is used only until five minutes before it expires, by the wall
     clock, so a worker whose host slept past the expiry asks for a new one."""
@@ -102,10 +95,6 @@ class _Head(_Record):
     sha: str
 
 
-class _CommitTree(_Record):
-    tree: _Head
-
-
 class _TreeItem(_Record):
     path: str
     mode: str
@@ -118,11 +107,6 @@ class _TreeListing(_Record):
     truncated: bool
 
 
-class _BlobBody(_Record):
-    content: str
-    encoding: str
-
-
 class _Label(_Record):
     name: str
 
@@ -131,14 +115,20 @@ class _Base(_Record):
     ref: str
 
 
+class _PullHead(_Record):
+    sha: str
+    ref: str | None = None
+
+
 class _Pull(_Record):
     node_id: str
-    head: _Head
+    head: _PullHead
     base: _Base
     draft: bool
     labels: list[_Label]
     merged: bool = False
     merge_commit_sha: str | None = None
+    created_at: datetime | None = None
 
 
 class _User(_Record):
@@ -246,14 +236,31 @@ class _Contents(_Record):
     content: str | None = None
 
 
-class _Team(_Record):
-    id: int
-    slug: str
-
-
 class _ChangedFile(_Record):
     filename: str
     patch: str | None = None
+
+
+class _DismissedReview(_Record):
+    review_id: int
+
+
+class _TimelineItem(_Record):
+    event: str | None = None
+    id: int | None = None
+    created_at: datetime | None = None
+    submitted_at: datetime | None = None
+    actor: _AccountRef | None = None
+    dismissed_review: _DismissedReview | None = None
+
+
+class _CompareFile(_Record):
+    filename: str
+    status: str
+
+
+class _Compare(_Record):
+    files: list[_CompareFile] = []
 
 
 class _CommitItem(_Record):
@@ -315,6 +322,9 @@ _EDIT_QUERY = (
     "nodes{databaseId lastEditedAt userContentEdits(first:1){totalCount}}}}}}"
 )
 
+_TIMELINE = TypeAdapter(list[_TimelineItem])
+_COMPARE_FILE_CAP = 300
+_TIMELINE_PAGES = 30
 _REVIEWS = TypeAdapter(list[_Review])
 _OPEN_PULLS = TypeAdapter(list[_ListedPull])
 _WRITTEN = TypeAdapter(list[_Written])
@@ -417,6 +427,7 @@ class GitHubAppService(BaseInfraService):
             ref=ref,
             base_ref=pull.base.ref,
             head_sha=pull.head.sha,
+            head_ref=pull.head.ref,
             labels=tuple(label.name for label in pull.labels),
             is_draft=pull.draft,
             reviews=tuple(
@@ -459,17 +470,12 @@ class GitHubAppService(BaseInfraService):
                 return frozenset(edited), frozenset(listed)
             cursor = page.pageInfo.endCursor
 
-    async def read_commit_tree(self, repo: str, commit: str) -> str:
-        """The id of the commit's root tree."""
-        path = f"/repos/{self._settings.owner}/{repo}/git/commits/{commit}"
-        return self._parse(_CommitTree, await self._get(path)).tree.sha
-
-    async def read_tree(self, repo: str, tree_sha: str) -> tuple[TreeEntry, ...]:
-        """One level of a tree, entry by entry. A cut-off listing raises, never a partial answer."""
-        path = f"/repos/{self._settings.owner}/{repo}/git/trees/{tree_sha}"
-        listing = self._parse(_TreeListing, await self._get(path))
+    async def read_tree_recursive(self, repo: str, commit: str) -> tuple[TreeEntry, ...]:
+        """Every entry of a commit's tree, folders included. A cut-off listing raises."""
+        path = f"/repos/{self._settings.owner}/{repo}/git/trees/{commit}"
+        listing = self._parse(_TreeListing, await self._get(path, {"recursive": "1"}))
         if listing.truncated:
-            raise GitHubError(f"the tree {tree_sha} is too large to list")
+            raise GitHubError(f"the tree of {commit} is too large to list")
         try:
             return tuple(
                 TreeEntry(name=item.path, mode=item.mode, type=item.type, sha=item.sha)
@@ -478,16 +484,65 @@ class GitHubAppService(BaseInfraService):
         except ValidationError as error:
             raise GitHubError("unexpected tree entry from GitHub") from error
 
-    async def read_blob(self, repo: str, blob_sha: str) -> bytes:
-        """The stored bytes of a blob."""
-        path = f"/repos/{self._settings.owner}/{repo}/git/blobs/{blob_sha}"
-        blob = self._parse(_BlobBody, await self._get(path))
-        if blob.encoding != "base64":
-            raise GitHubError("a blob came in an unexpected encoding")
+    async def read_commit_parents(self, repo: str, commit: str) -> tuple[str, ...]:
+        """The parents of a commit."""
+        path = f"/repos/{self._settings.owner}/{repo}/commits/{commit}"
+        return tuple(
+            parent.sha for parent in self._parse(_CommitItem, await self._get(path)).parents
+        )
+
+    async def compare_commits(
+        self, repo: str, base: str, head: str
+    ) -> tuple[tuple[DiffEntry, ...], bool]:
+        """The files that differ between two commits and whether the listing is complete (GitHub
+        lists at most 300)."""
+        path = f"/repos/{self._settings.owner}/{repo}/compare/{base}...{head}"
+        files = self._parse(_Compare, await self._get(path)).files
         try:
-            return base64.b64decode(blob.content, validate=False)
-        except binascii.Error as error:
-            raise GitHubError("a blob could not be decoded") from error
+            entries = tuple(
+                DiffEntry(path=item.filename, status=DiffStatusType(item.status)) for item in files
+            )
+        except ValueError as error:
+            raise GitHubError(
+                "a file of the comparison has a status this code does not know"
+            ) from error
+        return entries, len(files) < _COMPARE_FILE_CAP
+
+    async def read_pull_created_at(self, ref: PullRequestRef) -> datetime:
+        """GitHub's own time for the pull request's creation."""
+        path = f"/repos/{self._settings.owner}/{ref.repo}/pulls/{ref.number}"
+        created = self._parse(_Pull, await self._get(path)).created_at
+        if created is None:
+            raise GitHubError("the pull request has no creation time")
+        return created
+
+    async def list_timeline(self, ref: PullRequestRef) -> tuple[tuple[TimelineEvent, ...], bool]:
+        """The pull request's issue timeline with GitHub's own ids and times, and whether it was
+        read to its end. `committed` events carry no id or server time (their dates are the
+        commit's) and are left out; any other event without them raises."""
+        path = f"/repos/{self._settings.owner}/{ref.repo}/issues/{ref.number}/timeline"
+        items, more = await self._all(path, _TIMELINE, max_pages=_TIMELINE_PAGES)
+        events: list[TimelineEvent] = []
+        for item in items:
+            if item.event is None:
+                raise GitHubError("a timeline event has no type")
+            if item.event == "committed":
+                continue
+            when = item.created_at or item.submitted_at
+            if item.id is None or when is None:
+                raise GitHubError(f"the timeline event {item.event} has no id or time")
+            events.append(TimelineEvent(event_id=item.id, kind=item.event, created_at=when))
+        return tuple(events), not more
+
+    async def read_dismisser(self, ref: PullRequestRef, review_id: int) -> str | None:
+        """The login that dismissed a review, from the timeline's dismissal event, or None."""
+        path = f"/repos/{self._settings.owner}/{ref.repo}/issues/{ref.number}/timeline"
+        items, _ = await self._all(path, _TIMELINE, max_pages=_TIMELINE_PAGES)
+        for item in items:
+            dismissed = item.dismissed_review
+            if item.event == "review_dismissed" and dismissed and dismissed.review_id == review_id:
+                return item.actor.login if item.actor is not None else None
+        return None
 
     async def read_head_sha(self, ref: PullRequestRef) -> str:
         """Only the pull request's head commit (when the rest of it cannot be read)."""
@@ -671,26 +726,6 @@ class GitHubAppService(BaseInfraService):
                 for item in listed
             ),
             complete=not more and len(listed) == facts.commits <= _COMMIT_CAP,
-        )
-
-    async def read_team(self, org: str, slug: str) -> TeamMembers:
-        """A team by id with every member, child teams included, read to the last page. A team
-        GitHub answers under another slug (a rename) or a short listing is an error (role=all is the default: pending invitations are not members).
-        """
-        base = f"/orgs/{org}/teams/{quote(slug, safe='')}"
-        try:
-            team = self._parse(_Team, await self._get(base))
-        except GitHubError as error:
-            if team_unreadable(error.status):
-                raise TeamNotReadableError(str(error), error.status) from error
-            raise
-        if team.slug.lower() != slug.lower():
-            raise GitHubError(f"team {slug} is now {team.slug}; REVIEWERS must name it")
-        members, more = await self._all(f"{base}/members", _TEAM_MEMBERS, max_pages=_MEMBER_PAGES)
-        if more:
-            raise GitHubError(f"team {slug} has more members than were read")
-        return TeamMembers(
-            team_id=team.id, slug=team.slug, member_ids=frozenset(m.id for m in members)
         )
 
     async def post_gate_decision(

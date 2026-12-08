@@ -1,25 +1,12 @@
 """REVIEWERS models: the parsed file, what was read from GitHub for it, and the scope that lets
 a role agent's recorded decision count."""
 
-from collections.abc import Mapping
 from enum import StrEnum
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.models.gate_models import GateClassType
-from src.models.role_models import RoleCard
 
 _NON_BLANK = r"\S"
-
-
-class EnforcementProfileType(StrEnum):
-    """The delivery contract's enforcement profiles. `mandate` enforces REVIEWERS in full here;
-    `github` leaves it to GitHub's own required approvals and only direct test constructions
-    that are not about REVIEWERS use it."""
-
-    MANDATE = "mandate"
-    GITHUB = "github"
 
 
 class ReviewerModeType(StrEnum):
@@ -48,16 +35,6 @@ class ReviewerEntry(BaseModel):
     @property
     def needed(self) -> int:
         return self.threshold or 1
-
-
-class ReviewersSource(BaseModel):
-    """REVIEWERS as read from develop: where it was read and its bytes."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    develop_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
-    blob_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
-    content: bytes
 
 
 class RepositoryFile(BaseModel):
@@ -123,45 +100,3 @@ class AuthorSet(BaseModel):
     account_ids: frozenset[int]
     agent_ids: frozenset[str]
     unresolved: str | None = None
-
-
-class TeamMembers(BaseModel):
-    """A team by id with its members (child teams included) by account id."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    team_id: int
-    slug: str
-    member_ids: frozenset[int]
-
-
-class ReviewersProgramme(BaseModel):
-    """Which programme a pull request belongs to, as the caller knows it: where its configuration
-    is pinned and who the work item is. The check reads the rest (role to team binding, role
-    cards, producing agents) from that pin and the ledger, so a fault reading it fails the check."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    meta_repo: str = Field(pattern=_NON_BLANK)
-    meta_commit: str = Field(pattern=r"^[0-9a-f]{40}$", description="The programme's pinned commit")
-    programme: str = Field(
-        pattern=_NON_BLANK, description="The programme slug hires are recorded on"
-    )
-    work_item_id: UUID
-    holders: frozenset[str] = Field(description="Who decided the hires")
-
-
-class ReviewersScope(BaseModel):
-    """What lets a hired role agent's recorded decision count at L2, all fixed by the caller
-    from the programme: its id, the role to team binding read from the harness config at the
-    programme's pinned meta commit (never from the pull request), the cards, the holders who
-    decided the hires, the gate's class and the agents that produced the change."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    programme: str = Field(pattern=_NON_BLANK)
-    role_teams: Mapping[str, str]
-    cards: tuple[RoleCard, ...]
-    holders: frozenset[str]
-    gate_class: GateClassType
-    producers: frozenset[str] = frozenset()

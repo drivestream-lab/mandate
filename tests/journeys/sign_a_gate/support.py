@@ -1,17 +1,20 @@
-"""Shared pieces of the sign-a-gate journeys: the services wired as the container wires them."""
+"""Shared pieces of the gate journeys: the ledger over one database."""
 
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
-from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
-from src.business_services.gates.reviewers_service import ReviewersService
-from src.business_services.gates.signoff_service import SignoffService
-from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
+from src.business_services.gates.gate_facts_reader import GateFactsReader
+from src.business_services.gates.gate_item_service import GateItemService
+from src.business_services.lane.pin_service import LanePinService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.database.postgres.repository.ledger.ledger_repository import LedgerRepository
+from src.database.postgres.repository.runner.work_item_repository import WorkItemRepository
+from src.infra_services.gate_checkout_service import GateCheckoutService
+from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
+from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.pin_scripts_service import SubprocessPinScripts
+from src.infra_services.pin_tree_service import PinTreeService
 from src.infra_services.postgres_service import PostgresService
-from src.models.gate_models import BriefOption, GateBrief, GateClassType
 from src.models.kernel_models import NamedVersion, VersionStamp
-from src.models.ledger_models import EvidenceReference
-from src.models.reviewers_models import EnforcementProfileType
+from src.models.ledger_models import StoredLedgerEntry
 
 STAMP = VersionStamp(
     contract="1",
@@ -25,27 +28,26 @@ STAMP = VersionStamp(
 
 
 class Services:
-    """The gate services over one database."""
+    """The ledger over one database."""
 
-    def __init__(
-        self, postgres: PostgresService, reviewers: ReviewersService | None = None
-    ) -> None:
-        repository = LedgerRepository()
-        ledger = LedgerAppendService(postgres, repository)
-        self.signoffs = SignoffService(ledger)
-        self.check = GateDecisionCheckService(
-            self.signoffs,
-            SignoffVoidingService(ledger),
-            reviewers,
-            EnforcementProfileType.MANDATE if reviewers else EnforcementProfileType.GITHUB,
-        )
-        self.non_merge = NonMergeDecisionService(ledger)
-        self.ledger = ledger
-        self.repository = repository
+    def __init__(self, postgres: PostgresService, github: GitHubAppService | None = None) -> None:
+        self.repository = LedgerRepository()
+        self.ledger = LedgerAppendService(postgres, self.repository)
         self.postgres = postgres
+        if github is not None:
+            items = GateItemService(
+                postgres,
+                WorkItemRepository(),
+                LanePinService(GitHubRepositoryAccessService(github)),
+                self.repository,
+            )
+            reader = GateFactsReader(
+                SubprocessPinScripts(), PinTreeService(), GateCheckoutService()
+            )
+            self.check = GateDecisionCheckService(reader, self.ledger, items)
 
     async def decisions_by(self, actor: str) -> int:
-        """How many decisions the ledger holds from this actor (Mandate's own records are its own)."""
+        """How many decisions the ledger holds from this actor."""
         async with self.postgres.get_session() as session:
             entries = await self.repository.read_all(session)
         return len(
@@ -56,21 +58,7 @@ class Services:
         async with self.postgres.get_session() as session:
             return [e.entry_type for e in await self.repository.read_all(session)]
 
-
-def review_brief(head_sha: str) -> GateBrief:
-    return GateBrief(
-        gate_class=GateClassType.VERIFICATION,
-        title="Technical review of the spec",
-        what_is_decided="Whether the spec is technically sound",
-        options=(
-            BriefOption(option_id="approve", description="Sound", impact="Work continues"),
-            BriefOption(
-                option_id="request_changes", description="Not sound", impact="Spec is revised"
-            ),
-        ),
-        recommendation="approve",
-        recommendation_reason="The spec follows the design",
-        head_sha=head_sha,
-        evidence=(EvidenceReference(kind="ci", reference="run 1", digest="c" * 64),),
-        after_signoff="Work continues either way",
-    )
+    async def gate_steps(self) -> list[StoredLedgerEntry]:
+        async with self.postgres.get_session() as session:
+            entries = await self.repository.read_all(session)
+        return [e for e in entries if e.entry_type == "gate_step"]

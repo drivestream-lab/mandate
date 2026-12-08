@@ -142,6 +142,23 @@ class WorkItemRepository:
             brief=row.brief or "",
         )
 
+    async def lane_by_initiative(
+        self, session: AsyncSession, initiative_id: str
+    ) -> LaneRecord | None:
+        """The lane record of the item that holds this initiative id (the column is unique)."""
+        row = (
+            await session.execute(select(_ITEMS).where(_ITEMS.c.initiative_id == initiative_id))
+        ).first()
+        if row is None or row.lane_state is None:
+            return None
+        return LaneRecord(
+            state=LaneState.model_validate(row.lane_state),
+            status=LaneStatusType(row.lane_status),
+            contract_tag=row.contract_tag,
+            contract_commit=row.contract_commit,
+            brief=row.brief or "",
+        )
+
     async def initiative_taken(self, session: AsyncSession, initiative_id: str) -> bool:
         found = await session.execute(
             select(_ITEMS.c.id).where(_ITEMS.c.initiative_id == initiative_id)

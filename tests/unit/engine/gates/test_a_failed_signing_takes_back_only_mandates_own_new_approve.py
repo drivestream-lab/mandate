@@ -7,12 +7,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from src.engine.gates.merge_rules import own_new_approves
-from src.engine.gates.signoff_rules import assess_signoff
 from src.models.gate_models import PullRequestRef
-from src.models.ledger_models import RungType
 from src.models.signoff_models import (
-    GateIdType,
-    GateRule,
     PullRequestSnapshot,
     PullReview,
     ReviewerKindType,
@@ -63,17 +59,3 @@ def test_only_the_apps_new_approve_on_this_head_is_named() -> None:
     )
     assert own_new_approves(snapshot, _APP, frozenset({1})) == (5,)
     assert own_new_approves(snapshot, _APP, frozenset({1, 5})) == ()
-
-
-@pytest.mark.req("REQ-63")
-def test_a_dismissed_approve_leaves_no_standing_signoff() -> None:
-    rule = GateRule(
-        gate=GateIdType.CLOSURE,
-        branch="develop",
-        rung=RungType.L2,
-        holders=frozenset({_APP}),
-        artifact_paths=("a.md",),
-    )
-    dismissed = _snapshot((_review(1, _APP, _HEAD, ReviewStateType.DISMISSED),))
-    assessment = assess_signoff(dismissed, rule, frozenset())
-    assert assessment.signoff is None

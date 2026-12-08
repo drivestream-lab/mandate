@@ -4,14 +4,12 @@ from injector import Binder, Module, provider, singleton
 
 from src.business_services.fleet.fleet_onboarding_service import FleetOnboardingService
 from src.business_services.gates.gate_decision_check_service import GateDecisionCheckService
+from src.business_services.gates.gate_facts_reader import GateFactsReader
+from src.business_services.gates.gate_item_service import GateItemService
 from src.business_services.gates.gate_opening_service import GateOpeningService
-from src.business_services.gates.non_merge_decision_service import NonMergeDecisionService
+from src.business_services.gates.merge_gate_service import MergeGateService
 from src.business_services.gates.outside_content_service import OutsideContentService
-from src.business_services.gates.reviewers_scope_service import ReviewersScopeService
-from src.business_services.gates.reviewers_service import ReviewersService
 from src.business_services.gates.sealed_call_service import SealedCallService
-from src.business_services.gates.signoff_service import SignoffService
-from src.business_services.gates.signoff_voiding_service import SignoffVoidingService
 from src.business_services.lane.decision_service import DecisionService
 from src.business_services.fleet.coordinator_binding_service import CoordinatorBindingService
 from src.business_services.lane.forge_service import ForgeService
@@ -35,8 +33,6 @@ from src.business_services.programmes.programme_from_meta_service import (
 from src.business_services.programmes.programme_readiness_service import (
     ProgrammeReadinessService,
 )
-from src.business_services.readiness.readiness_facts_service import ReadinessFactsService
-from src.business_services.release.merge_service import MergeService
 from src.business_services.roles.role_service import RoleService
 from src.database.postgres.repository.fleet.fleet_repository import FleetRepository
 from src.database.postgres.repository.outbox.outbox_repository import OutboxRepository
@@ -55,17 +51,13 @@ class BusinessServicesModule(Module):
         binder.bind(LedgerAppendService, to=LedgerAppendService, scope=singleton)
         binder.bind(InboundEventService, to=InboundEventService, scope=singleton)
         binder.bind(OutboxTransport, to=UnwiredOutboxTransportService, scope=singleton)
-        binder.bind(SignoffService, to=SignoffService, scope=singleton)
-        binder.bind(SignoffVoidingService, to=SignoffVoidingService, scope=singleton)
         binder.bind(SealedCallService, to=SealedCallService, scope=singleton)
         binder.bind(OutsideContentService, to=OutsideContentService, scope=singleton)
         binder.bind(GateOpeningService, to=GateOpeningService, scope=singleton)
-        binder.bind(NonMergeDecisionService, to=NonMergeDecisionService, scope=singleton)
-        binder.bind(ReviewersScopeService, to=ReviewersScopeService, scope=singleton)
-        binder.bind(ReviewersService, to=ReviewersService, scope=singleton)
+        binder.bind(GateItemService, to=GateItemService, scope=singleton)
+        binder.bind(GateFactsReader, to=GateFactsReader, scope=singleton)
         binder.bind(GateDecisionCheckService, to=GateDecisionCheckService, scope=singleton)
-        binder.bind(ReadinessFactsService, to=ReadinessFactsService, scope=singleton)
-        binder.bind(MergeService, to=MergeService, scope=singleton)
+        binder.bind(MergeGateService, to=MergeGateService, scope=singleton)
         binder.bind(RoleService, to=RoleService, scope=singleton)
         binder.bind(ForgeService, to=ForgeService, scope=singleton)
         binder.bind(DecisionService, to=DecisionService, scope=singleton)

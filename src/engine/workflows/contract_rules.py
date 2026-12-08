@@ -11,6 +11,8 @@ the file loads. Nothing falls back to a default.
 
 from collections.abc import Iterator
 
+import json
+
 import yaml
 from pydantic import ValidationError
 
@@ -19,6 +21,7 @@ from src.models.contract_models import (
     ArtifactLifecycleType,
     DeliveryContract,
     GraphBlock,
+    PinnedLock,
     WorkflowDefinition,
     WorkflowNode,
     WorkflowNodeType,
@@ -42,6 +45,7 @@ ARTIFACT_NODE_FIELDS = ("validator", "handoff_from", "produces")
 holds its handoff, and what it writes."""
 CONTRACT_PATH = "delivery-contract.yaml"
 WORKFLOW_PATH = "workflow.yaml"
+LOCK_PATH = "delivery-contract.lock.json"
 
 
 class ContractRefusedError(ValueError):
@@ -53,6 +57,22 @@ def parse_contract(text: str) -> DeliveryContract:
         return DeliveryContract.model_validate(yaml.safe_load(text))
     except (yaml.YAMLError, ValidationError) as error:
         raise ContractRefusedError(f"the delivery contract does not load: {error}") from error
+
+
+def parse_lock(text: str, contract: DeliveryContract) -> PinnedLock:
+    """The lock's profile layouts, refused when it is not the lock of this contract: its contract
+    reference and the files it was generated from must be the ones the pin loaded (ER-09)."""
+    try:
+        lock = PinnedLock.model_validate(json.loads(text))
+    except (ValueError, ValidationError) as error:
+        raise ContractRefusedError(f"the contract lock does not load: {error}") from error
+    if lock.contract != contract.reference:
+        raise ContractRefusedError(
+            f"the lock is for {lock.contract}, the pinned contract is {contract.reference}"
+        )
+    if lock.generated_from != (CONTRACT_PATH, contract.workflow):
+        raise ContractRefusedError("the lock was not generated from the pinned contract files")
+    return lock
 
 
 def parse_workflow(text: str) -> WorkflowDefinition:

@@ -585,6 +585,38 @@ class WorkflowDefinition(_Pinned):
     nodes: dict[str, WorkflowNode]
 
 
+class LockProfile(BaseModel):
+    """One profile of `delivery-contract.lock.json`: its repo layout. Every field the lock holds
+    is named, so a release that adds or drops one is refused (ER-09); `meta-pm` has none."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    constitution: str | None = None
+    rules_glob: str | None = None
+    spec_root: str | None = None
+    product_spec_dir: str | None = None
+    as_built: str | None = None
+    adr_dir: str | None = None
+    reports_dir: str | None = None
+    tests_readme: str | None = None
+    source_roots: tuple[str, ...] = ()
+    unit_tests_dir: str | None = None
+    live_verify_dir: str | None = None
+    fixtures_dir: str | None = None
+    debug_tests_dir: str | None = None
+
+
+class PinnedLock(BaseModel):
+    """The part of the lock Mandate reads: which contract it was generated from and each profile's
+    layout. The other top-level keys of the lock are the contract's own, read from the yaml."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    contract: str = Field(min_length=1)
+    generated_from: tuple[str, ...]
+    profiles: dict[str, LockProfile]
+
+
 class PinnedContract(BaseModel):
     """A contract and workflow that loaded and passed the rules, at the tag and the commit it names."""
 
@@ -595,3 +627,5 @@ class PinnedContract(BaseModel):
     commit: str = Field(min_length=40, max_length=40)
     contract: DeliveryContract
     workflow: WorkflowDefinition
+    lock: PinnedLock | None = None
+    """The pin's lock; None only where a test builds a pin without one (no ADR path is then allowed)."""

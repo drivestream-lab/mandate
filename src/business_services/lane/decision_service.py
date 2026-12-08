@@ -17,7 +17,6 @@ from datetime import UTC, datetime
 from injector import NoInject, inject
 
 from src.business_services.base_business_service import BaseBusinessService
-from src.business_services.gates.reviewers_scope_service import DECISION_STEP_PREFIX
 from src.business_services.gates.sealed_call_service import SealedCallService
 from src.business_services.ledger.ledger_append_service import LedgerAppendService
 from src.configs.lane_settings import LaneSettings
@@ -67,6 +66,11 @@ from src.models.ledger_models import (
 from src.models.paperclip_models import IssueStatusType, NewIssue, PaperclipIssue
 from src.models.role_output_models import DecidingRoleCall
 from src.models.signoff_models import MANDATE_ACTOR
+
+DECISION_STEP_PREFIX = "decide-"
+"""The step name of a decision issue: the deciding agent is assigned it, and a decision is not a
+hop that produced the change, so it never makes the decider a producer of what it decides."""
+
 
 POLICY_ROLE = "policy-decision"
 """The ledger role of a policy v0 decision: what was decided without a person."""

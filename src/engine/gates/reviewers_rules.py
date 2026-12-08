@@ -6,30 +6,21 @@ approved the head, at its threshold. Anything this module cannot read with certa
 refused, never defaulted: a blocking line that was misread is a path that is not protected.
 """
 
-import hashlib
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 
-from src.models.ledger_models import DecisionRecord, RungType
 from src.models.reviewers_models import (
-    EnforcementProfileType,
     AuthorSet,
     Authorship,
     ChangedFiles,
     ReviewerEntry,
     ReviewerModeType,
-    TeamMembers,
 )
-from src.models.role_models import RoleAssignment, RoleCard
-from src.models.gate_models import GateClassType
-from src.models.signoff_models import GateIdType, PullReview, ReviewerKindType, ReviewStateType
+from src.models.signoff_models import ReviewStateType
 
 MAX_BYTES = 64 * 1024
 MAX_THRESHOLD = 100
-APPROVE = "approve"
-NO = "no"
-HOLD_LABEL = "hold"
 
 _ENTRY = re.compile(
     r"^(?P<path>\S+)\s+(?P<owner>@\S+)\s+(?P<mode>blocking|advisory)"
@@ -54,27 +45,7 @@ _CO_AUTHOR = re.compile(r"^co-authored-by:\s*.*<([^>]*)>\s*$", re.IGNORECASE | r
 _NOREPLY = re.compile(r"^(\d+)\+[^@\s]+@users\.noreply\.github\.com$", re.IGNORECASE)
 
 
-_GATE_CLASS = {
-    GateIdType.PRD: GateClassType.INTENT,
-    GateIdType.SPEC: GateClassType.DESIGN,
-    GateIdType.WAVE: GateClassType.VERIFICATION,
-    GateIdType.RELEASE: GateClassType.VERIFICATION,
-    GateIdType.ROLLOUT: GateClassType.VERIFICATION,
-    GateIdType.CLOSURE: GateClassType.HOUSEKEEPING,
-}
 """The class of each merge gate in the delivery contract (prayog-skills v3.0.0-rc.5)."""
-
-
-def unwired_failure(profile: EnforcementProfileType) -> str | None:
-    """What a check built without the REVIEWERS service answers: under the mandate profile a
-    failure, never a skip; only the github profile, where GitHub enforces reviewers, passes."""
-    if profile is EnforcementProfileType.GITHUB:
-        return None
-    return "REVIEWERS cannot be enforced: no REVIEWERS service is wired under profile mandate"
-
-
-def gate_class_of(gate: GateIdType) -> GateClassType:
-    return _GATE_CLASS[gate]
 
 
 class ReviewersRefusal(ValueError):
@@ -200,13 +171,6 @@ def _hidden(path: str) -> bool:
     return any(unicodedata.category(c) in {"Cc", "Zl", "Zp"} for c in path)
 
 
-def team_unreadable(status: int | None) -> bool:
-    """Only GitHub's 404 for the team means its membership is unreadable (a missing team, or an
-    App without Members read). A 403, a 429, a 5xx or no status at all is a fault: it fails the
-    check closed with its cause."""
-    return status == 404
-
-
 def required_lines(
     entries: Sequence[ReviewerEntry], changed: ChangedFiles
 ) -> tuple[ReviewerEntry, ...]:
@@ -276,85 +240,6 @@ _COUNTED = frozenset(
 )
 
 
-def standing_reviews(reviews: Sequence[PullReview]) -> dict[int, PullReview]:
-    """Each person's latest counted review, by account id. Order is the review id; COMMENTED and
-    PENDING never count; only User accounts with a known id are read."""
-    latest: dict[int, PullReview] = {}
-    for review in sorted(reviews, key=lambda item: item.review_id):
-        if (
-            review.reviewer_kind is ReviewerKindType.USER
-            and review.reviewer_id is not None
-            and review.state in _COUNTED
-        ):
-            latest[review.reviewer_id] = review
-    return latest
-
-
-def approving_people(reviews: Sequence[PullReview], head: str) -> frozenset[int]:
-    """Accounts whose latest counted review is an approval of exactly this head."""
-    return frozenset(
-        account
-        for account, review in standing_reviews(reviews).items()
-        if review.state is ReviewStateType.APPROVED and review.commit_id == head
-    )
-
-
-def agent_decision_key(
-    programme: str, repo: str, number: int, head: str, gate: str, pattern: str
-) -> str:
-    """The ledger target an agent's REVIEWERS decision is recorded on: one key that fixes the
-    programme, repository, pull request, head, gate and pattern, so a decision for any other
-    does not match."""
-    digest = hashlib.sha256(pattern.encode()).hexdigest()[:16]
-    return f"reviewers:{programme}:{repo}#{number}@{head}:{gate}:{digest}"
-
-
-def counts_as_reviewer(
-    record: DecisionRecord | None,
-    assignment: RoleAssignment,
-    key: str,
-    cards: Sequence[RoleCard],
-    gate_class: GateClassType,
-    programme: str,
-    rung: RungType,
-) -> bool:
-    """True when an agent's recorded decision may stand for a team's reviewer: the gate is at L2,
-    the entry is the agent's own approve on exactly this key in the role it is hired into, on
-    this programme, and the card its hire was decided on (the exact digest) holds the gate."""
-    if record is None or rung is not RungType.L2:
-        return False
-    return (
-        record.actor == assignment.agent_id
-        and record.role == assignment.role
-        and record.choice == APPROVE
-        and record.target_version == key
-        and holds_gate(assignment, cards, gate_class, programme)
-    )
-
-
-def agent_hold_key(programme: str, repo: str, number: int, gate: str, pattern: str) -> str:
-    """The ledger target of an agent's standing word on a pattern across the pull request's
-    heads: a recorded no here holds until the same agent approves or withdraws."""
-    digest = hashlib.sha256(pattern.encode()).hexdigest()[:16]
-    return f"reviewers-hold:{programme}:{repo}#{number}:{gate}:{digest}"
-
-
-def holds_gate(
-    assignment: RoleAssignment,
-    cards: Sequence[RoleCard],
-    gate_class: GateClassType,
-    programme: str,
-) -> bool:
-    """True when the agent is hired on this programme with the card its hire was decided on
-    (exact digest) and that card holds the gate class."""
-    return assignment.programme == programme and any(
-        card.role == assignment.role
-        and card.digest() == assignment.card_digest
-        and gate_class in card.gates_held
-        for card in cards
-    )
-
-
 def met_by_signing_app(entry: ReviewerEntry, holders: frozenset[str], signer: str) -> bool:
     """True when a blocking line is owned by an App that holds this gate (`@name[bot]` among the
     rule's holders) and that App is the signer, or the signer is not known yet (the check before
@@ -366,70 +251,3 @@ def met_by_signing_app(entry: ReviewerEntry, holders: frozenset[str], signer: st
     if owner not in {holder.lower() for holder in holders}:
         return False
     return signer == "" or signer.lower() == owner
-
-
-def missing_approvals(
-    entry: ReviewerEntry,
-    team: TeamMembers | None,
-    login_account: int | None,
-    approvers: frozenset[int],
-    agents: frozenset[str],
-    authors: AuthorSet,
-    team_cause: str | None = None,
-) -> str | None:
-    """None when the blocking line is satisfied, else why not. People must be members of the
-    owner and not authors; agents count only for a team owner and not when they produced the
-    work. A person and an agent never count as one decider. A team whose membership could not be
-    read counts no person (the cause is named) but its agents still count: they are bound by the
-    programme's configuration, not by membership."""
-    unread = ""
-    if entry.team_slug is not None:
-        if team is None:
-            members = frozenset[int]()
-            unread = f"; no person counts because {team_cause or 'the team could not be read'}"
-        else:
-            members = approvers & team.member_ids
-        bound = agents
-    else:
-        members = approvers & ({login_account} if login_account is not None else set())
-        bound = frozenset[str]()
-    people = members - authors.account_ids
-    deciders = len(people) + len(bound - authors.agent_ids)
-    if deciders >= entry.needed:
-        return None
-    return (
-        f"line {entry.line} ({entry.path} {entry.owner}) needs {entry.needed} approval(s) of the "
-        f"current head from its owner, not an author; it has {deciders}{unread}"
-    )
-
-
-def pattern_role(mode: ReviewerModeType, entry: ReviewerEntry) -> str:
-    """The ledger role of a reviewer's recorded decision on a line: bounded, no free text."""
-    digest = hashlib.sha256(f"{entry.path} {entry.owner.lower()}".encode()).hexdigest()[:16]
-    return f"reviewers:{mode.value}:{digest}"
-
-
-def decisions_to_record(
-    reviews: Sequence[PullReview], recorded_review_ids: Mapping[int, int]
-) -> tuple[tuple[PullReview, str], ...]:
-    """The reviews Mandate has not yet recorded, oldest first, as (review, choice): a
-    CHANGES_REQUESTED is a no and an APPROVED an approve; nothing else is recorded. Only reviews
-    after the last one recorded for that person count, so a recorded withdrawal is not undone."""
-    out: list[tuple[PullReview, str]] = []
-    for review in sorted(reviews, key=lambda item: item.review_id):
-        if review.reviewer_kind is not ReviewerKindType.USER or review.reviewer_id is None:
-            continue
-        if review.review_id <= recorded_review_ids.get(review.reviewer_id, 0):
-            continue
-        if review.state is ReviewStateType.CHANGES_REQUESTED:
-            out.append((review, NO))
-        elif review.state is ReviewStateType.APPROVED:
-            out.append((review, APPROVE))
-    return tuple(out)
-
-
-def hold_reason(reviewer: str, entry: ReviewerEntry) -> str:
-    return (
-        f"a recorded no from {reviewer} stands on {entry.path} ({entry.owner}); only that "
-        "reviewer's later approve or recorded withdrawal clears it"
-    )

@@ -42,7 +42,19 @@ _.transaction_id
 _.lane_node
 _.lane_updated_at
 
-# src/models/contract_models.py
+# src/models/contract_models.py (LockProfile mirrors the pin's lock; only adr_dir is read today)
+_.constitution
+_.rules_glob
+_.spec_root
+_.product_spec_dir
+_.as_built
+_.reports_dir
+_.tests_readme
+_.source_roots
+_.unit_tests_dir
+_.live_verify_dir
+_.fixtures_dir
+_.debug_tests_dir
 _.ALWAYS
 _.AUTOMATED
 _.EVIDENCE_OFF_TREE
@@ -157,6 +169,9 @@ _.signals
 
 # src/models/ledger_models.py
 _.workflow_version
+_.READINESS_FACTS  # rows already in a ledger are read by value; no code writes them (R6c may drop the member)
+_.L1
+_.L3
 
 # src/models/paperclip_models.py
 _.ACCEPTED
@@ -203,6 +218,7 @@ _.recommends_only
 _.separation
 
 # src/models/programme_models.py
+_.L3
 _.design
 _.housekeeping
 _.intent
@@ -258,3 +274,6 @@ _.resolved_by_user_id
 # src/models/contract_models.py and readiness_models.py (the pin's `example` of a digest line, kept
 # so the contract loads whole; no code reads it)
 _.example
+# src/models/readiness_models.py, src/models/signoff_models.py (kept boundary fields)
+_.reviewer_id
+_.reviewer_kind

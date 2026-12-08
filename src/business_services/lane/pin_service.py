@@ -17,10 +17,12 @@ from src.engine.fleet.lane_rules import HarnessPin, read_harness_pin
 from src.engine.lane.lane_rules import LaneRefusedError
 from src.engine.workflows.contract_rules import (
     CONTRACT_PATH,
+    LOCK_PATH,
     WORKFLOW_PATH,
     ContractRefusedError,
     contract_refusals,
     parse_contract,
+    parse_lock,
     parse_workflow,
 )
 from src.models.contract_models import PinnedContract
@@ -71,6 +73,9 @@ class LanePinService(BaseBusinessService):
             workflow = parse_workflow(
                 await self._repositories.read_file(skills_repo, WORKFLOW_PATH, commit)
             )
+            lock = parse_lock(
+                await self._repositories.read_file(skills_repo, LOCK_PATH, commit), contract
+            )
         except (RepositoryAccessError, ContractRefusedError) as error:
             raise LaneRefusedError(f"the pinned contract does not load: {error}") from error
         expected = pin.delivery_contract if pin is not None else contract.reference
@@ -78,7 +83,12 @@ class LanePinService(BaseBusinessService):
         if causes:
             raise LaneRefusedError("; ".join(causes))
         loaded = PinnedContract(
-            repo=skills_repo, ref=tag, commit=commit, contract=contract, workflow=workflow
+            repo=skills_repo,
+            ref=tag,
+            commit=commit,
+            contract=contract,
+            workflow=workflow,
+            lock=lock,
         )
         self._cache[key] = loaded
         return loaded

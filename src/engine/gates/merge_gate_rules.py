@@ -9,16 +9,22 @@ a refusal, never a pass.
 
 import json
 import re
-from collections.abc import Iterable, Sequence
+import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
 
-from src.engine.gates.digest_rules import name_problem
+from src.engine.gates.gate_sign_rules import scan_problems
 from src.engine.gates.reviewers_rules import (
     ReviewersRefusal,
     edits_reviewers,
     path_matches,
     required_lines,
 )
-from src.models.contract_models import ArtifactLifecycleType, DeliveryContract, PinnedContract
+from src.models.contract_models import (
+    ArtifactLifecycleType,
+    DeliveryContract,
+    PinnedContract,
+    WorkflowDefinition,
+)
 from src.models.merge_gate_models import (
     DiffStatusType,
     DropCommit,
@@ -28,6 +34,7 @@ from src.models.merge_gate_models import (
     GateConditionType,
     GateDecisionFacts,
     GateLabelStateType,
+    GateReview,
     GateVerdict,
     LabelChange,
     ReviewersAtBase,
@@ -119,6 +126,19 @@ def kept_roots(contract: DeliveryContract, names: Iterable[str], item_id: str) -
         if name not in dropped and artifact.lifecycle is not ArtifactLifecycleType.EVIDENCE_OFF_TREE
     )
     return tuple(root for root in found if root is not None)
+
+
+def name_problem(name: str) -> str | None:
+    """Why a path segment cannot be part of a gate's path, or None."""
+    if name == "" or name in (".", ".."):
+        return "has an empty, . or .. segment"
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return "is not valid UTF-8"
+    if any(unicodedata.category(char) == "Cc" for char in name):
+        return "has a control character"
+    return None
 
 
 def _path_problem(path: str) -> str | None:
@@ -281,7 +301,7 @@ def attestation_field_problem(contract: DeliveryContract, record: AttestRecord) 
     return None
 
 
-def _gate_approve(facts: GateDecisionFacts) -> AttestRecord | str:
+def _gate_approve(facts: GateDecisionFacts) -> GateReview | str:
     """The gate App's standing review: an Approve, on H', carrying an attestation."""
     own = [
         review
@@ -297,7 +317,7 @@ def _gate_approve(facts: GateDecisionFacts) -> AttestRecord | str:
         return "the gate App's Approve is not on the head"
     if latest.attestation is None:
         return "the gate App's Approve carries no attestation"
-    return latest.attestation
+    return latest
 
 
 def gate_decision_verdict(pin: PinnedContract, facts: GateDecisionFacts) -> GateVerdict:
@@ -326,10 +346,13 @@ def gate_decision_verdict(pin: PinnedContract, facts: GateDecisionFacts) -> Gate
                 (GateConditionType.WRONG_BRANCH, f"{facts.gate} merges from {source} repos")
             )
     approve = _gate_approve(facts)
-    record = approve if isinstance(approve, AttestRecord) else None
-    if record is None:
+    record = approve.attestation if isinstance(approve, GateReview) else None
+    if not isinstance(approve, GateReview) or record is None:
         failed.append((GateConditionType.GATE_APPROVE, str(approve)))
     else:
+        failed += [
+            (GateConditionType.APPROVE_REVIVED, r) for r in _revived_problems(facts, approve)
+        ]
         failed += [(GateConditionType.GATE_APPROVE, r) for r in _record_mismatch(facts, record)]
         if record.stamp.role != merge_gate.decider:
             failed.append(
@@ -338,6 +361,10 @@ def gate_decision_verdict(pin: PinnedContract, facts: GateDecisionFacts) -> Gate
         field_problem = attestation_field_problem(contract, record)
         if field_problem is not None:
             failed.append((GateConditionType.ATTESTATION_FIELDS, field_problem))
+        if record.stamp.profile != mandate_profile(contract):
+            failed.append(
+                (GateConditionType.ATTESTATION_FIELDS, "the attestation's profile is not mandate's")
+            )
     failed += [(GateConditionType.RE_ATTEST, r) for r in _re_attest_problems(facts, record)]
     failed += [(GateConditionType.FACTS_HEAD, r) for r in _facts_problems(facts, record)]
     failed += [(GateConditionType.REVIEWERS, r) for r in _reviewers_problems(pin, facts, record)]
@@ -349,6 +376,95 @@ def gate_decision_verdict(pin: PinnedContract, facts: GateDecisionFacts) -> Gate
     if merge_gate.upstream is not None:
         failed += [(GateConditionType.UPSTREAM, r) for r in _upstream_problems(facts, record)]
     return _verdict(failed)
+
+
+def _revived_problems(facts: GateDecisionFacts, review: GateReview) -> list[str]:
+    """The Approve counts only when the ledger's sign entry names this review on this head in the
+    current epoch, and GitHub shows no push-class event after the Approve (design 3.7)."""
+    out: list[str] = []
+    entry = facts.sign_entry
+    if entry is None:
+        out.append("the ledger holds no sign entry for this pull request and gate")
+    else:
+        if entry.review_id != review.review_id or entry.head != facts.head:
+            out.append("the Approve is not the one Mandate's ledger recorded signing on this head")
+        if not entry.current:
+            out.append("the sign entry belongs to an earlier epoch")
+    out += [f"after the Approve: {reason}" for reason in scan_problems(facts.pushes_after_approve)]
+    return out
+
+
+def mandate_profile(contract: DeliveryContract) -> str:
+    """The enforcement profile Mandate runs under: `reviewer_met_by.mandate` and `rulesets.mandate`
+    name it, and it must be one of the contract's enforcement profiles (ER-09)."""
+    name = "mandate"
+    if name not in contract.enforcement_profiles:
+        raise ValueError("the contract has no mandate enforcement profile")
+    return name
+
+
+def governed_branches(contract: DeliveryContract) -> frozenset[str]:
+    """The branches every merge into which is a gate: the default of each branch role a merge gate
+    merges into. A contract with none is refused, never defaulted (ER-09)."""
+    targets = {gate.merge.partition("-into-")[2] for gate in contract.merge_gates.values()}
+    found = {contract.branches.roles[t].default for t in targets if t in contract.branches.roles}
+    if not found:
+        raise ValueError("the contract's branch roles name no governed branch")
+    return frozenset(found)
+
+
+def merge_gate_decider(contract: DeliveryContract, gate: str) -> str:
+    """The contract role that decides a gate (`merge_gates.<gate>.decider`)."""
+    merge_gate = contract.merge_gates.get(gate)
+    if merge_gate is None:
+        raise ValueError(f"{gate} is not a merge gate of the pinned contract")
+    return merge_gate.decider
+
+
+def profile_adr_dir(pin: PinnedContract, profile_name: str | None) -> str | None:
+    """The ADR directory of a repo profile's layout in the pin's lock, or None (no lock, an
+    unknown profile, a profile with no ADR directory such as the meta profile)."""
+    if pin.lock is None or profile_name is None:
+        return None
+    profile = pin.lock.profiles.get(profile_name)
+    return None if profile is None else profile.adr_dir
+
+
+def opened_gates(
+    workflow: WorkflowDefinition, contract: DeliveryContract, visits: Mapping[str, int]
+) -> frozenset[str]:
+    """The merge gates whose pull request a visited step opened: a step with the open-pull-request
+    forge action whose outcome leads to the gate."""
+    found: set[str] = set()
+    for name, count in visits.items():
+        node = workflow.nodes.get(name)
+        if count > 0 and node is not None and node.forge is not None and node.forge.action:
+            found |= {t for t in node.outcomes.values() if t in contract.merge_gates}
+    return frozenset(found)
+
+
+def detect_gates(
+    pin: PinnedContract,
+    base_branch: str,
+    head_branch: str,
+    visits: Mapping[str, int] | None,
+) -> tuple[str, ...]:
+    """The gates this pull request can be (design 3.8): those whose merge target is the base
+    branch, whose pull request a step of the ledger's item opened, for a head branch `{kind}/{id}`.
+    Callers act only on exactly one. The repository is tied to the item by the caller."""
+    contract = pin.contract
+    if visits is None:
+        return ()
+    kind, _, rest = head_branch.partition("/")
+    if kind not in contract.kinds or re.fullmatch(contract.item_id.pattern, rest) is None:
+        return ()
+    opened = opened_gates(pin.workflow, contract, visits)
+    out: list[str] = []
+    for gate in sorted(opened):
+        roles = merge_roles(contract, gate)
+        if roles is not None and contract.branches.roles[roles[1]].default == base_branch:
+            out.append(gate)
+    return tuple(out)
 
 
 def _verdict(failed: Sequence[tuple[GateConditionType, str]]) -> GateVerdict:
@@ -377,8 +493,9 @@ def _facts_problems(facts: GateDecisionFacts, record: AttestRecord | None) -> li
     if record is None:
         return ["no attested facts-head"]
     out: list[str] = []
-    if facts.head_parent != record.facts_head:
-        out.append("parent(H') is not the attested facts-head")
+    # H' is the one drop commit on H, or H itself when the drop is empty.
+    if record.facts_head not in {facts.head_parent, facts.head}:
+        out.append("neither H' nor parent(H') is the attested facts-head")
     check = facts.facts_check
     if check is None or (check.node, check.id) != (facts.gate, facts.item_id):
         out.append("check.py was not run for this gate and item at the facts-head")
@@ -402,10 +519,16 @@ def _reviewers_problems(
     except ReviewersRefusal as refusal:
         return [str(refusal)]
     role = record.stamp.role if record is not None else None
-    return [
+    out = [
         f"REVIEWERS line {entry.line} ({entry.path}) is not met by its decider's attestation"
         for entry in lines
         if role is None or line_decider(pin.contract, facts.reviewers.repo_role, entry) != role
+    ]
+    return out + [
+        f"blocking line {entry.path} needs threshold {entry.needed}, "
+        "which the mandate profile cannot meet"
+        for entry in lines
+        if entry.needed > 1
     ]
 
 

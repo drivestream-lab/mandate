@@ -224,15 +224,6 @@ async def build_lane(
     try:
         yield built
     finally:
-        # What the walk merged is taken back out of develop through the gate, never pushed.
-        initiatives = [i for i in built.started if i]
-        if initiatives:
-            await revert_prds(
-                initiatives, forge_github, github_app, services, sandbox_github, run_namespace,
-                test_app_credentials.installation_token((META_REPO,)),
-            )  # fmt: skip
-        # The item's work branch is `{kind}/{id}`, no longer under the run's prefix: this run's
-        # own items' branches are deleted, so a later run can mint the same id.
         delete_branches(built.branches, test_app_credentials.installation_token((META_REPO,)))
 
 

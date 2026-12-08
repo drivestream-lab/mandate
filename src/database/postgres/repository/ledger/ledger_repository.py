@@ -124,24 +124,34 @@ class LedgerRepository:
         row = result.first()
         return None if row is None else _to_stored(row)
 
-    async def find_latest_readiness_facts(
-        self, session: AsyncSession, repo: str, prd_path: str, prd_digest: str
-    ) -> StoredLedgerEntry | None:
-        """The latest readiness facts recorded for this promoted PRD (repository, path, digest)."""
+    async def find_gate_steps(
+        self, session: AsyncSession, repo: str, pull_request: int, gate: str
+    ) -> list[StoredLedgerEntry]:
+        """Every gate step of this pull request and gate, oldest first."""
         content = _ENTRIES.c.payload["content"]
         result = await session.execute(
             select(_ENTRIES)
             .where(
-                _ENTRIES.c.entry_type == "readiness_facts",
+                _ENTRIES.c.entry_type == "gate_step",
                 content["repo"].astext == repo,
-                content["prd_path"].astext == prd_path,
-                content["prd_digest"].astext == prd_digest,
+                content["pull_request"].astext == str(pull_request),
+                content["gate"].astext == gate,
             )
-            .order_by(_ENTRIES.c.sequence.desc())
+            .order_by(_ENTRIES.c.sequence)
+        )
+        return [_to_stored(row) for row in result.all()]
+
+    async def gate_step_key_exists(self, session: AsyncSession, once_key: str) -> bool:
+        """True when a gate step with this unique key is already in the ledger."""
+        result = await session.execute(
+            select(_ENTRIES.c.sequence)
+            .where(
+                _ENTRIES.c.entry_type == "gate_step",
+                _ENTRIES.c.payload["content"]["once_key"].astext == once_key,
+            )
             .limit(1)
         )
-        row = result.first()
-        return None if row is None else _to_stored(row)
+        return result.first() is not None
 
     async def find_decisions(
         self, session: AsyncSession, actor: str, role: str, target_version: str

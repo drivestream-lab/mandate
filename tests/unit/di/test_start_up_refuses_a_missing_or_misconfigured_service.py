@@ -53,7 +53,6 @@ def test_a_service_nobody_bound_stops_the_start() -> None:
     with pytest.raises(WiringError) as stopped:
         verify_wiring(injector, WiringScopeType.APP)
     assert any(p.startswith("LedgerAppendService") for p in stopped.value.problems)
-    assert any(p.startswith("SignoffService") for p in stopped.value.problems)
 
 
 def test_a_service_without_its_settings_stops_the_worker(worker_settings: None) -> None:

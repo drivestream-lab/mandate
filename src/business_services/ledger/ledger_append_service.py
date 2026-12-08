@@ -41,8 +41,8 @@ from src.models.ledger_models import (
     SealedCallRecord,
     StoredLedgerEntry,
 )
+from src.models.gate_sign_models import GateStep
 from src.models.fleet_models import FleetEnrolledRecord, FleetRepairedRecord, FleetStateRecord
-from src.models.readiness_models import ReadinessFactsRecord
 
 
 class LedgerHeadUnverifiableError(BaseAppException):
@@ -168,18 +168,6 @@ class LedgerAppendService(BaseBusinessService):
         )
         return await self._append_in(session, draft, None)
 
-    async def append_readiness_facts(
-        self, record: ReadinessFactsRecord, stamp: VersionStamp
-    ) -> StoredLedgerEntry:
-        """Record the readiness facts of one promoted PRD as the next entry."""
-        draft = LedgerEntryDraft(
-            entry_id=uuid4(),
-            entry_type=LedgerEntryType.READINESS_FACTS,
-            payload=record.model_dump(mode="json"),
-            version_stamp=stamp,
-        )
-        return await self._append(draft, None)
-
     async def append_fleet_state(
         self, record: FleetStateRecord, stamp: VersionStamp
     ) -> StoredLedgerEntry:
@@ -204,6 +192,31 @@ class LedgerAppendService(BaseBusinessService):
         )
         return await self._append(draft, None)
 
+    async def append_gate_step(self, step: GateStep, stamp: VersionStamp) -> bool:
+        """Record one step of a gate's sign. A step with a `once_key` is written only if no entry
+        holds the key: the look-up and the write share one transaction under the chain lock, so
+        two callers racing on one key write it once. Returns False when the key was taken."""
+        draft = LedgerEntryDraft(
+            entry_id=uuid4(),
+            entry_type=LedgerEntryType.GATE_STEP,
+            payload=step.model_dump(mode="json"),
+            version_stamp=stamp,
+        )
+        async with self._postgres.transaction() as session:
+            await self._repository.lock_chain(session)
+            if step.once_key is not None and await self._repository.gate_step_key_exists(
+                session, step.once_key
+            ):
+                return False
+            await self._append_in(session, draft, None)
+            return True
+
+    async def gate_steps(self, repo: str, pull_request: int, gate: str) -> list[GateStep]:
+        """The steps recorded for this pull request and gate, in ledger order."""
+        async with self._postgres.get_session() as session:
+            found = await self._repository.find_gate_steps(session, repo, pull_request, gate)
+        return [GateStep.model_validate(entry.payload) for entry in found]
+
     async def fleet_enrolled_unchanged(self, record: FleetEnrolledRecord) -> bool:
         """True when the programme's latest fleet_enrolled entry already says exactly this."""
         async with self._postgres.get_session() as session:
@@ -227,17 +240,6 @@ class LedgerAppendService(BaseBusinessService):
             version_stamp=stamp,
         )
         return await self._append(draft, None)
-
-    async def latest_readiness_facts(
-        self, repo: str, prd_path: str, prd_digest: str
-    ) -> ReadinessFactsRecord | None:
-        """The facts last recorded for this promoted PRD (repository, path and digest), or None.
-        A stored entry that does not read back as facts raises: it is never skipped."""
-        async with self._postgres.get_session() as session:
-            found = await self._repository.find_latest_readiness_facts(
-                session, repo, prd_path, prd_digest
-            )
-        return None if found is None else ReadinessFactsRecord.model_validate(found.payload)
 
     async def record_decision_once(
         self, record: DecisionRecord, stamp: VersionStamp, change_reason: str
@@ -273,14 +275,6 @@ class LedgerAppendService(BaseBusinessService):
                 correction.corrects_entry_hash,
             )
 
-    async def latest_choice(self, actor: str, role: str, target_version: str) -> str | None:
-        """The choice the holder last recorded on this role and version, or None."""
-        async with self._postgres.get_session() as session:
-            existing = await self._repository.find_latest_decision(
-                session, actor, role, target_version
-            )
-        return None if existing is None else _choice_of(existing)
-
     async def latest_decision_record(
         self, actor: str, role: str, target_version: str
     ) -> DecisionRecord | None:
@@ -298,17 +292,6 @@ class LedgerAppendService(BaseBusinessService):
         async with self._postgres.get_session() as session:
             found = await self._repository.find_decisions(session, actor, role, target_version)
         return [_record_of(entry) for entry in found]
-
-    async def latest_decision_sequence(
-        self, actor: str, role: str, target_version: str
-    ) -> int | None:
-        """The ledger sequence of the holder's latest word on this role and version, or None.
-        Sequence is the order of the ledger, which no clock or timestamp can change."""
-        async with self._postgres.get_session() as session:
-            existing = await self._repository.find_latest_decision(
-                session, actor, role, target_version
-            )
-        return None if existing is None else existing.sequence
 
     async def verify(self, anchor: ChainAnchor | None = None) -> ChainVerification:
         """Read the whole chain and check it, against the anchor when one is given."""

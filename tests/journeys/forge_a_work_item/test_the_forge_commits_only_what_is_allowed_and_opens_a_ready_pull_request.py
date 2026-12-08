@@ -15,6 +15,7 @@ import httpx
 import pytest
 import pytest_asyncio
 
+from src.engine.gates.gate_sign_rules import startup_permission_problems
 from src.business_services.lane.forge_service import ForgeService, StagedFromType
 from src.engine.fleet.desk_rules import work_branch
 from src.configs.github_app_settings import GitHubAppSettings
@@ -222,7 +223,9 @@ async def test_each_apps_permissions_are_read_live_and_a_missing_one_is_named(
     gate = GitHubAppService(_signer_settings())
     await gate.initialize()
     try:
-        problems = await ForgeService(forge).missing_app_permissions(gate)
+        problems = startup_permission_problems(
+            await forge.installation_permissions(), await gate.installation_permissions(), ()
+        )
     finally:
         await gate.close()
     assert not [p for p in problems if p.startswith("the forge App")]

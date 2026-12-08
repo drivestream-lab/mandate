@@ -177,18 +177,6 @@ _CARD_SOURCE = re.compile(
 )
 
 
-def card_sourced_answers(answers: Iterable[str]) -> int:
-    """How many answers cite an interaction or a question card as where the answer came from."""
-    return sum(1 for answer in answers if _CARD_SOURCE.search(answer))
-
-
-CARD_ANSWER_PROBLEM = (
-    "an answer in the question log cites an interaction or a question card as its source; "
-    "answer it yourself (choose an option, give the reason, the source agent and your "
-    "confidence); Mandate escalates through its own policy"
-)
-
-
 BRIEF_INPUT = "brief"
 """The name the person's brief goes by among a step's or decision's inputs (document `in--brief`)."""
 

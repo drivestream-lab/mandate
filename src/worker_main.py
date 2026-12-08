@@ -35,10 +35,11 @@ from src.configs.runner_settings import RunnerSettings
 from src.di.dependency_container import (
     close_all_services,
     configure_container,
+    get_container,
     initialize_all_services,
     provide_service,
 )
-from src.di.wiring import WiringScopeType, verify_wiring
+from src.di.wiring import WiringScopeType, check_app_permissions, verify_wiring
 from src.engine.workflows.assignment_watch_workflow import AssignmentWatchWorkflow
 from src.engine.workflows.lane_workflow import LaneWorkflow
 from src.infra_services.activity_heartbeat import with_heartbeat
@@ -181,6 +182,7 @@ async def run_worker() -> None:
     )
     for service in clients:
         await service.initialize()
+    await check_app_permissions(get_container(), WiringScopeType.WORKER)
     try:
         client = await Client.connect(
             settings.temporal_address,
