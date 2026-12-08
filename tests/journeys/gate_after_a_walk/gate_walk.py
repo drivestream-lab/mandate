@@ -7,6 +7,7 @@ steps, and nothing is signed. The journey then drives `MergeGateService` and the
 pull request, as the lane's own gate driver does, and acts on GitHub as other people and Apps.
 """
 
+import asyncio
 import base64
 import time
 from datetime import UTC, datetime
@@ -33,7 +34,7 @@ from tests.journeys.assignment_watch.support import META_REPO
 from tests.journeys.sign_a_gate.support import STAMP
 from tests.journeys.walk_the_pm_lane.assembly import gate_services, make_worker
 from tests.journeys.walk_the_pm_lane.conftest import Lane
-from tests.journeys.walk_the_pm_lane.support import start, until
+from tests.journeys.walk_the_pm_lane.support import start, stored, until
 
 OWNER = "drivestream-lab"
 VISIBLE_SECONDS = 30
@@ -449,7 +450,26 @@ class GateWalk:
         waits out the window and merges. Returns the item's final state."""
         handle = self.lane.client.get_workflow_handle(f"lane-{self.state.work_item_id}")
         async with make_worker(self.lane.client, self.lane.queue, self.lane.service):
+            # One signal, like the API's resume: it must work the first time. The history is
+            # kept in the failure message so a lost signal is told apart from a resume that did
+            # not re-enter the gate.
             await handle.signal(LaneWorkflow.resume)
+            sent_at = time.monotonic()
+            while time.monotonic() - sent_at < 120:
+                now = await stored(self.lane, self.state.work_item_id)
+                if now is not None and now.resumes > self.state.resumes:
+                    break
+                await asyncio.sleep(2)
+            else:
+                events = [
+                    f"{event.event_id}:{event.event_type}"
+                    async for event in handle.fetch_history_events()
+                ][-12:]
+                description = await handle.describe()
+                raise AssertionError(
+                    "the first resume signal had no effect in 120s: "
+                    f"run {description.run_id}, status {description.status}, last events {events}"
+                )
             return await until(
                 self.lane,
                 self.state.work_item_id,
@@ -569,7 +589,9 @@ async def walk_to_the_gate(
     """Run the lane to the gate and leave the pull request open and unsigned."""
     async with make_worker(lane.client, lane.queue, lane.service):
         item = await start(lane)
-        done = await until(lane, item, {LaneStatusType.WAITING_FOR_HUMAN, LaneStatusType.FAILED})
+        done = await until(
+            lane, item, {LaneStatusType.WAITING_FOR_HUMAN, LaneStatusType.FAILED}, 1500
+        )
     assert done.status is LaneStatusType.WAITING_FOR_HUMAN, (done.waiting_reason, done.history)
     assert done.node == "prd" and done.pr_number is not None, (done.node, done.history)
     merges, checks = gate_services(
