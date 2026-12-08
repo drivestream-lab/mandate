@@ -1,8 +1,9 @@
 """Pure rules for the hire record of an enrolled agent. No IO.
 
-Roles are fixed by the contract, so no one approves a hire. The contract only needs `hire` to be a
-recorded decision of class design: the ledger entry names the role, the stance, the agent, the
-persona, skills and card digests, the model, the budget and the rung.
+The hiring list names the personas and the contract fixes the roles, so no one approves a hire. The
+contract only needs `hire` to be a recorded decision of class design: the ledger entry names the
+persona, its role and stance, the agent, the persona and skills digests, the model, who it reports
+to, the budget and the rung.
 """
 
 import hashlib
@@ -12,11 +13,10 @@ from datetime import datetime
 
 from src.models.fleet_models import PlannedAgent
 from src.models.ledger_models import DecisionOption, DecisionRecord, EvidenceReference
-from src.models.role_models import RoleCard
 
 HIRE_OPTION = "hire"
 DECLINE_OPTION = "decline"
-ROLE_CARD_EVIDENCE = "role-card"
+PERSONA_EVIDENCE = "persona"
 ENROLMENT_WORKFLOW = "fleet-enrolment/1"
 _HIRED = "hired"
 
@@ -43,8 +43,7 @@ def enrolment_decision(
     programme: str,
     agent: PlannedAgent,
     agent_id: str,
-    card: RoleCard,
-    card_commit: str,
+    catalogue_commit: str,
     skills_digest_hex: str,
     actor: str,
     onboarding_id: str,
@@ -52,8 +51,10 @@ def enrolment_decision(
 ) -> DecisionRecord:
     """The hire of one agent into its contract role, as the enrolment records it."""
     facts = {
+        "persona_id": agent.persona_id,
         "role": agent.role,
         "stance": agent.stance.value,
+        "reports_to": agent.reports_to,
         "agent_id": agent_id,
         "model": agent.model,
         "budget_monthly_cents": agent.budget_monthly_cents,
@@ -61,8 +62,7 @@ def enrolment_decision(
         "persona": f"{agent.persona_file}@{agent.persona_version}",
         "persona_hash": agent.persona_hash,
         "skills_digest": skills_digest_hex,
-        "card_digest": card.digest(),
-        "card_commit": card_commit,
+        "catalogue_commit": catalogue_commit,
     }
     return DecisionRecord(
         actor=actor,
@@ -74,17 +74,12 @@ def enrolment_decision(
         ),
         choice=HIRE_OPTION,
         reasons=(
-            f"enrolled from the fleet catalogue as {agent.role} {agent.stance.value} "
-            f"by {actor} (onboarding {onboarding_id})",
+            f"enrolled from the fleet catalogue as {agent.persona_id} "
+            f"({agent.role} {agent.stance.value}) by {actor} (onboarding {onboarding_id})",
         ),
         evidence=(
             EvidenceReference(
-                kind=ROLE_CARD_EVIDENCE,
-                reference=f"{card.role}@v{card.version}",
-                digest=card.digest(),
-            ),
-            EvidenceReference(
-                kind="persona",
+                kind=PERSONA_EVIDENCE,
                 reference=f"{agent.persona_file}@{agent.persona_version}",
                 digest=agent.persona_hash,
             ),

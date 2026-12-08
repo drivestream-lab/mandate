@@ -41,14 +41,6 @@ class LedgerRepository:
         """Wait for, then hold until the transaction ends, the right to extend the chain."""
         await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CHAIN_LOCK_KEY})
 
-    async def lock_subject(self, session: AsyncSession, subject: str) -> None:
-        """Wait for, then hold until the transaction ends, the right to decide one subject (such as
-        a hiring proposal), so two deciders of it take turns. Take it before the chain lock."""
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:subject, :seed))"),
-            {"subject": subject, "seed": CHAIN_LOCK_KEY},
-        )
-
     async def latest(self, session: AsyncSession) -> StoredLedgerEntry | None:
         """The entry with the highest sequence, or None when the ledger is empty."""
         result = await session.execute(

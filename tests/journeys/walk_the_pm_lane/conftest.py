@@ -165,7 +165,7 @@ async def build_lane(
     agents: dict[tuple[str, str], str] = {}
     for role, stance, script, env in (
         ("product-manager", "builder", "lane_pm.py", {}),
-        ("product-manager", "challenger", "lane_pm.py", challenger_env),
+        ("product-manager", "judge", "lane_pm.py", challenger_env),
         ("intent-decider", "decider", "lane_decider.py", {"DECIDER_MODE": "lane"}),
     ):
         agent = _hired(desk, f"lane {role} {stance} {sorted(env.items())}", script, env)

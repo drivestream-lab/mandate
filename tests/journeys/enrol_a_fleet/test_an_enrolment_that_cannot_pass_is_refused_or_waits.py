@@ -27,14 +27,14 @@ pytestmark = pytest.mark.req("REQ-05")
 _HOLDER = "harness-user"
 
 _CASES = [
-    ("unknown-role", "  intent-decider:\n", "  astronaut:\n"),
-    ("no-baseline-for-role", "personas/intent-decider.md", "personas/not-written-yet.md"),
+    ("no-baseline-for-role", "  architect:\n", "  astronaut:\n"),
     (
-        "skill-not-of-role",
-        "skills_from_role: [sign-gate]",
-        "skills_from_role: [sign-gate, write-spec]",
+        "persona-refused",
+        "  tech-lead:\n    paperclip_role: engineer\n    budget_monthly_cents: 2000\n  engineer:\n",
+        "  engineer:\n",
     ),
-    ("role-skill-unassigned", "skills_from_role: [run-readiness]", "skills_from_role: []"),
+    ("skill-not-of-role", "skills: [write-tests]", "skills: [write-tests, write-prd]"),
+    ("role-skill-unassigned", "skills: [run-readiness]", "skills: []"),
 ]
 
 

@@ -69,6 +69,23 @@ def read_plain_yaml(
     return PlainDocument(document, None)
 
 
+def read_named_yaml(text: str, subject: str) -> PlainDocument:
+    """The one plain YAML document in the text, or the reason it is refused, with the cause named
+    (a repeated key is named, with its line). Every scalar comes back as text: the caller types it,
+    so a value is never coerced by YAML (a version, a number or a yes) before it is checked."""
+    try:
+        problem = _plain_problem(text, subject)
+        if problem is not None:
+            return PlainDocument(None, problem)
+        document: object = yaml.load(text, Loader=_TextLoader)
+    except yaml.YAMLError as error:
+        cause = getattr(error, "problem", None) or "it is not valid YAML"
+        mark = getattr(error, "problem_mark", None)
+        where = f" (line {mark.line + 1})" if mark is not None else ""
+        return PlainDocument(None, f"{subject}: {cause}{where}")
+    return PlainDocument(document, None)
+
+
 def mapping_of(value: object) -> dict[str, object] | None:
     """The value as a mapping with text keys, or None."""
     if not isinstance(value, dict):

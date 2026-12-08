@@ -34,6 +34,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ),
     ("models/ledger_models.py", "decision"): "the ledger's entry type",
     ("models/review_decision_models.py", "decision"): "the ledger's entry type",
+    ("models/persona_models.py", "product"): "a persona's discipline (its craft), not a pin value",
     ("models/signoff_models.py", "success"): "a GitHub commit status state",
     ("infra_services/temporal_lane_client_service.py", "failed"): "a Temporal workflow status",
     ("models/paperclip_models.py", "failed"): "a Paperclip run or issue status",

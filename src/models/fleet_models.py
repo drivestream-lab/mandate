@@ -1,9 +1,10 @@
 """Fleet models: the catalogue Mandate keeps, the lane it is checked against, the plan of agents
 that comes out, and the state of enrolling that plan in a programme's Paperclip company.
 
-The catalogue says how each contract role is set up (runtime, model, persona, skills, card). The
-lane and the roles come from the pinned delivery contract and workflow, never from here. Every
-refusal has a name of Mandate's own; the contract's names are used unchanged.
+The catalogue is the hiring list: which personas are hired, with the skills each holds. Everything
+else about an agent (role, stance, model, who it reports to) comes from its persona. The lane and
+the roles come from the pinned delivery contract and workflow, never from here. Every refusal has
+a name of Mandate's own; the contract's names are used unchanged.
 """
 
 from datetime import datetime
@@ -14,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.models.ledger_models import RungType
 from src.models.persona_models import PersonaStanceType
-from src.models.role_models import RoleCard
 
 _NON_BLANK = r"\S"
 _HEX_SHA256 = r"^[0-9a-f]{64}$"
@@ -39,12 +39,15 @@ class FleetRefusalType(StrEnum):
     AGENT_NOT_PAUSED = "agent-not-paused"
     AGENT_NOT_SWITCHED_ON = "agent-not-switched-on"
     LEAST_RIGHTS_NOT_HELD = "least-rights-not-held"
-    CARD_NOT_OF_ROLE = "card-not-of-role"
+    PERSONA_REFUSED = "persona-refused"
     UNEXPECTED_AGENT = "unexpected-agent"
     ADAPTER_REPORT_UNREADABLE = "adapter-report-unreadable"
     INPUTS_UNREADABLE = "inputs-unreadable"
     AMBIGUOUS_SHARED_ACCOUNT = "ambiguous-shared-account"
     REPAIR_NOT_HELD = "repair-not-held"
+    STANCE_NOT_OF_ROLE = "stance-not-of-role"
+    NOT_ONE_ASSIGNER = "not-one-assigner"
+    UNKNOWN_MODEL = "unknown-model"
 
 
 class FleetRefusedError(Exception):
@@ -60,40 +63,16 @@ class _Catalogue(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-class CatalogueStance(_Catalogue):
-    """One agent of a role: the persona it is given and the skills it holds."""
-
-    persona: str = Field(min_length=1, pattern=_NON_BLANK, description="Path under the repo root")
-    skills_from_role: tuple[str, ...] = Field(
-        description="Skills of the role on the lane that this stance holds; none for no skill"
-    )
-
-
-class CatalogueCard(_Catalogue):
-    """What a role card needs besides what the contract and the lane give."""
-
-    version: int = Field(ge=1)
-    responsibilities: tuple[str, ...] = Field(min_length=1)
-    tools: tuple[str, ...] = Field(min_length=1)
-    environments: tuple[str, ...] = Field(min_length=1)
-    gates_held: tuple[str, ...] = Field(
-        default=(), description="Gate classes the role decides, as the contract names them"
-    )
-    budget_monthly_cents: int = Field(gt=0)
-    rung: RungType
-
-
-class CatalogueRole(_Catalogue):
-    """How one contract role is set up in Paperclip."""
+class CatalogueHire(_Catalogue):
+    """One hire: the persona (the key it is listed under) is the agent; this says how Paperclip
+    sets it up and which pinned skills it holds. Its model, role, stance and superior come from
+    the persona."""
 
     paperclip_role: str = Field(min_length=1, pattern=_NON_BLANK)
-    runtime: str = Field(min_length=1, pattern=_NON_BLANK)
-    model: str = Field(min_length=1, pattern=_NON_BLANK)
-    adapter_config: dict[str, str] = Field(
-        default_factory=dict, description="Runtime settings besides the model"
+    budget_monthly_cents: int = Field(gt=0)
+    skills: tuple[str, ...] = Field(
+        default=(), description="Skills of the pinned release the member holds; none for no skill"
     )
-    stances: dict[PersonaStanceType, CatalogueStance] = Field(min_length=1)
-    card: CatalogueCard
 
 
 class UnpricedUsageType(StrEnum):
@@ -104,8 +83,9 @@ class UnpricedUsageType(StrEnum):
     ALLOW = "allow"
 
 
-class CatalogueCoordinator(_Catalogue):
-    """Mandate's own agent. It is not a contract role and holds no skill."""
+class CatalogueRelay(_Catalogue):
+    """Mandate's own agent, shown as the relay. It is not a persona or a contract role, runs no
+    model and holds no skill."""
 
     paperclip_role: str = Field(min_length=1, pattern=_NON_BLANK)
     runtime: str = Field(min_length=1, pattern=_NON_BLANK)
@@ -117,30 +97,29 @@ class CatalogueCoordinator(_Catalogue):
     )
 
 
-class CatalogueCoordinatorAgent(_Catalogue):
-    """The delivery coordinator: a model agent with a persona, at the root of the company. Every
-    team reports to it. It holds no skill; it takes the delivery's operational calls."""
-
-    persona: str = Field(min_length=1, pattern=_NON_BLANK)
-    paperclip_role: str = Field(min_length=1, pattern=_NON_BLANK)
-    runtime: str = Field(min_length=1, pattern=_NON_BLANK)
-    model: str = Field(min_length=1, pattern=_NON_BLANK)
-    adapter_config: dict[str, str] = Field(default_factory=dict)
-    card: CatalogueCard
-
-
 class Catalogue(_Catalogue):
-    """fleet/catalogue.yaml."""
+    """fleet/catalogue.yaml: the hiring list."""
 
     version: str = Field(min_length=1, pattern=_NON_BLANK)
-    shared_persona: str | None = Field(
-        default=None, description="A file appended to every agent's persona (how the team works)"
+    team_practice: str = Field(
+        min_length=1,
+        pattern=_NON_BLANK,
+        description="The file appended to every member's persona: how the team works",
     )
-    roles: dict[str, CatalogueRole] = Field(min_length=1)
-    delivery_coordinator: CatalogueCoordinator
+    runtime: str = Field(min_length=1, pattern=_NON_BLANK, description="The members' runtime")
+    adapter_config: dict[str, str] = Field(
+        default_factory=dict, description="Runtime settings besides the model"
+    )
+    rung: RungType = Field(description="The rung a hire is recorded at")
+    models: tuple[str, ...] = Field(
+        min_length=1,
+        description="The models a hire may run on; a persona naming another is refused",
+    )
+    hires: dict[str, CatalogueHire] = Field(
+        min_length=1, description="Persona id to its setup, in the order they are hired"
+    )
+    relay: CatalogueRelay
     """Mandate's relay: the process agent whose key Mandate carries and records with."""
-    coordinator: CatalogueCoordinatorAgent | None = None
-    """The delivery coordinator agent, when the programme has one."""
 
 
 class LaneEntry(BaseModel):
@@ -178,13 +157,29 @@ class Lane(BaseModel):
         )
 
 
+class StanceSources(BaseModel):
+    """The roles the pinned contract and workflow give each stance (design 3.1): builders run the
+    lane's writing skills, judges run a lane's judge skill, owners own a decision kind, deciders
+    decide a merge gate. The coordinator is Mandate's own role and is not in the contract."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    builders: frozenset[str]
+    judges: frozenset[str]
+    owners: frozenset[str]
+    deciders: frozenset[str]
+
+
 class PlannedAgent(BaseModel):
     """One agent the fleet will have, as the catalogue, the lane and the personas give it."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    persona_id: str
+    title: str
     role: str = Field(pattern=_SLUG)
     stance: PersonaStanceType
+    reports_to: str = Field(description="A hired persona's id, or the org ceiling")
     name: str = Field(min_length=1)
     setup_id: UUID
     paperclip_role: str
@@ -198,7 +193,11 @@ class PlannedAgent(BaseModel):
     skills: tuple[str, ...]
     budget_monthly_cents: int = Field(gt=0)
     rung: RungType
-    card_digest: str = Field(pattern=_HEX_SHA256)
+
+    @property
+    def key(self) -> str:
+        """The agent's key in the fleet and the roster: its role and stance."""
+        return f"{self.role}.{self.stance.value}"
 
 
 class FleetPlan(BaseModel):
@@ -209,7 +208,6 @@ class FleetPlan(BaseModel):
     catalogue_version: str
     catalogue_digest: str = Field(pattern=_HEX_SHA256)
     agents: tuple[PlannedAgent, ...] = Field(min_length=1)
-    cards: dict[str, RoleCard] = Field(description="The role card of each role, by role name")
     coordinator_name: str
     coordinator_setup_id: UUID
 
@@ -323,17 +321,18 @@ class FleetStateRecord(BaseModel):
 
 
 class EnrolledAgentRecord(BaseModel):
-    """One agent of an enrolled fleet, with what was read back from Paperclip."""
+    """One agent of an enrolled fleet, with what was read back from Paperclip. Entries written
+    before the persona-first org carry a card digest that is no longer kept; it is ignored."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
+    persona: str = ""
     role: str
     stance: str
     agent_id: str
     model: str
     persona_hash: str = Field(pattern=_HEX_SHA256)
     skills_digest: str = Field(pattern=_HEX_SHA256)
-    card_digest: str = Field(pattern=_HEX_SHA256)
     hire_digest: str = Field(pattern=_HEX_SHA256)
 
 

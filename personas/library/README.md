@@ -7,7 +7,7 @@ names it, `stance` as one of builder, judge, owner, decider or coordinator, `rep
 another persona's file name without `.md` or `board`, `model`, and `version`); the prose below it
 is for the agent. Every hired persona is sent with `personas/shared/team-practice.md` appended.
 KD reviews every change to a persona before any code uses it, and each change bumps `version` and
-adds a line to the file's Changelog. Nothing reads this folder yet.
+adds a line to the file's Changelog. `fleet/catalogue.yaml` hires from this folder, and a strict loader refuses a file with an unknown or missing key and a `reports_to` that names no persona or makes a cycle.
 
 ## Hired in W2 (ten)
 

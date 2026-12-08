@@ -1,7 +1,8 @@
 """Pure rules for what Mandate allows in Paperclip: the provisioner's grants, an agent's least
 rights, the company skill policy, the adapter report and the paused state. No IO.
 
-Mandate never sends a right that is true, except the Delivery Coordinator's assign right.
+Mandate never sends a right that is true, except the assign right of the members whose persona
+stance is coordinator, and of its own relay.
 """
 
 from collections.abc import Collection
@@ -13,6 +14,7 @@ from src.models.fleet_models import (
     FleetRefusedError,
 )
 from src.models.paperclip_models import SkillPolicy
+from src.models.persona_models import PersonaStanceType
 from src.models.provisioning_models import AgentDetail, InteractionReport
 
 REQUIRED_PROVISIONER_GRANTS = frozenset(
@@ -31,6 +33,12 @@ under a closed skill policy they still count as a skill-editing right."""
 
 COORDINATOR_GRANT = "tasks:assign"
 PAUSED_HOLD = "manual"
+
+
+def holds_assign_right(stance: PersonaStanceType) -> bool:
+    """Whether a member of this stance may assign work: the persona says so, never the catalogue.
+    Only the coordinator assigns; every other member answers on the thread it is woken on."""
+    return stance is PersonaStanceType.COORDINATOR
 
 
 def provisioner_grant_refusal(granted: Collection[str], operator_extras: Collection[str]) -> None:

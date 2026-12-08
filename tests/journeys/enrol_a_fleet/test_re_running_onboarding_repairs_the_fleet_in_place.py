@@ -11,7 +11,6 @@ rules' unit tests and live at W2-22 on the probe."""
 from pathlib import Path
 
 import pytest
-import yaml
 
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.infra_services.postgres_service import PostgresService
@@ -42,16 +41,9 @@ _HOLDER = "harness-user"
 
 
 def _another_model() -> str:
-    """A model the catalogue does not give the product manager: another role's, so the drift is
-    real whichever model the catalogue names, and the agent is never moved to a costlier one."""
-    raw = yaml.safe_load(
-        (Path(__file__).resolve().parents[3] / "fleet" / "catalogue.yaml").read_text("utf-8")
-    )
-    roles: dict[str, dict[str, object]] = raw["roles"]
-    wanted = roles["product-manager"]["model"]
-    others = sorted({str(r["model"]) for r in roles.values() if r.get("model") != wanted})
-    assert others, "the catalogue gives every role the product manager's model"
-    return others[0]
+    """A model the product reviewer's persona does not name (Opus), and the cheapest, so the
+    drift is real and the agent is never moved to a costlier one."""
+    return "claude-haiku-5-5"
 
 
 async def _repairs(services: Services) -> list[FleetRepairedRecord]:
@@ -84,7 +76,7 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         ids = dict(done.agent_ids)
         builder, challenger, decider, coordinator = (
             ids["product-manager.builder"],
-            ids["product-manager.challenger"],
+            ids["product-manager.judge"],
             ids["intent-decider.decider"],
             ids["delivery-coordinator"],
         )
@@ -119,6 +111,14 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         await paperclip.update_agent(
             coordinator, UpdateAgentRequest(adapter_config={"command": "false"})
         )
+        # The coordinator persona reports to the board; someone hangs it under the relay (any member
+        # of the tree would be a cycle, which Paperclip refuses).
+        org_head = ids["delivery-coordinator.coordinator"]
+        head_before = before["delivery-coordinator.coordinator"]
+        assert head_before is not None and head_before.reports_to is None
+        await paperclip.update_agent(org_head, UpdateAgentRequest(reports_to=coordinator))
+        moved = await paperclip.agent(org_head)
+        assert moved is not None and moved.reports_to == coordinator
 
         # Registering again repairs all of it, in place: the same agents, the same ids.
         again, runs = await service.register(request, _HOLDER)
@@ -126,20 +126,22 @@ async def test_a_second_registration_puts_every_drifted_agent_back_in_place(
         repaired = await service.run(again.onboarding_id)
         assert repaired.state is OnboardingStateType.READY, (repaired.reason, repaired.detail)
         assert dict(repaired.agent_ids) == ids
+        head_after = await paperclip.agent(org_head)
+        assert head_after is not None and head_after.reports_to is None
 
         after = {k: await paperclip.agent(v) for k, v in ids.items()}
         assert all(d is not None and d.id == ids[k] for k, d in after.items())
         assert {k: d.name for k, d in after.items() if d is not None} == names
         for key in (
             "product-manager.builder",
-            "product-manager.challenger",
+            "product-manager.judge",
             "intent-decider.decider",
         ):
             live = after[key]
             assert live is not None and live.status != "paused"
-        challenger_now = after["product-manager.challenger"]
+        challenger_now = after["product-manager.judge"]
         assert challenger_now is not None
-        challenger_before = before["product-manager.challenger"]
+        challenger_before = before["product-manager.judge"]
         assert challenger_before is not None
         assert challenger_now.adapter_config.get("model") == challenger_before.adapter_config.get(
             "model"
@@ -205,7 +207,7 @@ async def test_with_no_shared_claude_account_the_run_waits_for_a_person_and_the_
         )
         for key in (
             "product-manager.builder",
-            "product-manager.challenger",
+            "product-manager.judge",
             "intent-decider.decider",
         ):
             agent = await paperclip.agent(waiting.agent_ids[key])

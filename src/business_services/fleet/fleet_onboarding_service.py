@@ -1,4 +1,4 @@
-"""Enrols the PM-lane fleet in a programme's Paperclip company, and fails closed.
+"""Enrols the fleet of hired personas in a programme's Paperclip company, and fails closed.
 
 Registering reads the programme's meta repo (`develop`, its `prayog-skills` submodule, the pin) and
 keeps one enrolment per company, meta repo and input digest. The job then runs the checks in order
@@ -47,6 +47,7 @@ from src.engine.fleet.lane_rules import (
     derive_lane,
     read_harness_pin,
     read_profile,
+    stance_sources,
 )
 from src.engine.fleet.reconcile_rules import (
     CLAUDE_RUNTIME,
@@ -68,6 +69,7 @@ from src.engine.fleet.plan_rules import (
     persona_held,
     pinned_skill_keys,
     plan_fleet,
+    read_catalogue,
     retry_wanted,
 )
 from src.engine.fleet.rights_rules import (
@@ -75,6 +77,7 @@ from src.engine.fleet.rights_rules import (
     adapter_report_ready,
     agent_rights,
     grants_to_remove,
+    holds_assign_right,
     paused_problem,
     provisioner_grant_refusal,
     rights_problems,
@@ -98,6 +101,7 @@ from src.infra_services.paperclip_provisioning_service import (
 from src.infra_services.paperclip_service import PaperclipError
 from src.infra_services.postgres_service import PostgresService
 from src.logging import get_logger
+from src.models.persona_models import ORG_CEILING
 from src.models.fleet_models import (
     AgentRights,
     Catalogue,
@@ -116,8 +120,6 @@ from src.models.fleet_models import (
     RegisterProgrammeRequest,
 )
 from src.models.kernel_models import VersionStamp
-from src.models.persona_models import COORDINATOR_ROLE as COORDINATOR_AGENT_ROLE
-from src.models.persona_models import PersonaStanceType
 from src.models.provisioning_models import (
     BudgetPolicyRequest,
     CreateDeskProjectRequest,
@@ -465,7 +467,7 @@ class FleetOnboardingService(BaseBusinessService):
         agents: dict[str, AgentDetail] = {}
         existed: dict[str, bool] = {}
         for planned in plan.agents:
-            key = f"{planned.role}.{planned.stance.value}"
+            key = planned.key
             found, existed[key] = await self._ensure_paused_agent(job, planned, skill_keys)
             agent_ids[key] = found.id
             agents[key] = found
@@ -485,25 +487,32 @@ class FleetOnboardingService(BaseBusinessService):
         )
         digests: dict[str, str] = {}
         for planned in plan.agents:
-            key = f"{planned.role}.{planned.stance.value}"
+            key = planned.key
             await self._repair(
                 job, agents[key].id, key, _agent_wanted(planned, skill_keys, shared, self._settings),
                 existed[key], skill_files, skill_keys, planned,
             )  # fmt: skip
             digests[key] = skills_digest({slug: skill_files[slug] for slug in planned.skills})
             await self._beat(job)
-        # 7b. Reporting lines: every agent reports to the delivery coordinator (Paperclip's
-        # `reportsTo`), which reports to the board. The relay stays outside the tree.
-        lead = agent_ids.get(f"{COORDINATOR_AGENT_ROLE}.{PersonaStanceType.COORDINATOR.value}")
-        if lead is not None:
-            for found in agents.values():
-                if found.id != lead and found.reports_to != lead:
+        # 7b. Reporting lines: each member reports to the persona its frontmatter names, and a
+        # member that reports to the board has no superior. The relay stays outside the tree.
+        by_persona = {a.persona_id: agent_ids[a.key] for a in plan.agents}
+        for planned in plan.agents:
+            found = agents[planned.key]
+            if planned.reports_to == ORG_CEILING:
+                if found.reports_to is not None:
                     await self._paperclip.update_agent(
-                        found.id, UpdateAgentRequest(reports_to=lead)
+                        found.id, UpdateAgentRequest(no_superior=True)
                     )
-            await self._beat(job)
+                continue
+            superior = by_persona.get(planned.reports_to)
+            if superior is not None and found.reports_to != superior:
+                await self._paperclip.update_agent(
+                    found.id, UpdateAgentRequest(reports_to=superior)
+                )
+        await self._beat(job)
         # 8. Runtime ready: a report only. A failure waits for a person; nothing is resumed.
-        await self._runtime_ready(company, inputs.catalogue)
+        await self._runtime_ready(company, plan)
         await self._beat(job)
         # 8b. The desks: one project per programme repo whose workspace is its shared checkout.
         await self._ensure_desks(record)
@@ -511,12 +520,11 @@ class FleetOnboardingService(BaseBusinessService):
         # 9. Hire records.
         hires: dict[str, str] = {}
         for planned in plan.agents:
-            key = f"{planned.role}.{planned.stance.value}"
+            key = planned.key
             decision = enrolment_decision(
                 record.programme,
                 planned,
                 agents[key].id,
-                plan.cards[planned.role],
                 self._settings.catalogue_commit,
                 digests[key],
                 record.registered_by,
@@ -565,12 +573,7 @@ class FleetOnboardingService(BaseBusinessService):
         )
         lane = derive_lane(contract, workflow, profile.profile)
         catalogue_text, personas = self._local_texts()
-        try:
-            catalogue = Catalogue.model_validate(yaml.safe_load(catalogue_text))
-        except (yaml.YAMLError, ValidationError) as error:
-            raise FleetRefusedError(
-                FleetRefusalType.INPUTS_UNREADABLE, "the fleet catalogue does not load"
-            ) from error
+        catalogue = read_catalogue(catalogue_text)
         roles = ContractRoles(
             core=contract.roles.core,
             deciders=contract.roles.deciders,
@@ -583,9 +586,9 @@ class FleetOnboardingService(BaseBusinessService):
             catalogue_digest(catalogue_text),
             lane,
             roles,
-            frozenset(pin.agent_skills.skills),
-            profile,
+            workflow,
             personas,
+            stance_sources(contract, workflow),
         )
         return _Inputs(
             pin=pin, skills_commit=submodule, lane=lane, roles=roles, plan=plan, catalogue=catalogue
@@ -593,12 +596,13 @@ class FleetOnboardingService(BaseBusinessService):
 
     def _local_texts(self) -> tuple[str, dict[str, str]]:
         # Read as bytes: the persona's hash is the hash of the file's bytes, with no newline
-        # translation in between.
+        # translation in between. The library's README is not a persona.
         catalogue = Path(self._settings.catalogue_file).read_bytes().decode("utf-8")
         root = Path(self._settings.personas_dir)
         personas = {
             f"personas/{path.relative_to(root)}": path.read_bytes().decode("utf-8")
-            for path in sorted([*root.glob("*.md"), *root.glob("shared/*.md")])
+            for path in sorted([*root.glob("library/*.md"), *root.glob("shared/*.md")])
+            if path.name != "README.md"
         }
         return catalogue, personas
 
@@ -683,15 +687,15 @@ class FleetOnboardingService(BaseBusinessService):
         self, job: "_Job", plan: FleetPlan, catalogue: Catalogue
     ) -> tuple[str, bool]:
         record = job.record
-        coordinator = catalogue.delivery_coordinator
+        relay = catalogue.relay
         body = CreateAgentRequest(
             setup_id=str(plan.coordinator_setup_id),
             name=plan.coordinator_name,
-            role=coordinator.paperclip_role,
+            role=relay.paperclip_role,
             title="Delivery Coordinator",
-            adapter_type=coordinator.runtime,
-            adapter_config=coordinator.adapter_config,
-            budget_monthly_cents=coordinator.budget_monthly_cents,
+            adapter_type=relay.runtime,
+            adapter_config=relay.adapter_config,
+            budget_monthly_cents=relay.budget_monthly_cents,
             metadata={
                 _MANDATE_METADATA: {"programme": record.programme, "role": "delivery-coordinator"}
             },
@@ -703,8 +707,8 @@ class FleetOnboardingService(BaseBusinessService):
             record.company_id,
             BudgetPolicyRequest(
                 scope_id=agent.id,
-                amount=coordinator.budget_monthly_cents,
-                unpriced_usage_policy=coordinator.unpriced_usage,
+                amount=relay.budget_monthly_cents,
+                unpriced_usage_policy=relay.unpriced_usage,
             ),
         )
         key_file = (
@@ -772,13 +776,14 @@ class FleetOnboardingService(BaseBusinessService):
             setup_id=str(planned.setup_id),
             name=planned.name,
             role=planned.paperclip_role,
-            title=f"{planned.role} ({planned.stance.value})",
+            title=planned.title,
             adapter_type=planned.runtime,
             adapter_config={"model": planned.model, **planned.adapter_config},
             budget_monthly_cents=planned.budget_monthly_cents,
             metadata={
                 _MANDATE_METADATA: {
                     "programme": record.programme,
+                    "persona": planned.persona_id,
                     "role": planned.role,
                     "stance": planned.stance.value,
                     "persona_version": planned.persona_version,
@@ -959,8 +964,7 @@ class FleetOnboardingService(BaseBusinessService):
             ):
                 raise FleetRefusedError(
                     FleetRefusalType.PERSONA_DIGEST_MISMATCH,
-                    f"{planned.role}.{planned.stance.value}: Paperclip holds different text than "
-                    f"{planned.persona_file}",
+                    f"{planned.key}: Paperclip holds different text than {planned.persona_file}",
                 )
         if existed:
             await self._ledger.append_fleet_repaired(
@@ -1006,19 +1010,19 @@ class FleetOnboardingService(BaseBusinessService):
 
     # Step 8 --------------------------------------------------------------------------------
 
-    async def _runtime_ready(self, company: str, catalogue: Catalogue) -> None:
+    async def _runtime_ready(self, company: str, plan: FleetPlan) -> None:
         seen: set[tuple[str, str, str]] = set()
-        for role in catalogue.roles.values():
-            key = (role.runtime, role.model, repr(sorted(role.adapter_config.items())))
+        for agent in plan.agents:
+            key = (agent.runtime, agent.model, repr(sorted(agent.adapter_config.items())))
             if key in seen:
                 continue
             seen.add(key)
             report = await self._paperclip.adapter_test(
-                company, role.runtime, {"model": role.model, **role.adapter_config}
+                company, agent.runtime, {"model": agent.model, **agent.adapter_config}
             )
             if not adapter_report_ready(report.status):
                 codes = ", ".join(check.code for check in report.checks)
-                raise _WaitingForHuman(f"the {role.runtime} test is {report.status}: {codes}")
+                raise _WaitingForHuman(f"the {agent.runtime} test is {report.status}: {codes}")
 
     # Step 10 -------------------------------------------------------------------------------
 
@@ -1034,7 +1038,7 @@ class FleetOnboardingService(BaseBusinessService):
         record, agent_ids = job.record, job.agent_ids
         everyone = [
             coordinator_id,
-            *[agent_ids[f"{a.role}.{a.stance.value}"] for a in plan.agents],
+            *[agent_ids[a.key] for a in plan.agents],
         ]
         try:
             await self._beat(job)
@@ -1055,14 +1059,14 @@ class FleetOnboardingService(BaseBusinessService):
                 coordinator_agent_id=coordinator_id,
                 agents=tuple(
                     EnrolledAgentRecord(
+                        persona=a.persona_id,
                         role=a.role,
                         stance=a.stance.value,
-                        agent_id=agent_ids[f"{a.role}.{a.stance.value}"],
+                        agent_id=agent_ids[a.key],
                         model=a.model,
                         persona_hash=a.persona_hash,
-                        skills_digest=digests[f"{a.role}.{a.stance.value}"],
-                        card_digest=a.card_digest,
-                        hire_digest=hires[f"{a.role}.{a.stance.value}"],
+                        skills_digest=digests[a.key],
+                        hire_digest=hires[a.key],
                     )
                     for a in plan.agents
                 ),
@@ -1155,19 +1159,19 @@ def _agent_wanted(
         adapter_config=planned.adapter_config,
         skills=frozenset(skill_keys[slug] for slug in planned.skills),
         persona_hash=planned.persona_hash,
-        coordinator=False,
+        coordinator=holds_assign_right(planned.stance),
         binding=None if shared is None else shared.binding(),
         manage_binding=claude and settings.require_shared_claude_account,
     )
 
 
 def _coordinator_wanted(plan: FleetPlan, catalogue: Catalogue) -> WantedAgent:
-    coordinator = catalogue.delivery_coordinator
+    relay = catalogue.relay
     return WantedAgent(
         name=plan.coordinator_name,
-        runtime=coordinator.runtime,
+        runtime=relay.runtime,
         model=None,
-        adapter_config=coordinator.adapter_config,
+        adapter_config=relay.adapter_config,
         skills=frozenset(),
         persona_hash=None,
         coordinator=True,

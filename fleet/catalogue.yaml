@@ -1,75 +1,63 @@
-# The fleet catalogue: how each contract role is set up in a programme's Paperclip company.
-# KD reviews every change. A change is a new version; the version below is recorded with every
-# enrolment. Roles, skills and gates are read from the pinned contract and workflow, and this
-# file is checked against them: a role not in the contract is refused (unknown-role), a role the
-# lane needs without an entry here is refused (no-baseline-for-role), a skill that is not the
-# role's on the lane is refused (skill-not-of-role), and a lane skill no stance holds is refused
-# (role-skill-unassigned).
-version: 0.4.0
-# Appended to every agent's persona: how the team works, whatever the role (asking and answering
-# an owner's question, working on the desk, when a person is needed). Versioned in its own file.
-shared_persona: personas/shared/team-practice.md
-roles:
+# The fleet catalogue: the hiring list. Each key under `hires` is a persona of personas/library
+# (its file name without .md); the persona is the agent, and its frontmatter gives its role,
+# stance, model and who it reports to. This file says only how Paperclip sets the member up and
+# which pinned skills it holds. KD reviews every change. A change is a new version; the version
+# below is recorded with every enrolment. Roles and skills are read from the pinned contract and
+# workflow, and this file is checked against them: a persona of a role not in the contract is
+# refused (unknown-role), a role the lane needs with nobody hired is refused
+# (no-baseline-for-role), a skill that is not its role's in the workflow is refused
+# (skill-not-of-role), a lane skill no hire holds is refused (role-skill-unassigned), and a hire
+# whose superior is not hired is refused (persona-refused).
+version: 0.5.1
+# Appended to every member's persona: how the team works, whatever the job. Versioned in its file.
+team_practice: personas/shared/team-practice.md
+runtime: claude_local
+rung: L0
+# The models a hire may run on (Haiku, Sonnet or Opus, KD 7 Dec 2026). A persona that names another
+# model is refused (unknown-model); a new model is a change here, which KD reviews.
+models: [claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5]
+# The ten W2 hires (design 3.2), superiors first. Skills follow the table of the design.
+hires:
+  delivery-coordinator:
+    paperclip_role: general
+    budget_monthly_cents: 1000
+  head-of-product:
+    paperclip_role: general
+    budget_monthly_cents: 1000
+    skills: [sign-gate]
+  senior-product-manager:
+    paperclip_role: pm
+    budget_monthly_cents: 2000
   product-manager:
     paperclip_role: pm
-    runtime: claude_local
-    # Sonnet for the PM lane's papers (KD, 5 Dec 2026): fewer readiness rounds.
-    model: claude-sonnet-5-5
-    stances:
-      builder:
-        persona: personas/product-manager.builder.md
-        skills_from_role: [write-outline, write-prd]
-      challenger:
-        persona: personas/product-manager.challenger.md
-        skills_from_role: [run-readiness]
-    card:
-      version: 1
-      responsibilities:
-        - Write the outline and the PRD for the brief
-        - Raise and answer readiness questions on the PRD
-      tools: [read-repo, write-meta-workspace]
-      environments: [meta-workspace]
-      gates_held: []
-      budget_monthly_cents: 2000
-      rung: L0
-  intent-decider:
-    paperclip_role: general
-    runtime: claude_local
-    model: claude-haiku-5-5
-    stances:
-      decider:
-        persona: personas/intent-decider.md
-        skills_from_role: [sign-gate]
-    card:
-      version: 1
-      responsibilities:
-        - Decide whether the outline and the PRD build the right thing
-      tools: [read-repo]
-      environments: [meta-workspace]
-      gates_held: [intent]
-      budget_monthly_cents: 1000
-      rung: L0
-# The delivery coordinator: every team reports to it (Paperclip reportsTo), and it reports to the
-# board. It takes the delivery's operational calls within policy/delivery-authority.yaml and
-# recommends the rest to a person. It holds no skill and is not a contract role.
-coordinator:
-  persona: personas/delivery-coordinator.md
-  paperclip_role: general
-  runtime: claude_local
-  model: claude-sonnet-5-5
-  card:
-    version: 1
-    responsibilities:
-      - Decide how a stopped step goes on, within the delivery-authority policy
-      - Recommend to a person every call outside its authority
-    tools: [read-repo]
-    environments: [meta-workspace]
-    gates_held: []
     budget_monthly_cents: 2000
-    rung: L0
+    skills: [write-outline, write-prd]
+  product-reviewer:
+    paperclip_role: pm
+    budget_monthly_cents: 2000
+    skills: [run-readiness]
+  architect:
+    paperclip_role: general
+    budget_monthly_cents: 1000
+    skills: [sign-gate]
+  tech-lead:
+    paperclip_role: engineer
+    budget_monthly_cents: 2000
+  engineer:
+    paperclip_role: engineer
+    budget_monthly_cents: 2000
+    skills: [ground-prd, write-spec]
+  quality-engineer:
+    paperclip_role: qa
+    budget_monthly_cents: 2000
+    skills: [write-tests]
+  spec-reviewer:
+    paperclip_role: engineer
+    budget_monthly_cents: 2000
+    skills: [review-spec]
 # Mandate's relay (shown as "mandate-relay"): it runs no model and holds no skill; Mandate carries
 # out decisions and records with its key, and it judges nothing.
-delivery_coordinator:
+relay:
   paperclip_role: general
   runtime: process
   adapter_config:

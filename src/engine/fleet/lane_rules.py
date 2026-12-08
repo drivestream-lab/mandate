@@ -11,7 +11,13 @@ import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from src.models.contract_models import DeliveryContract, GraphBlock, WorkflowDefinition
-from src.models.fleet_models import FleetRefusalType, FleetRefusedError, Lane, LaneEntry
+from src.models.fleet_models import (
+    FleetRefusalType,
+    FleetRefusedError,
+    Lane,
+    LaneEntry,
+    StanceSources,
+)
 
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SKILL_BLOCKS = frozenset({"step", "review"})
@@ -23,7 +29,6 @@ class HarnessProfile(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     profile: str
-    requirements_skills: tuple[str, ...]
 
 
 class SkillsPin(BaseModel):
@@ -146,6 +151,39 @@ def derive_lane(
                 f"{lane_entry.role} is on the lane of {kind} but is not a role of the contract",
             )
     return Lane(kind=kind, entries=tuple(entries))
+
+
+def stance_sources(contract: DeliveryContract, workflow: WorkflowDefinition) -> StanceSources:
+    """The roles the contract gives each stance: the personas of the lanes (builders), the roles
+    that run a lane's judge skill (judges), the owners of decision kinds and the deciders of merge
+    gates."""
+    runs = skill_roles(workflow)
+    return StanceSources(
+        builders=frozenset(role for lane in contract.lanes.values() for role in lane.personas),
+        judges=frozenset(
+            role
+            for lane in contract.lanes.values()
+            if lane.judge is not None
+            for role in runs.get(lane.judge, frozenset())
+        ),
+        owners=frozenset(kind.owner for kind in contract.decision_kinds.values()),
+        deciders=frozenset(gate.decider for gate in contract.merge_gates.values()),
+    )
+
+
+def skill_roles(workflow: WorkflowDefinition) -> dict[str, frozenset[str]]:
+    """Each skill of the workflow and the roles that run it: the role of a step or review block,
+    the decider of a gate that runs the skill, in every kind's graph and every nested body."""
+    found: dict[str, set[str]] = {}
+    for _, kind in sorted(workflow.kinds.items()):
+        for sequence in _sequences(kind.graph):
+            for block in sequence:
+                if block.skill is None:
+                    continue
+                role = block.decider if block.block == "gate" else block.role
+                if role is not None:
+                    found.setdefault(block.skill, set()).add(role)
+    return {skill: frozenset(roles) for skill, roles in found.items()}
 
 
 def _sequences(

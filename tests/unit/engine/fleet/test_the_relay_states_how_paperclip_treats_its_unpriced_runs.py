@@ -17,9 +17,9 @@ pytestmark = pytest.mark.req("REQ-05")
 
 
 def test_the_catalogue_lets_the_relay_run_unpriced_and_leaves_no_default() -> None:
-    assert catalogue().delivery_coordinator.unpriced_usage is UnpricedUsageType.ALLOW
+    assert catalogue().relay.unpriced_usage is UnpricedUsageType.ALLOW
     raw = yaml.safe_load(catalogue_text())
-    del raw["delivery_coordinator"]["unpriced_usage"]
+    del raw["relay"]["unpriced_usage"]
     with pytest.raises(ValidationError, match="unpriced_usage"):
         Catalogue.model_validate(raw)
 

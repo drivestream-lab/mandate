@@ -1,9 +1,9 @@
 """Reads a non-merge decision from where it was made. Pure: no IO, no clock.
 
 A decision on a pull request is a holder's review on the current head: Approve or request
-changes. A decision on a Paperclip question is the option a holder answered. Anything else
-(a comment, a stale review, someone who does not hold the decision) is no decision yet. None of
-this blocks work: absence of a decision simply means nothing is recorded.
+changes. Anything else (a comment, a stale review, someone who does not hold the decision) is no
+decision yet. Kept for the voiding rules until the merge gate is rewired to the pin (R6b); the
+reading of a Paperclip answer went with the questions that asked for it.
 """
 
 from datetime import datetime
@@ -12,7 +12,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from src.models.gate_models import GateClassType
-from src.models.paperclip_models import InteractionStatusType, PaperclipQuestion
 from src.models.signoff_models import PullRequestSnapshot, ReviewStateType
 
 APPROVE_OPTION = "approve"
@@ -50,21 +49,6 @@ def decision_from_review(
                 decided_at=review.submitted_at,
             )
     return latest
-
-
-def decision_from_answer(
-    question: PaperclipQuestion, question_id: str, holders: frozenset[str]
-) -> ReadDecision | None:
-    """The option a holder answered, or None while the question is open or unanswered."""
-    resolver = question.resolved_by_user_id
-    if question.status is not InteractionStatusType.ANSWERED or resolver not in holders:
-        return None
-    if question.result is None:
-        return None
-    for answer in question.result.answers:
-        if answer.question_id == question_id and len(answer.option_ids) == 1:
-            return ReadDecision(holder=resolver, option_id=answer.option_ids[0], decided_at=None)
-    return None
 
 
 def decision_role(gate_class: GateClassType, gate_id: UUID) -> str:

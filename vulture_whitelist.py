@@ -29,3 +29,4 @@ _.read_baton  # forge_rules: tests only; owner W2-R4 (the step runner reads the 
 _.push_desk  # forge_service: tests only; owner W2-R4 (a person's "push the branch")
 _.missing_app_permissions  # forge_service: tests only; owner W2-R6 (the permission check at startup)
 _.too_large  # desk_service DeskChanges: no reader; owner W2-R3 (desks and forge rewrite)
+_.brief_body  # gate_models OpenedGate: no reader since the non-merge questions went; owner W2-R5 (gate opening and brief purge)

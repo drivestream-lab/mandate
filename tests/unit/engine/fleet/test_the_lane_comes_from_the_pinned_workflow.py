@@ -51,7 +51,9 @@ def test_a_profile_without_an_entrypoint_or_a_lane_without_a_merge_gate_is_refus
     with pytest.raises(FleetRefusedError, match="no entrypoint"):
         derive_lane(contract, workflow, "meta-other")
     cut = parse_workflow(
-        WORKFLOW_TEXT.replace("merge: meta-into-develop, next: per-repo", "next: per-repo")
+        WORKFLOW_TEXT.replace(
+            "        merge: meta-into-integration\n        next: per-repo\n", "", 1
+        )
     )
     with pytest.raises(FleetRefusedError, match="before any merge gate"):
         derive_lane(contract, cut, "meta-pm")

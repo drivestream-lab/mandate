@@ -3,6 +3,7 @@
 Camel case on the wire, unknown fields ignored. Requests are camel case with nothing unexpected.
 """
 
+import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -183,6 +184,18 @@ class UpdateAgentRequest(_Request):
     adapter_config: dict[str, str] | None = None
     runtime_config: dict[str, JsonValue] | None = None
     reports_to: str | None = None
+    no_superior: bool = Field(
+        default=False,
+        description="Send reportsTo as null: the agent reports to nobody (the org ceiling)",
+    )
+
+    def to_json(self) -> str:
+        body = self.model_dump(
+            by_alias=True, exclude_none=True, exclude={"no_superior"}, mode="json"
+        )
+        if self.no_superior:
+            body["reportsTo"] = None
+        return json.dumps(body)
 
 
 class SkillSyncRequest(_Request):
