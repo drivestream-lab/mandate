@@ -42,9 +42,12 @@ async def test_the_check_follows_the_sign_a_push_a_hold_and_the_pull_request(
     assert state == "success", reason
     assert pull.gate_decision("success") is not None
     assert (await walk.steps()).count("signed") == 1
+    assert signed.head is not None
+    dropped = pull.removed_between(facts_head, signed.head)  # the papers the drop took off
+    assert dropped
 
     # A person's push after the Approve: the check fails; the sign restarts on the new head.
-    pushed = pull.push("after-the-approve")
+    pushed = pull.restore(dropped, facts_head)  # a person puts the papers back
     state, reason = await walk.evaluate()
     assert state == "failure" and pull.gate_decision("failure") is not None, (state, reason)
     resigned = await walk.sign(pushed)
@@ -56,7 +59,7 @@ async def test_the_check_follows_the_sign_a_push_a_hold_and_the_pull_request(
     pull.add_label(hold)
     state, reason = await walk.evaluate()
     assert state == "failure" and hold in reason, (state, reason)
-    held_head = pull.push("while-held")
+    held_head = pull.restore(dropped, facts_head)
     state, reason = await walk.evaluate()
     assert state == "failure", (state, reason)
     refused = await walk.sign(held_head)

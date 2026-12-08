@@ -59,6 +59,22 @@ class _Blob(BaseModel):
     sha: str
 
 
+class _Content(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    content: str
+
+
+class _ComparedFile(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    filename: str
+    status: str
+
+
+class _Compare(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    files: list[_ComparedFile] = []
+
+
 class _User(BaseModel):
     model_config = ConfigDict(extra="ignore")
     login: str
@@ -208,6 +224,33 @@ class MetaPull:
             client.post(
                 f"/issues/{self.ref.number}/labels", json={"labels": [label]}
             ).raise_for_status()
+
+    def removed_between(self, base: str, head: str) -> list[str]:
+        """The paths a range of commits removes (what the drop commit took off the branch)."""
+        with _client(self.mandate) as client:
+            reply = client.get(f"/compare/{base}...{head}").raise_for_status()
+        return [f.filename for f in _Compare.model_validate_json(reply.content).files
+                if f.status == "removed"]  # fmt: skip
+
+    def restore(self, paths: list[str], from_sha: str) -> str:
+        """The author puts files back on the branch as they were at `from_sha` (one commit each);
+        returns the new head. A person re-adding the papers the drop took off."""
+        head = self.head_sha()
+        for path in paths:
+            with _client(self._author) as client:
+                old = client.get(f"/contents/{path}", params={"ref": from_sha}).raise_for_status()
+                text = base64.b64decode(_Content.model_validate_json(old.content).content)
+                reply = client.put(
+                    f"/contents/{path}",
+                    json={
+                        "message": f"journey restores {path}",
+                        "content": base64.b64encode(text).decode(),
+                        "branch": self.branch,
+                    },
+                ).raise_for_status()
+            head = _Written.model_validate_json(reply.content).commit.sha
+        self._wait_for_head(head)
+        return head
 
     def delete_file(self, path: str) -> str:
         """The author deletes a file from the branch; returns the new head."""
@@ -444,19 +487,23 @@ async def sandbox_differences(walk: GateWalk) -> list[str]:
     role = pin.contract.merge_gates[item.gate].merge.partition("-into-")[0]
     file = await walk.github.read_repository_file(META_REPO, "REVIEWERS", "develop")
     found = parse_reviewers(file.content, OWNER) if file.kind == "file" else ()
-    have = sorted((e.path, e.mode.value, (e.team_slug or e.owner)) for e in found)
-    want = sorted(
-        (line.path, line.mode.value, line.decider) for line in pin.contract.github.reviewers[role]
-    )
-    if have != want:
+    # The decider of a line is the pin's (by path, in the mandate profile), never the owner the
+    # sandbox's team names; paths, modes and the absence of a threshold above 1 must match.
+    have = sorted((e.path, e.mode.value) for e in found if (e.threshold or 1) == 1)
+    want = sorted((line.path, line.mode.value) for line in pin.contract.github.reviewers[role])
+    if have != want or len(have) != len(found):
         differences.append(f"REVIEWERS on develop {have} is not the pin's {want} for role {role}")
     with _client(walk.pull.mandate) as client:
         labels = {
             str(entry["name"])
             for entry in client.get("/labels", params={"per_page": 100}).raise_for_status().json()
         }
+        gates = pin.contract.merge_gates
+        other = {g for g in gates if gates[g].merge.partition("-into-")[0] != role}
         missing = sorted(
-            label.name for label in pin.contract.github.labels if label.name not in labels
+            label.name
+            for label in pin.contract.github.labels
+            if label.name.partition("/")[0] not in other and label.name not in labels
         )
         if missing:
             differences.append(f"the pin's labels are missing from the sandbox: {missing}")

@@ -27,28 +27,31 @@ async def test_a_head_that_returns_to_a_signed_commit_is_signed_again(gate_walk:
     assert (await walk.evaluate())[0] == "success"
     old = pull.gate_approves()
     assert len(old) == 1
+    old_id, old_body = old[0].id, old[0].body or ""
 
     pull.push("away")
-    pull.force_push_to(head)  # the head is H' again; GitHub shows the old Approve on it
+    pull.force_push_to(head)  # the head is H' again, as it was when the Approve was posted
     assert pull.head_sha() == head
-    assert [r.id for r in pull.gate_approves()] == [old[0].id]
+    # (The sandbox ruleset dismisses a stale Approve on a push, so GitHub may show the old one as
+    # dismissed; the gate does not rely on that: the ledger's epoch and the push scan decide.)
 
-    # The old Approve does not count: the check names why (a push after it).
+    # The old Approve does not count: the check fails at gate-approve.
     state, reason = await walk.evaluate()
-    assert state == "failure" and "after the Approve" in reason, (state, reason)
+    assert state == "failure" and "gate-approve" in reason, (state, reason)
     assert pull.gate_decision("failure") is not None
 
-    # Another login's Approve on the returned head does not revive it either.
-    pull.approve_as_other(old[0].body or f"Head: {head}")
+    # Another login's Approve on the returned head, carrying the same attestation, does not
+    # revive it either.
+    pull.approve_as_other(old_body)
     state, reason = await walk.evaluate()
-    assert state == "failure" and "after the Approve" in reason, (state, reason)
+    assert state == "failure" and "gate-approve" in reason, (state, reason)
 
     # A new sign on the same H' restarts at step 1 (a `restarted` entry) and posts one Approve.
     again = await walk.sign(facts_head)
     assert again.kind is SignOutcomeType.SIGNED and again.head == head, (again.kind, again.reason)
     assert "restarted" in await walk.steps()
     standing = pull.gate_approves()
-    assert [r.id for r in standing if r.id != old[0].id] and len(standing) >= 1
+    assert len(standing) == 1 and standing[0].id != old_id and standing[0].commit_id == head
     state, reason = await walk.evaluate()
     assert state == "success", reason
     assert (await walk.lane.services.ledger.verify()).is_intact

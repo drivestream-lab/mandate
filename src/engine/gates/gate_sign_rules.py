@@ -238,6 +238,26 @@ def dismissed_signed_review(steps: Sequence[GateStep], reviews: Sequence[PullRev
     return None
 
 
+def hand_dismissed_review(
+    resume: ResumePoint, steps: Sequence[GateStep], reviews: Sequence[PullReview]
+) -> int | None:
+    """The current sign's review when a person dismissed it by hand, else None. A push is read
+    first: when the resume point is a restart, GitHub's own stale dismissal of an Approve on a
+    push (the ruleset's `dismiss_stale_reviews_on_push`) is the push, never a hand dismissal that
+    would close the head for good."""
+    if resume.kind is ResumeType.RESTART:
+        return None
+    return dismissed_signed_review(steps, reviews)
+
+
+def drop_commit_failure(status: int | None, detail: str) -> str:
+    """Why a drop commit that GitHub refused signs nothing: the branch moved under it (another
+    run's drop commit, or a push), or GitHub answered otherwise. Always a refusal, never a sign."""
+    if status == 422:
+        return f"the drop could not be committed, the head moved ({detail})"
+    return f"the drop could not be committed ({detail})"
+
+
 def decision_refusals(
     decision: GateDecision | None,
     facts_head: str,

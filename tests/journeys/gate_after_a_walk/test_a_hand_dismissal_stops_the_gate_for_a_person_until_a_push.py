@@ -23,6 +23,7 @@ async def test_a_hand_dismissal_stops_the_gate_for_a_person_until_a_push(
     signed = await walk.sign()
     assert signed.kind is SignOutcomeType.SIGNED and signed.head is not None, signed.reason
     head = signed.head
+    dropped = pull.removed_between(facts_head, head)
     approve = pull.gate_approves()
     assert len(approve) == 1
     pull.dismiss_review(approve[0].id)
@@ -41,7 +42,7 @@ async def test_a_hand_dismissal_stops_the_gate_for_a_person_until_a_push(
     assert (await walk.steps()).count("signed") == 1
 
     # A push to a new head restarts at step 1: the new head is signed.
-    pushed = pull.push("after-the-dismissal")
+    pushed = pull.restore(dropped, facts_head)  # a person puts the papers back
     assert pushed != head
     fresh = await walk.sign(pushed)
     assert fresh.kind is SignOutcomeType.SIGNED, (fresh.kind, fresh.reason)

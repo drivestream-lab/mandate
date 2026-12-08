@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from src.engine.gates.gate_sign_rules import (
+    drop_commit_failure,
+    hand_dismissed_review,
     advance_key,
     anchor_for,
     body_digest,
@@ -219,3 +221,32 @@ def test_a_configured_app_that_lacks_a_permission_stops_the_start_and_an_unreada
     assert startup_permission_problems(None, None, ("gate",)) == (
         "the gate App's permissions cannot be read",
     )
+
+
+def test_a_stale_dismissal_after_a_push_is_a_restart_and_a_hand_dismissal_without_one_closes_the_head() -> (
+    None
+):
+    steps = [step(GateStepType.SIGNED, review_id=7)]
+    dismissed = [review(7, ReviewStateType.DISMISSED)]
+    # GitHub dismissed the Approve because the head moved: the resume point is a restart, so it
+    # is not read as a person's dismissal.
+    pushed = resume_point(steps, OTHER, [], True)
+    assert pushed.kind is ResumeType.RESTART
+    assert hand_dismissed_review(pushed, steps, dismissed) is None
+    # The same push event with the head back on H' (a returned head) is a restart too.
+    returned = resume_point(steps, H_PRIME, [event(11, "head_ref_force_pushed", 20)], True)
+    assert returned.kind is ResumeType.RESTART
+    assert hand_dismissed_review(returned, steps, dismissed) is None
+    # A dismissal with the head unmoved and a quiet timeline is a person's: final.
+    quiet = resume_point(steps, H_PRIME, [], True)
+    assert quiet.kind is ResumeType.CONTINUE
+    assert hand_dismissed_review(quiet, steps, dismissed) == 7
+    assert hand_dismissed_review(quiet, steps, [review(7, ReviewStateType.APPROVED)]) is None
+
+
+def test_a_drop_commit_that_github_refuses_signs_nothing_and_says_why() -> None:
+    moved = drop_commit_failure(422, "GitHub answered 422 for the ref")
+    assert "head moved" in moved and "422" in moved
+    other = drop_commit_failure(500, "boom")
+    assert "head moved" not in other and "could not be committed" in other
+    assert "could not be committed" in drop_commit_failure(None, "unreadable")

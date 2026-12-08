@@ -40,7 +40,8 @@ from src.engine.gates.gate_sign_rules import (
     closed_refusal,
     current_epoch,
     decision_refusals,
-    dismissed_signed_review,
+    drop_commit_failure,
+    hand_dismissed_review,
     resume_claim_key,
     resume_point,
     sign_resume_action,
@@ -160,7 +161,11 @@ class MergeGateService(BaseBusinessService):
         steps = await self._ledger.gate_steps(ref.repo, ref.number, gate)
         if (closed := closed_refusal(steps, snapshot.head_sha)) is not None:
             return self._stopped(closed, notify=False)
-        dismissed = dismissed_signed_review(steps, snapshot.reviews)
+        timeline, complete = await github.list_timeline(ref)
+        resume = resume_point(steps, snapshot.head_sha, timeline, complete)
+        # A push is read before a dismissal: GitHub dismisses a stale Approve on a push, and that
+        # is a restart (automatic), not a person's hand dismissal (final).
+        dismissed = hand_dismissed_review(resume, steps, snapshot.reviews)
         if dismissed is not None:
             who = await github.read_dismisser(ref, dismissed)
             entry = steps[-1] if steps else None
@@ -173,8 +178,6 @@ class MergeGateService(BaseBusinessService):
                 f"the gate App's Approve on {head} was dismissed by {who or 'someone'}; "
                 "Mandate does not sign that head again, only a new head"
             )
-        timeline, complete = await github.list_timeline(ref)
-        resume = resume_point(steps, snapshot.head_sha, timeline, complete)
         if resume.kind is ResumeType.RESTART:
             await self._advance(
                 github,
@@ -305,10 +308,14 @@ class MergeGateService(BaseBusinessService):
         """Step 5: the forge commits the drop, giving H'; the commit is judged by its rules. H'
         (and an empty reason), or no head and the refusal."""
         state, ref = request.state, request.ref
-        done = await self._forge.commit_drop(
-            ref.repo, state.branch, snapshot.base_ref, state.work_item_id,
-            state.initiative_id, request.gate, request.visit, drop,
-        )  # fmt: skip
+        try:
+            done = await self._forge.commit_drop(
+                ref.repo, state.branch, snapshot.base_ref, state.work_item_id,
+                state.initiative_id, request.gate, request.visit, drop,
+            )  # fmt: skip
+        except GitHubError as error:
+            # The branch moved under the commit (another run's drop, or a push): nothing is signed.
+            return None, drop_commit_failure(error.status, str(error))
         head = done.sha if done is not None else snapshot.head_sha
         parents = await github.read_commit_parents(ref.repo, head)
         changes, whole = await github.compare_commits(ref.repo, request.facts_head, head)
