@@ -109,6 +109,24 @@ def journey_settings(
     )
 
 
+def gate_services(
+    postgres: PostgresService,
+    repository_access: GitHubRepositoryAccessService,
+    forge: ForgeService,
+    ledger: LedgerAppendService,
+    pin_trees: PinTreeService,
+) -> tuple[MergeGateService, GateDecisionCheckService]:
+    """The merge gate and its check, built the way the worker builds them."""
+    items = GateItemService(
+        postgres, WorkItemRepository(), LanePinService(repository_access), LedgerRepository()
+    )
+    scripts, checkouts = SubprocessPinScripts(), GateCheckoutService()
+    reader = GateFactsReader(scripts, pin_trees, checkouts)
+    checks = GateDecisionCheckService(reader, ledger, items)
+    merges = MergeGateService(scripts, pin_trees, checkouts, ledger, forge, checks, reader, items)
+    return merges, checks
+
+
 def assemble(
     postgres: PostgresService,
     paperclip: PaperclipService,
@@ -140,11 +158,7 @@ def assemble(
     )
     forge = ForgeService(forge_github)
     pins = LanePinService(repository_access)
-    items = GateItemService(postgres, WorkItemRepository(), pins, repository)
-    scripts, pin_trees, checkouts = SubprocessPinScripts(), PinTreeService(), GateCheckoutService()
-    reader = GateFactsReader(scripts, pin_trees, checkouts)
-    checks = GateDecisionCheckService(reader, ledger, items)
-    merges = MergeGateService(scripts, pin_trees, checkouts, ledger, forge, checks, reader, items)
+    merges, _checks = gate_services(postgres, repository_access, forge, ledger, pin_tree)
     gate = PrdGateService(github_app, forge_github, decisions, merges, ledger)
     service = LaneService(
         paperclip,

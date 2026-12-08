@@ -3,7 +3,7 @@
 It reads the decision issue Mandate created, finds the options Mandate offered, and answers by a
 fixed rule set in DECIDER_MODE, as a comment on that issue written with the run's own key: `first`
 picks the first option that is not escalate, `sign` always answers sign, `promote` answers the
-first promote option or the first option, `garbage` answers a block that is not a call, `sign_ok` signs with the stamp the decision issue allows (read from the issue, never a fixed copy). Every
+first promote option or the first option, `garbage` answers a block that is not a call, `stop_at_gate` walks like `lane` but escalates the sign gate, leaving the pull request open and unsigned for a journey, `sign_ok` signs with the stamp the decision issue allows (read from the issue, never a fixed copy). Every
 mode first posts a plain progress note, which is not an answer. It calls no
 model and holds no GitHub identity.
 """
@@ -69,12 +69,15 @@ def main() -> int:
         body = '```json\n{"option": ""}\n```'
     else:
         usable = [o for o in options if o != "escalate"] or options
+        if mode == "stop_at_gate" and "sign" in usable:
+            usable = ["escalate"]  # the gate is left to the journey, which signs it itself
         choice = {
             "first": usable[0],
             "sign": "sign",
             "sign_ok": "sign",
             "promote": next((o for o in usable if o.startswith("promote")), usable[0]),
             "lane": _lane_choice(usable),
+            "stop_at_gate": usable[0] if usable == ["escalate"] else _lane_choice(usable),
         }[mode]
         call = {
             "option": choice,

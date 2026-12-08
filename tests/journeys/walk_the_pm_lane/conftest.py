@@ -172,6 +172,8 @@ async def build_lane(
     mandate_identity: MandateIdentity,
     on_failure: str = "rerun",
     times: Mapping[str, float] | None = None,
+    decider_mode: str = "lane",
+    approval: str = "window",
 ) -> AsyncIterator[Lane]:
     hiring = Services(postgres)
     items = WorkItemRepository()
@@ -180,7 +182,7 @@ async def build_lane(
     for role, stance, script, env in (
         ("product-manager", "builder", "lane_pm.py", {}),
         ("product-manager", "judge", "lane_pm.py", challenger_env),
-        ("intent-decider", "decider", "lane_decider.py", {"DECIDER_MODE": "lane"}),
+        ("intent-decider", "decider", "lane_decider.py", {"DECIDER_MODE": decider_mode}),
     ):
         agent = _hired(desk, f"lane {role} {stance} {sorted(env.items())}", script, env)
         chosen = await decide_hire(
@@ -188,7 +190,7 @@ async def build_lane(
         )
         assert chosen == HIRE_OPTION
         agents[(role, stance)] = agent
-    settings = journey_settings(on_failure=on_failure, times=times)
+    settings = journey_settings(approval=approval, on_failure=on_failure, times=times)
     # The stack's Paperclip, with Mandate's own key as the provisioner's (as the fleet journeys
     # do): recovery reads and resets the step agents' runs through it.
     board = PaperclipProvisioningService(

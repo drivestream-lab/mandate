@@ -46,6 +46,7 @@ from src.engine.lane.lane_rules import (
     AgentFixableRefusalError,
     BRIEF_INPUT,
     MAX_EXCERPT_CHARS,
+    with_pull_opened,
     brief_document,
     LaneRefusedError,
     allowed_paths,
@@ -823,7 +824,7 @@ class LaneService(BaseBusinessService):
         except LaneRefusedError as error:
             return await self._failed(pin, state, str(error))
         state = _note(
-            state.model_copy(update={"pr_number": pull.number}),
+            with_pull_opened(state, pull.number),
             f"opened {state.meta_repo}#{pull.number} at {pull.head_sha}",
         )
         done = self._forge_policy(pin).outcomes.action_done

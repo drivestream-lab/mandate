@@ -16,6 +16,7 @@ from src.models.contract_models import (
 )
 from src.engine.gates.untrusted_rules import bounded
 from src.models.gate_models import UntrustedItem, UntrustedSourceType
+from src.models.lane_models import LaneState
 
 NOT_A_PATH_TEMPLATE = "pull-request"
 """Artifacts with this path or a non-file path live off the tree and are never committed."""
@@ -209,3 +210,11 @@ def agent_output_excerpt(agent_id: str, reference: str, raw: str) -> UntrustedIt
         reference=reference,
         raw=bounded(raw, MAX_EXCERPT_CHARS),
     )
+
+
+def with_pull_opened(state: LaneState, number: int) -> LaneState:
+    """The state after the open-pull-request step opened its pull request: the number, and the
+    step's visit. The visit is what the gate's detection reads from the ledger's record that this
+    step opened the pull request (design w2-r6b-gate-wiring 3.8), never a label or a title."""
+    visits = {**state.visits, state.node: state.visits.get(state.node, 0) + 1}
+    return state.model_copy(update={"pr_number": number, "visits": visits})

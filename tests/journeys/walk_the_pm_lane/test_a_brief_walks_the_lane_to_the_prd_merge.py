@@ -16,7 +16,10 @@ from src.business_services.gates.gate_item_service import GateItemService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.github_repository_access_service import GitHubRepositoryAccessService
 from src.business_services.lane.pin_service import LanePinService
+from src.engine.gates.merge_gate_rules import sign_refusals
+from src.models.gate_models import PullRequestRef
 from src.models.lane_models import LaneStatusType
+from src.models.merge_gate_models import SignCandidate
 from tests.journeys.journey_support import AppCredentials
 from tests.journeys.assignment_watch.support import META_REPO
 from tests.journeys.walk_the_pm_lane.assembly import make_worker
@@ -71,8 +74,20 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
     decided = await lane.services.decisions_by(decider)
     assert decided >= 8, decided  # every point of the walk, and the gate's merge decision
     kinds = await lane.services.entry_types()
-    for step in ("evaluated", "signing", "signed"):
-        assert step in {str(e.payload.get("step")) for e in await lane.services.gate_steps()}, step
+    recorded = [str(e.payload.get("step")) for e in await lane.services.gate_steps()]
+    for step in ("evaluated", "drop-committed", "signing", "signed"):
+        assert step in recorded, (step, recorded)
+    assert recorded.count("signing") == 1 and recorded.count("signed") == 1, recorded
+    approves = [
+        r
+        for r in github_get(
+            token, f"/repos/drivestream-lab/{META_REPO}/pulls/{done.pr_number}/reviews"
+        ).json()
+        if r["state"] == "APPROVED"
+        and r["user"]["login"].casefold() == (await github_app.app_login()).casefold()
+    ]
+    assert len(approves) == 1, approves  # the gate App's one Approve, on the drop commit H'
+    assert approves[0]["commit_id"] == pull["head"]["sha"] or pull["merged"]
     assert "gate_step" in kinds
     await assert_nothing_twice(lane, item, done, token)
 
@@ -105,15 +120,27 @@ async def test_a_brief_walks_write_outline_to_a_merged_prd(
 
     # The producers REVIEWERS compares the signer with are the agents of the hops, never the
     # decider: a decision issue is not a hop.
-    producers = await GateItemService(
+    gate_items = GateItemService(
         lane.postgres,
         lane.items,
         LanePinService(GitHubRepositoryAccessService(github_app)),
         lane.services.repository,
-    ).producers(item)
+    )
+    producers = await gate_items.producers(item)
     assert producers == {
         lane.agents[("product-manager", "builder")],
         lane.agents[("product-manager", "judge")],
     }
     assert decider not in producers
+    # The sign's own refusal over these producers: the decider is not among the authors, and a
+    # decider who is one (the pin's author-is-decider rule) is refused.
+    found = await gate_items.for_pull(
+        PullRequestRef(repo=META_REPO, number=done.pr_number or 0), done.branch, "develop"
+    )
+    assert found is not None
+    pinned = found.pin.contract
+    clear = SignCandidate(is_draft=False, labels=(), authors=frozenset(producers), decider=decider)
+    assert sign_refusals(pinned, clear) == ()
+    guilty = clear.model_copy(update={"decider": sorted(producers)[0]})
+    assert any(r.startswith("author-is-decider") for r in sign_refusals(pinned, guilty))
     assert (await lane.services.ledger.verify()).is_intact

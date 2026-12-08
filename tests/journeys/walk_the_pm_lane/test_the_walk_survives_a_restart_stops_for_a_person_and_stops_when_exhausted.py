@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from src.business_services.roles.role_service import RefusedError
+from src.infra_services.github_app_service import GitHubAppService
 from src.engine.lane.lane_rules import LaneRefusedError
 from src.models.lane_models import LaneStatusType, NewWorkItemRequest
 from tests.journeys.assignment_watch.support import META_REPO
@@ -24,6 +25,7 @@ from tests.journeys.walk_the_pm_lane.assembly import make_worker
 from tests.journeys.walk_the_pm_lane.conftest import Lane
 from tests.journeys.walk_the_pm_lane.support import (
     assert_nothing_twice,
+    github_get,
     start,
     stored,
     until,
@@ -90,6 +92,49 @@ async def test_a_worker_killed_hard_mid_walk_resumes_and_makes_nothing_twice(
     assert done.status is LaneStatusType.COMPLETE, (done.waiting_reason, done.history)
     token = test_app_credentials.installation_token((META_REPO,))
     await assert_nothing_twice(lane, item, done, token)
+
+
+async def test_a_worker_killed_after_the_signing_entry_resumes_the_sign_with_one_approve(
+    lane: Lane, test_app_credentials: AppCredentials, tmp_path: Path, github_app: GitHubAppService
+) -> None:
+    """The gate's sign is a ledger-led resume: killed hard as soon as the `signing` entry is
+    written (before or just after the Approve is posted), the next worker adopts or posts the one
+    Approve and the gate merges. Exactly one gate Approve stands and one `signing` entry exists."""
+    first = _spawn_worker(lane, tmp_path / "spec.json")
+    item = await start(lane)
+    deadline = time.monotonic() + 540
+    try:
+        while time.monotonic() < deadline:
+            written = [str(e.payload.get("step")) for e in await lane.services.gate_steps()]
+            if "signing" in written:
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("the walk never wrote a signing entry")
+    finally:
+        first.kill()  # SIGKILL: the sign in flight is simply gone
+        first.wait()
+    second = _spawn_worker(lane, tmp_path / "spec2.json")
+    try:
+        done = await until(lane, item, _STOPPED)
+    finally:
+        second.kill()
+        second.wait()
+    assert done.status is LaneStatusType.COMPLETE, (done.waiting_reason, done.history)
+    token = test_app_credentials.installation_token((META_REPO,))
+    reviews = github_get(
+        token, f"/repos/drivestream-lab/{META_REPO}/pulls/{done.pr_number}/reviews"
+    ).json()
+    gate_login = await github_app.app_login()
+    approves = [
+        r for r in reviews
+        if r["state"] == "APPROVED" and r["user"]["login"].casefold() == gate_login.casefold()
+    ]  # fmt: skip
+    assert len(approves) == 1, [(r["state"], r["commit_id"]) for r in reviews]
+    steps = [str(e.payload.get("step")) for e in await lane.services.gate_steps()]
+    assert steps.count("signing") == 1 and steps.count("signed") == 1, steps
+    await assert_nothing_twice(lane, item, done, token)
+    assert (await lane.services.ledger.verify()).is_intact
 
 
 async def _comments(lane: Lane, issue_id: str) -> list[str]:
