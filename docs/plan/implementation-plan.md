@@ -3,6 +3,8 @@
 > Walk-time plan for building Mandate. Product intent: `docs/specification/product/INIT-MANDATE-001.md`. Design: `docs/specification/product/INIT-MANDATE-001-engineering.md` (to be rewritten in G1). Vision: `docs/vision.md`. Durable spec for the code: `docs/specification/` (to be rewritten in G1).
 >
 > **Revision of 8 Dec 2026 (KD): greenfield re-plan on native Paperclip.** This revision replaces the earlier plan in full; git keeps the history. It follows five proofs of concept on the probe Paperclip (PoC 1 to 5, 8 Dec 2026), in which persona agents walked the rc.7 PM lane natively up to a raised PRD pull request (mandate-sandbox-meta #1873, opened by the forge App) with no human answers. Nothing from the earlier W0 to W2 build carries over by default: a module comes over only if it serves a job below and passes review.
+>
+> **Revision of 9 Dec 2026 (KD): after G0.** The proofs moved Mandate to MCP-first (no plugin), confirmed the App roles, and walked the PM lane on INIT-MANDATE-902 to a PRD pull request opened by the forge App (#1874). What was learned, with evidence, is in `docs/plan/g0-learnings.md`; this plan is edited in place to match.
 
 ## 1. What this initiative delivers
 
@@ -23,38 +25,42 @@ Mandate built to completion (every capability up to phase 3) as one initiative, 
    5. policy and the org ceiling;
    6. an append-only ledger;
    7. hiring and equipping the team.
-5. **Every Mandate action reacts to an event:** an agent's handoff, a Paperclip event, a GitHub event or a timer. Temporal is the conductor that makes those reactions durable and exactly-once.
+5. **Every Mandate action reacts to an event:** an agent's tool call, an approval, a GitHub event or a timer. Temporal is the conductor that makes those reactions durable and exactly-once.
 6. **No debt.** Old code, ADRs and plans are cleared first (G-1). Everything after is built fresh, with deliberate ports of reviewed modules.
 
-## 3. Decisions (KD, 8 Dec 2026)
+## 3. Decisions (KD, 8 and 9 Dec 2026)
 
 | # | Decision |
 | --- | --- |
 | D0 | The pin stays prayog-skills `v3.0.0-rc.7` (`7a1dd09`) with launchpad `v0.5.40-rc.7`. contract-v3 / rc.8 is tracked but not adopted. |
-| D1 | **Temporal is Mandate's conductor.** One signal-driven workflow per initiative tracks its path through the pin's `workflow.yaml`. Handoff sequences run as idempotent activities, each gate visit is a child workflow, escalation runs on durable timers, the org ceiling is a wait on approval signals, there is one writer per desk, and programme workflows handle hiring and schedules. Temporal never polls runs, reads turns or recovers agents. |
+| D1 | **Temporal is Mandate's conductor.** One workflow per initiative tracks its path through the pin's `workflow.yaml`. An agent's tool call arrives as a Temporal Update (update-with-start), answered inside the gateway's tool timeout (10 s default, 60 s at most): fast work such as the check answers inline, slow work such as the forge or a gate visit is queued and reports on the caller's issue. Each gate visit is a child workflow, deadlines and escalation run on durable timers, the org ceiling is a wait on an approval, there is one writer per desk, and programme workflows handle hiring and schedules. Temporal never polls runs, reads turns or recovers agents. |
 | D2 | **A new `src/` tree.** The old tree is deleted in G-1 (tagged `pre-greenfield`). Kept modules are ported from the tag one by one, reviewed, with their tests. |
-| D3 | **A Mandate Paperclip plugin, built in the foundation.** It provides the agent tool `mandate:handoff`, forwards Paperclip events to Mandate, and acts on issues as the plugin (it replaces the relay agent). It also gives a Mandate panel and board actions. It is thin and stateless: no GitHub credentials and no decisions. |
-| D4 | **Journeys use real agents on Haiku 5.5 against a real Paperclip.** There are no scripted test agents, and nothing is faked (ADR-012). |
-| D5 | **A declared persona-override layer per pin,** owned by Mandate. It sets the turn contract (finish or block), questions as child issues to the owner, the handoff call and the answer format. It is recorded against the pin; prayog is never edited. |
+| D3 | **Mandate is an MCP server behind Paperclip's connector gateway; there is no Mandate plugin** (KD, 9 Dec 2026, proved in G0). Agents get Mandate's tools (`handoff`, `ask`, `sign_gate`, `override_cap` and the like) through native installs and tool profiles; the gateway gives the caller's identity and an audit row per call. Mandate does not subscribe to a Paperclip event stream: it reacts to tool calls, approvals, GitHub events and its own timers. Every Mandate tool carries an explicit gateway policy (a tool with no annotations is rated `read`). A plugin is reconsidered only if a later wave needs a panel that the operator surface cannot give. |
+| D4 | **Journeys use real agents on Haiku 5.5 against a real Paperclip.** There are no scripted test agents, and nothing is faked (ADR-012). Journey briefs carry assumptions that the sandbox can actually confirm. |
+| D5 | **A declared persona-override layer per pin,** owned by Mandate. It sets the turn contract (finish or block), questions **and confirmations** through Mandate's `ask` tool to the owner for every persona that asks (D26), the handoff call and the answer format. Each step declares its deliverable kind (a file, a decision comment, or none), so a decision-only step can finish. It is recorded against the pin; prayog is never edited. |
 | D6 | **The Paperclip build is pinned per environment,** with a native-behaviour check suite run on every upgrade. |
 | D7 | **Model per persona in policy,** checked at readiness by a test-open. Haiku 5.5 is the default until Opus access is fixed. |
 | D20 | **Escalations go to a person:** any question raised on a capped loop, gate overrides, and budget. Escalation is a child issue assigned to the programme's ceiling person, or a Paperclip approval where a formal yes or no is needed. |
-| D21 | **Mandate's GitHub identities are the existing Apps `mandate-test`, `mandate-test-2`, `mandate-test-3` and `mandate-test-4`.** No new App. The role of each App is fixed in G1 (proposal: `mandate-test-2` forge, i.e. commits and PRs; `mandate-test` gate, i.e. signs and merges; `mandate-test-3` review and verify; `mandate-test-4` held for journeys that need an independent identity). |
+| D21 | **Mandate's GitHub identities are the existing Apps `mandate-test`, `mandate-test-2`, `mandate-test-3` and `mandate-test-4`.** No new App. Roles, as used in G0: `mandate-test-2` forge (commits, person-authorised reverts, PRs); `mandate-test` gate (signs and merges); `mandate-test-3` read (fronts agents' GitHub reads, D23) and later review and verify; `mandate-test-4` held for journeys that need an independent identity. |
 | D22 | **Sandbox autonomy is agent** for the signer, reviewer and verifier. Escalations stay with people (D20). |
+| D23 | **Agents read GitHub through GitHub's official `github-mcp-server --read-only`**, run by Mandate behind the Mandate connector with `mandate-test-3`'s installation token. Writes are refused by the server and by the gateway. Paperclip's managed GitHub connection is ruled out: it puts `GH_TOKEN` into agent processes. |
+| D24 | **The org ceiling is a gateway approval.** A ceiling tool uses `require_approval`; the person approves on the Action Request card and Paperclip executes the call. Mandate records the approval id, refuses to run a ceiling tool under a standing trust rule ("remember this action"), and bounds the wait with its own timer (cards have no expiry). |
+| D25 | **Mandate checks a person's instruction against the pin** before relaying it into a step, and sends a conflict back with the rule quoted. A forge action the pin has no step for (such as un-promoting a PRD) runs only as a declared, person-authorised action with the authoriser recorded. |
+| D26 | **One issue tree per initiative, built natively in Paperclip** (KD, 9 Dec 2026): programme (the company), then the initiative's root issue, then one lane issue per lane (`pm-lane`, `spec-lane`, and so on), then the step and gate-visit issues, then questions and confirmations under their step. Mandate creates and closes the initiative and lane issues (as the board, which may nest to any depth) and opens every step under its lane; agents never create or close them. The initiative and lane issues are not assigned to an agent; the lane issue names its owner persona and holds the lane's facts (desk, branch, current step, PR and gate links). Agents may nest only 2 levels (`MAX_AGENT_TASK_HIERARCHY_DEPTH`), so **questions and confirmations go through Mandate's `ask` tool**, which creates them under the asking step. Paperclip's `descendantOf` listing shows a whole initiative or lane, and tree holds pause, resume or cancel one. |
 
 ## 4. What Mandate is made of
 
 | # | Component | Job |
 | --- | --- | --- |
-| C1 | Hiring | It creates the Paperclip company and agents from the pin's personas plus overrides (D5) and syncs skills from the pin. Rights are granted by skill (askers get `canAssignTasks` and `interactions.canAssignTasksToAgents`). It runs a model check (D7), checks the Apps are installed on the programme repos, prepares desks, installs the plugin and configures it. Readiness means all of this has been verified. |
-| C2 | Intake | A brief becomes an initiative: the id, the branch, the initiative workflow and the first step issue. |
-| C3 | Handoff | The agent's `mandate:handoff` call (`initiative`, `step`, `handoff path`) becomes a Temporal Update. The workflow: (1) runs `check.py` on the working tree, returning a typed refusal with findings on FAIL; (2) reads the manifest handoff from the desk; (3) applies the pin's forge policy; (4) commits `handoff.forge.includable` with the forge App; (5) re-checks at H; (6) opens the PR at `open_pr` nodes, with the title from the handoff and the body composed from the live artifact, the changes and the checks; (7) writes the ledger. |
-| C4 | Router | It opens the next step issue for the persona the pin names, or starts a gate. |
-| C5 | Gates | A child workflow per gate visit: the decider agent's `sign-gate` step, the gate App's drop, attestation and signature, dismissal and re-review on push, and merge into develop. |
-| C6 | Policy and ceiling | Caps, overrides and budget go to a person (D20). The workflow waits on the decision. |
-| C7 | Watcher | Plugin events reach the workflow as signals. A blocked step with no open question gets one comment re-wake. Durable timers escalate a stale step to its owner, then to the ceiling. |
-| C8 | Ledger | Append-only in Postgres: checks, commits, PRs, decisions, who answered (agent or person), attestations, escalations. |
-| C9 | Operator surface | A minimal API plus the plugin panel. People otherwise work in Paperclip and GitHub. |
+| C1 | Hiring | It creates the Paperclip company and agents from the pin's personas plus overrides (D5) and syncs skills from the pin. Rights are granted by skill (askers get `canAssignTasks` and `interactions.canAssignTasksToAgents`). It registers the Mandate connector and binds a tool profile per role (D3, D23), then checks every agent's **effective** profile, not the access preview, after each catalog refresh and install, with new tool entries quarantined. It runs a model check (D7) and checks the Apps are installed on the programme repos. Readiness means all of this has been verified. |
+| C2 | Intake | A brief becomes an initiative: the id, the branch, a desk (one git worktree per initiative at `/desk/<programme>/<id>` on `initiative/<id>`), the initiative workflow, the initiative's root issue, its `pm-lane` issue and the first step under that lane (D26). |
+| C3 | Handoff and ask | `ask` (`step`, `owner`, `question`, `options`): Mandate creates the question or confirmation as a child of the asking step, assigned to the owner, and records who asked whom; the agent then blocks on it. `handoff`: the agent's tool call (`initiative`, `step`, `handoff path`) becomes a Temporal Update. The workflow: (1) runs `check.py` on the desk, returning `accepted` or a typed refusal with findings in the same turn; (2) reads the manifest handoff from the desk; (3) applies the pin's forge policy, with the step's paths taken from the pin, never from a table in Mandate; (4) commits `handoff.forge.includable` with the forge App, after the answer; (5) re-checks at H; (6) opens the PR at `open_pr` nodes once the pin's authoriser has authorised, with the title from the handoff, the body composed from the live artifact, the changes, the checks and the authoriser; (7) writes the ledger. |
+| C4 | Router | It opens the next step issue under its lane for the persona the pin names (the `Next:` line), with the step's declared deliverable (D5), or starts a gate visit under the lane. It handles every outcome: accepted, refused, held on a named condition, or sent back by the pin's own rule. It updates the lane issue's facts and syncs the desk before it wakes an agent. It opens the next lane when a gate merges, and closes a lane at its merge and the initiative after its last lane. |
+| C5 | Gates | A child workflow per gate visit: the decider agent's `sign_gate` tool, the gate App's drop, attestation and signature, dismissal and re-review on push (re-signed only when every gated artifact is byte-identical to the facts head), and merge into develop. |
+| C6 | Policy and ceiling | Caps, overrides and budget go to a person (D20) through ask-first tools (D24). The workflow waits on the approval, bounded by a timer. A person's answer is checked against the pin before it is relayed (D25). |
+| C7 | Watcher | Paperclip's native task watchdog re-wakes a step at rest; Mandate configures one on each lane issue (it watches the subtree) and adds no stuck-step classifier. Durable timers per step escalate a waiting or stale step to its owner, then to the ceiling, which the watchdog cannot do. |
+| C8 | Ledger | Append-only in Postgres, every entry keyed to its initiative and lane (D26): checks, commits, PRs, decisions, who answered or authorised (agent or person), approval ids, attestations, escalations. |
+| C9 | Operator surface | A minimal API. People otherwise work in Paperclip and GitHub. |
 
 ## 5. How it is built
 
@@ -84,15 +90,15 @@ Progress is tracked phase by phase in `docs/plan/todo.md` (Phase 0 is G-1, Phase
 | (debt) | **G-1** | Clear the decks |
 | (proofs) | **G0** | Open questions settled on 3190 |
 | (documents) | **G1** | New ADRs, PRDs, this plan's detail |
-| W1 Walking skeleton | **G2, G3** | Foundation, plugin, conductor skeleton; hiring |
-| W2 Intake to merged PRD and spec | **G4, G5, G6, G7** | Handoff and routing; gates and ceiling; watcher; the spec lane and KD's live walk |
-| W3 Spec to released waves | G8 | Planned when G7 closes: the rc.7 implement lane (build waves, code review, close-wave) with task fan-out as child issues and child workflows |
-| W4 Triage, bugs, enhancements, repos | G9 | Planned later; triage entry and cross-repo rules may move earlier when the pin requires it |
-| W5 Policy and control tower | G10 | Planned later; the control tower reads Temporal queries and the ledger |
-| W6 Earning autonomy | G11 | Planned later; autonomy earned from ledger evidence |
-| W7 Breadth | G12 | Planned later; multi-programme (Temporal namespaces and task queues, a Paperclip company per programme) |
-| W8 Process and context | G13 | Planned later; skill evals and review-learnings as scheduled workflows |
-| W9 Operational hardening | G14 | Planned later; the Paperclip upgrade check, credential rotation and Temporal versioning start in G2 and are completed here |
+| W1 Walking skeleton | **G2, G3** | Foundation, MCP interface, conductor skeleton; hiring |
+| W2 Intake to merged PRD and spec | **G4, G5, G6** | Intake, handoff, ask and routing (with a watchdog per lane); gates and ceiling (with timers and escalation); the spec lane and KD's live walk. The separate watcher wave was removed after G0 (KD, 9 Dec 2026): the native watchdog made it small. |
+| W3 Spec to released waves | G7 | Planned when G6 closes: the rc.7 implement lane (build waves, code review, close-wave) with task fan-out under the initiative's tree and child workflows |
+| W4 Triage, bugs, enhancements, repos | G8 | Planned later; triage entry and cross-repo rules may move earlier when the pin requires it |
+| W5 Policy and control tower | G9 | Planned later; the control tower reads Temporal queries and the ledger |
+| W6 Earning autonomy | G10 | Planned later; autonomy earned from ledger evidence |
+| W7 Breadth | G11 | Planned later; multi-programme (Temporal namespaces and task queues, a Paperclip company per programme) |
+| W8 Process and context | G12 | Planned later; skill evals and review-learnings as scheduled workflows |
+| W9 Operational hardening | G13 | Planned later; the Paperclip upgrade check, credential rotation and Temporal versioning start in G2 and are completed here |
 | Fix stages | | Sandbox, then Conduit |
 
 ## 8. Wave G-1: clear the decks
@@ -114,16 +120,16 @@ Nothing new starts until G-1 closes.
 
 ## 9. Wave G0: proofs on rc.7
 
-Scratch services only; nothing goes into `src/`.
+Scratch services only; nothing goes into `src/`. The learnings are in `docs/plan/g0-learnings.md`.
 
-| PoC | Proves |
+| PoC | Proved |
 | --- | --- |
-| PoC 6a | The Mandate plugin on 3190: the agent tool `mandate:handoff` and one event subscription. One write-outline step, with the handoff landing as a Temporal Update on a scratch initiative workflow. |
-| PoC 6 | The PRD gate on #1873 (rc.7): the gate App drop, attestation and signature, the decider agent's `sign-gate`, dismissal and re-review, and merge into sandbox-meta develop. |
-| PoC 6b | The org ceiling: a capped loop or override assigned to KD in Paperclip. KD answers, and the workflow resumes the right branch. |
-| PoC 7 | The rc.7 spec lane into sandbox-svc, up to its gate and merge. |
+| PoC 6a | MCP-first (KD, 9 Dec 2026). 6a-1: the `handoff` tool through the connector gateway, answered in the same turn by a Temporal Update that runs `check.py`. 6a-2: an ask-first tool as the org ceiling, approved by KD. 6a-3: Paperclip's native task watchdog re-wakes a stalled step. |
+| PoC 6 | Read-only GitHub for agents (D23); the kill assumption firing honestly on #1873 (INIT-MANDATE-901, left open and unsigned as evidence); the PM lane walked by real agents on INIT-MANDATE-902 to `prd-pr-action`, with PR #1874 opened by the forge App. The gate itself (drop, attestation, signature, `sign_gate`, dismissal, merge) moved to G5 (KD, 9 Dec 2026). |
+| PoC 6b | Covered by 6a-2 (approve). The reject branch moved to G5. |
+| PoC 7 | Dropped (KD, 9 Dec 2026): the spec lane uses the same mechanisms as the PM lane; it is walked first in G6. |
 
-**Exit:** every PoC passes on 3190, and KD has seen each.
+**Exit (met, KD 9 Dec 2026):** the PM lane walked to a PRD PR raised by the forge App; the remaining gate mechanics are G5's.
 
 ## 10. Wave G1: documents
 
@@ -131,24 +137,23 @@ Scratch services only; nothing goes into `src/`.
 
 | Task | Delivers |
 | --- | --- |
-| G1-01 ADR set | New ADRs, numbered in this order and written together so they agree: ADR-001 code structure and layering (python-services-rules v0.5.12 unchanged, one repo and one image with two entry points, `main.py` for the API and `worker_main.py` for the Temporal worker; `workflows/` import only `engine/` and `models/`, `activities/` are thin adapters to `business_services/`, all enforced by import-linter); ADR-002 the trust layer on native Paperclip (what Mandate owns and what Paperclip, the pin and GitHub own); ADR-003 Temporal as conductor; ADR-004 the Mandate Paperclip plugin (thin, stateless, TypeScript conventions and the same Makefile contract); ADR-005 secrets and identities, including the App roles of D21; ADR-006 repos, branches and what Mandate governs; ADR-007 the handoff and publishing by App; ADR-008 gates, attestation and merge; ADR-009 hiring, rights and persona overrides; ADR-010 policy, escalation and the org ceiling; ADR-011 the ledger and the database (a schema per capability, grants such as insert and select only on the ledger, migrations created by script and applied by a human); ADR-012 testing with real agents. |
+| G1-01 ADR set | New ADRs, numbered in this order and written together so they agree: ADR-001 code structure and layering (python-services-rules v0.5.12 unchanged, one repo and one image with two entry points, `main.py` for the API and `worker_main.py` for the Temporal worker; `workflows/` import only `engine/` and `models/`, `activities/` are thin adapters to `business_services/`, all enforced by import-linter); ADR-002 the trust layer on native Paperclip (what Mandate owns and what Paperclip, the pin and GitHub own); ADR-003 Temporal as conductor; ADR-004 Mandate as an MCP server and agent tool access (the connector gateway, tool profiles per role, policies per tool, the Update and timeout model, read-only GitHub through `github-mcp-server`; no plugin); ADR-005 secrets and identities, including the App roles of D21; ADR-006 repos, branches, desks per initiative, the issue tree per initiative (D26) and what Mandate governs; ADR-007 the handoff and publishing by App (forge paths from the pin, person-authorised forge actions); ADR-008 gates, attestation and merge; ADR-009 hiring, rights, tool access checks and persona overrides; ADR-010 policy, escalation and the org ceiling (gateway approvals, trust-rule guard, timers, the pin check on a person's answer); ADR-011 the ledger and the database (a schema per capability, grants such as insert and select only on the ledger, migrations created by script and applied by a human); ADR-012 testing with real agents. |
 | G1-02 PRDs | Rewrite `docs/specification/product/INIT-MANDATE-001-engineering.md` to the components in section 4, and update `docs/specification/product/INIT-MANDATE-001.md` where product intent changed (agent org, ceiling, autonomy). |
-| G1-03 Plan detail | Add the task-level manifest for G2 to G7 to this plan. |
+| G1-03 Plan detail | Add the task-level manifest for G2 to G6 to this plan. |
 
 **Exit:** KD signs off.
 
-## 11. Waves G2 to G7
+## 11. Waves G2 to G6
 
 Task detail is added in G1-03, after the proofs.
 
 | Wave | Scope | Exit |
 | --- | --- | --- |
-| G2 Foundation | The new `src/` skeleton (service, config, auth, database, ledger and outbox). Ported after review: the GitHub App clients, the desk, the pin tree and the `check.py` runner. New: the native Paperclip client, the Mandate plugin, the Temporal worker and the initiative workflow skeleton, and the native-behaviour check suite (D6). | Unit tests pass, and contract tests run against real GitHub, Paperclip and Temporal. |
-| G3 Hiring | C1 complete. | A fresh programme on 3190 is hired and ready, checked by a journey. |
-| G4 Handoff and routing | C2, C3 and C4. | Journey: brief to PRD PR raised, by real agents on Haiku, with no human answers. |
-| G5 Gates and ceiling | C5 and C6. | Journey: the PRD is merged into sandbox-meta develop, and KD exercises an override in Paperclip. |
-| G6 Watcher | C7, through plugin events. | Journeys for stuck-step re-wake and escalation pass. |
-| G7 Spec lane and W2 acceptance | The spec lane on sandbox-svc. | KD's live walk: outline, then PRD merged, then spec merged. |
+| G2 Foundation | The new `src/` skeleton (service, config, auth, database, ledger and outbox). Ported after review: the GitHub App clients, the desk (a worktree per initiative), the pin tree and the `check.py` runner. New: the native Paperclip client (issue tree, tree holds, connector and tool-profile APIs), Mandate's MCP interface, the read-only GitHub front (D23), the Temporal worker and the initiative workflow skeleton, and the native-behaviour check suite (D6), which also proves D26 on the pinned build (a nested question through `ask`, a tree hold on a lane, an unassigned lane issue stays quiet, a lane watchdog does not misfire between steps). | Unit tests pass, and contract tests run against real GitHub, Paperclip and Temporal. |
+| G3 Hiring | C1 complete. | A fresh programme on 3190 is hired and ready, with every agent's effective tool profile checked, by a journey. |
+| G4 Intake, handoff, ask and routing | C2, C3 (`handoff` and `ask`), C4, and C7's watchdog per lane. | Journey: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree. |
+| G5 Gates and ceiling | C5, C6 and C7's durable timers and escalation, including what G0 did not prove: the gate App's drop, attestation and signature, `sign_gate`, dismissal and re-review, merge, and the ceiling's reject branch. | Journeys: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling. |
+| G6 Spec lane and W2 acceptance | The spec lane on sandbox-svc (its first walk), and the operator API (C9). | KD's live walk: outline, then PRD merged, then spec merged. |
 
 ## 12. Upstream
 
@@ -157,14 +162,23 @@ Task detail is added in G1-03, after the proofs.
 | Addressed interaction cards are cancelled by the ownership gate (the addressee never runs) | Paperclip | Report when convenient; Mandate uses child issues instead |
 | The persona turn contract ("no tool call after the body") conflicts with Paperclip's native finish | prayog-skills | Optional; Mandate's override layer (D5) covers it |
 | The runtime rejects `claude-opus-5-5` | Paperclip runtime or account | KD checks access; Haiku until then |
+| The watchdog's reassign tool is refused, and its fallback PATCH drops the version guard | Paperclip | Report |
+| The access preview reports `allowed` for an agent with no tool; a catalog refresh puts new tools into existing profiles unreviewed; failed connects leave undeletable hidden drafts | Paperclip | Report; Mandate checks effective profiles (C1) |
+| The docs say the agent retries an approved call; the build executes it on approve | Paperclip | Report (docs) |
+| A plugin cannot fetch a private address; the events socket refuses a board key | Paperclip | Report when convenient; not needed (D3) |
+| A decision-only step cannot finish (`paperclip_finish` wants a deliverable) | Paperclip | Report; Mandate declares a deliverable kind per step (D5) |
+| No path for a new candidate after promote; `check.py write-prd` resolves to the live PRD | prayog-skills | Report; Mandate's person-authorised un-promote (D25) covers it |
 
 ## 13. Risks
 
 1. Paperclip behaviour changes between builds. Mitigation: D6.
-2. Agents that ask questions hold wide assign rights. Mitigation: the ledger records assignments, and the watcher flags any outside the pin's roles.
-3. The readiness loop dominates time and cost (5 rounds, about 50 minutes in PoC 5). Mitigation: a budget per initiative and caps at the ceiling.
-4. A rebuild delays W2. Mitigation: half the proofs are done, and kept modules are ported, not rewritten.
-5. A desk written by two steps. Mitigation: one writer per desk through the initiative workflow, and the desk is never reset while a step issue is open.
+2. Agents that ask questions hold wide assign rights. Mitigation: questions go through Mandate's `ask` tool (D26), so G3 tests whether askers can drop `canAssignTasks`; until then the ledger records assignments and flags any outside the pin's roles.
+3. The readiness loop dominates time and cost (about 10 minutes a round; 902 took 4 rounds and 8 questions). Mitigation: a budget per initiative and caps at the ceiling.
+4. A rebuild delays W2. Mitigation: the proofs are done, and kept modules are ported, not rewritten.
+5. A desk written by two steps or two initiatives. Mitigation: a desk per initiative (C2), one writer per desk through the initiative workflow, and the desk is never reset while a step issue is open.
+6. Tool access drifts after a catalog refresh or install. Mitigation: effective-profile checks after every change (C1).
+7. A standing trust rule opens a hole in the ceiling. Mitigation: Mandate refuses a ceiling tool run under a trust rule (D24).
+8. Journeys stall on kill assumptions the sandbox cannot confirm. Mitigation: journey briefs carry confirmable assumptions (D4).
 
 ## 14. WorkManifest
 
@@ -177,7 +191,7 @@ metadata:
   title: Mandate, the trust layer for an autonomous agent delivery organisation on native Paperclip
   summary: |
     Greenfield re-plan of 8 Dec 2026. This revision covers G-1 (clear the decks),
-    G0 (proofs) and G1 (documents). G2 to G7 are detailed in G1-03.
+    G0 (proofs) and G1 (documents). G2 to G6 are detailed in G1-03.
   playbook:
     - docs/specification/product/mandate-core.md
 
@@ -209,8 +223,8 @@ work:
     kind: wave
     title: "Proofs on rc.7"
     depends_on: [G-1]
-    tasks: [PoC-6a, PoC-6, PoC-6b, PoC-7]
-    exit: "Every PoC passes on 3190 and KD has seen each"
+    tasks: [PoC-6a, PoC-6, PoC-6b]
+    exit: "The PM lane walked to a PRD PR raised by the forge App; gate mechanics moved to G5 (KD, 9 Dec 2026)"
   - id: G1
     kind: wave
     title: "Documents"
