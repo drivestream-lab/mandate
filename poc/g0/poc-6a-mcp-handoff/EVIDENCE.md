@@ -228,3 +228,87 @@ approval, even if the policy were removed.
 - PM persona: one more declared line (revision at 07:15:09; diff in `personas/`).
 - Issues MAN-400 (Senior PM access check) and MAN-401 (cap override), both `done`.
 - Workflow `initiative-INIT-POC-062` (open, waits on signal `close`).
+
+---
+
+# PoC 6a-3 evidence: Paperclip's native task watchdog
+
+Live run on 3190, 9 Dec 2026, UTC. Result: **pass.** A watchdog configured through the native API
+caught a false stop on a fresh step, verified it against the evidence, restored a live path, and
+on the next stop accepted a real wait that names its owner. No Mandate code ran (the MCP service
+saw no call for this initiative).
+
+## Where to look
+
+| What | Where |
+| --- | --- |
+| Watched step | MAN-402 (`7f682f03-de99-48ec-a5ef-039b11d710ee`), "write-outline: INIT-POC-063 (PoC 6a-3, task watchdog)", http://127.0.0.1:3190/MAN/issues/MAN-402 |
+| Watchdog | `67f6240f-fe37-4577-b5f6-b92479a99020`, agent: the Delivery Coordinator (`4a794736`, Haiku), set by `PUT /api/issues/:id/watchdog` with custom instructions (`watchdog_probe.py`) |
+| Review task | MAN-403 (`05ced27c-e36c-4100-8275-200f179b223c`), `originKind: task_watchdog`, created by Paperclip |
+| Question raised after the re-wake | MAN-404, PM to the Senior PM |
+
+## Timeline (UTC)
+
+| Time | Event |
+| --- | --- |
+| 07:19:47 | MAN-402 created unassigned (`todo`, so nobody is woken), watchdog set, then the step moved to `in_review` with no reviewer, no outline and no handoff: a staged false stop |
+| 07:20:17 | Paperclip: `issue.task_watchdog_triggered` (30 s later, no Mandate code); review task MAN-403 created; the Delivery Coordinator woken (`automation`) with the stop fingerprint |
+| 07:20:58 | The watchdog checks the evidence (it read `docs/outline/` on the desk: only `.gitkeep`; no handoff answer on the thread), comments the gap on MAN-402, assigns MAN-402 to the PM |
+| 07:20:59 | PM woken by the assignment (run `0769c04f`) |
+| 07:21:13 to 07:21:17 | MAN-403 `done`; `issue.task_watchdog_fingerprint_reviewed` |
+| 07:21 to 07:22:09 | The PM finds no brief for INIT-POC-063, asks the Senior PM (MAN-404), which answers B: wait for a person to supply the brief |
+| 07:22:47 | New stopped state, new fingerprint: the watchdog is woken again on the same review task |
+| 07:23:03 to 07:23:12 | The watchdog accepts the wait as real: MAN-402 stays `blocked`, unblock owner `board`, action "post the brief on MAN-402 or name where it lives". It does not reassign again |
+
+MAN-402 is left `blocked` on the board, which is the correct end state for a step without a brief.
+
+## What the watchdog covers, and what it does not (for C7)
+
+| Question | Observed / documented |
+| --- | --- |
+| When does it fire? | When the whole watched subtree is at rest (done, cancelled, blocked, in review, or waiting on an interaction) with no live run, queued wake or retry, and the stopped state is new (fingerprint). Here: 30 s after the stop |
+| Does it re-wake? | Yes, by restoring a live path: it reassigned the step and commented, and the assignment woke the PM natively. It can also reopen, move status, add or clear blockers, create follow-up children, set a monitor |
+| Does it judge? | Yes, it is an agent: it read the desk and the thread against the instructions. Mandate's rule ("Mandate never judges") holds because the judging is a role agent's |
+| Does it reassign? | Yes, to active same-company agents only |
+| Does it escalate, and to whom? | Not to a person. When the wait is real it leaves a waiting disposition naming the owner (here `board`) and the action. It cannot assign a person, approve, or touch anything outside the subtree |
+| Does it time out stale work? | No. It fires on rest, not on elapsed time. A step that stays `in_progress` with a live but useless run is the separate active-run watchdog and liveness recovery |
+| Does it loop? | It is woken once per distinct stopped state. Each new stop is a new fingerprint, so a flip-flopping step wakes it each time; there is no cap |
+| Scope | Opt-in per issue, one watchdog per watched issue, its subtree only |
+
+So for C7 Mandate still owns:
+- configuring a watchdog on each step it opens (intake and the router), with instructions from the pin (what proves the step: the artifact on the desk and an `accepted` handoff);
+- **time**: a durable Temporal timer per step, for a step that is waiting legitimately but too long, or stalled while technically live;
+- **escalation to a person** (D20): when a step waits on `board`, Mandate turns it into the ceiling (an ask-first tool or a child issue to the ceiling person) and bounds the wait.
+Mandate does not need its own re-wake comment or stuck-step classifier: the watchdog does both natively.
+
+## Findings (6a-3)
+
+13. The watchdog reported that its reassign tool failed twice and that the issue-update route
+    rejected `expectedStatusVersion` outside backlog promotions, so its final update went through
+    without the version guard. Worth reporting upstream; the outcome was still correct.
+14. It followed the evidence over the custom instructions on the second stop (the instructions
+    said "reassign to the PM"; it kept the real wait instead and said so). Custom instructions
+    narrow; they do not force a mutation.
+15. The second wake listed "No leaf issues found" in its stopped leaves although MAN-402 was the
+    stopped leaf. Cosmetic in the wake text; the decision was correct.
+
+## Lab changes (6a-3)
+
+- Watchdog `67f6240f` on MAN-402 (still active); issues MAN-402 (blocked on the board), MAN-403
+  (done), MAN-404 (done). The desk is unchanged (`develop`, clean).
+- Desk reset before PoC 6: the `initiative/INIT-POC-061` branch deleted and its untracked outline
+  removed (a copy is kept outside the repo in the session scratchpad).
+
+---
+
+# PoC 6b: the org ceiling, covered by 6a-2
+
+KD treats PoC 6b as covered by 6a-2 (escalation to KD as an ask-first approval).
+
+| 6b point (tracker) | Proved by 6a-2? |
+| --- | --- |
+| A capped loop or override becomes something assigned to KD in Paperclip | **Yes, as a native approval card**, not an issue assigned to KD: the card sits on the step issue, `human_only`, and KD approved it in the UI (MAN-401) |
+| KD answers, and the workflow resumes | **Partly.** Mandate's workflow recorded the approved override with its action request id, and the agent resumed. The workflow did not branch: there is no "rejected" path yet |
+| The workflow resumes **the right branch** | **Not proved.** A rejection was not exercised (what reaches Mandate on `Reject action`: likely nothing, since a rejected call never runs). G5 must decide how Mandate learns of a rejection or a long wait (a Temporal timer, or the step's watchdog seeing a refused stop) |
+| The ceiling is a person, not an agent | **Yes.** `human_only` resolver; resolved by KD's user session |
+| Escalation with a deadline | **Not proved.** The card has no expiry (finding 11); a Temporal timer is needed |

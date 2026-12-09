@@ -33,6 +33,12 @@ session `approved-action:<actionRequestId>`; the Update `override_cap` records t
 that id and refuses a call without one. `access_probe.py` checks whether an agent with no install
 can call Mandate's tools; `open_override_step.py` opens the staged cap-override step.
 
+## 6a-3: the native task watchdog
+
+`watchdog_probe.py` creates a step, puts Paperclip's task watchdog on it (`PUT
+/api/issues/:id/watchdog`, the Delivery Coordinator as watchdog agent) and leaves the step in a
+false stop. Paperclip does the rest; no Mandate code runs.
+
 ## Files
 
 | File | Role |
@@ -43,6 +49,7 @@ can call Mandate's tools; `open_override_step.py` opens the staged cap-override 
 | `apply_persona.py` | Applies a declared persona override (D5) through the instructions API, as a revision |
 | `open_step.py` | Opens the write-outline step issue for the PM |
 | `open_override_step.py` | Opens the staged cap-override step (6a-2) |
+| `watchdog_probe.py` | Sets a task watchdog on a fresh step and stages a false stop (6a-3) |
 | `access_probe.py` | Asks an agent whether Mandate's tools are in its run (6a-2) |
 | `watch_step.py` | Prints the step issue's status changes |
 | `paperclip_api.py` | Tiny REST helper; reads the board key from its file |

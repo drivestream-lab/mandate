@@ -57,7 +57,7 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] KD has seen it
 
 *6a-3: the native task watchdog*
-- [ ] A task watchdog on a step's issue tree catches a stalled step, with no Mandate code
+- [x] A task watchdog on a step's issue tree catches a stalled step, with no Mandate code (MAN-402)
 - [ ] KD has seen it
 
 **PoC 6: the PRD gate on mandate-sandbox-meta #1873**
@@ -67,9 +67,9 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] Merge into sandbox-meta `develop`
 - [ ] KD has seen it
 
-**PoC 6b: the org ceiling**
-- [ ] A capped loop or override becomes an issue assigned to KD in Paperclip
-- [ ] KD answers, and the workflow resumes the right branch
+**PoC 6b: the org ceiling** (KD, 9 Dec 2026: covered by 6a-2; what it did and did not prove is in `poc/g0/poc-6a-mcp-handoff/EVIDENCE.md`)
+- [x] A capped loop or override reaches KD in Paperclip (an ask-first approval card, MAN-401)
+- [ ] KD answers, and the workflow resumes the right branch (approve proved; the reject branch is left to G5)
 - [ ] KD has seen it
 
 **PoC 7: the spec lane**
