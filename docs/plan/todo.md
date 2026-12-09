@@ -13,8 +13,8 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 
 | Phase | Wave | Status |
 | --- | --- | --- |
-| 0 | G-1 Clear the decks | Done (9 Dec 2026); waiting on KD's confirmation |
-| 1 | G0 Proofs on rc.7 | Next |
+| 0 | G-1 Clear the decks | Done |
+| 1 | G0 Proofs on rc.7 | In progress |
 | 2 | G1 Documents | Not started (ADR-001 may start early) |
 | 3 | G2 Foundation | Not started |
 | 4 | G3 Hiring | Not started |
@@ -37,7 +37,7 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 - [x] G-1-07 Purge 3190: rc.6 agents terminated, personas restored, old issues cancelled, desk cleaned
 - [x] G-1-08 Fold `mandate-meta` into `mandate`, delete `mandate-verify`, `mandate-control-tower` and `mandate-meta`, uninstall the build Apps and `mandate-lab`, remove the runner and the old lab databases, switch to the local build flow (#93, #94)
 - [x] Process decisions recorded: same-worktree verify, no branch rules while building (#94); ADR numbering and Temporal layering (#95)
-- [ ] **Exit:** KD confirms the repos and the lab hold nothing from the old design
+- [x] **Exit:** KD confirms the repos and the lab hold nothing from the old design (KD confirmed 9 Dec 2026)
 
 ## Phase 1: G0 Proofs on rc.7
 
@@ -126,6 +126,9 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] `make deploy` and `make verify` run for real (local stack: Paperclip pinned, Postgres, Temporal)
 - [ ] Native-behaviour check suite for the pinned Paperclip build (D6)
 - [ ] Contract tests against real GitHub, Paperclip and Temporal
+
+**Clean-up**
+- [ ] Delete `poc/` (G0 scratch code) once the foundation replaces it
 
 - [ ] **Exit:** unit and contract tests pass
 
