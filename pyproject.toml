@@ -64,10 +64,9 @@ target-version = "py312"
 "scripts/*.py" = ["E402"]
 
 [tool.vulture]
-# make deadcode (KD chose vulture for dead code). Everything is scanned. Findings that stay are in
-# vulture_whitelist.py (reason and owner each); fields only Pydantic or SQLAlchemy read are in
-# vulture_fields.py.
-paths = ["src", "tests", "scripts", "postgres_migrations", "vulture_whitelist.py", "vulture_fields.py"]
+# make deadcode (KD chose vulture for dead code). Everything is scanned. Greenfield: the old
+# whitelists were deleted with the old code; add one here when a finding must stay.
+paths = ["src", "tests", "scripts"]
 ignore_names = [
   "model_config", "pytestmark", "pytest_*",
   # Alembic reads these from every revision file.

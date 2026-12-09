@@ -8,10 +8,13 @@
 
 1. `.cursor/rules/code-guidelines-index.mdc`, then every rule it lists that applies to the change (at minimum `architecture.mdc`, `strong-typing.mdc`, `python-imports.mdc`, `dependency-injection.mdc`, `repository-pattern.mdc`, `pydantic-schemas.mdc`, `testing-verify-flows.mdc`, `database-migrations.mdc`, `spec-driven-development.mdc`).
 2. `docs/specification/README.md`, then `docs/specification/product/mandate-core.md`.
-3. The ADRs in `docs/specification/adr/` that touch the change.
-4. Your task in `mandate-meta/Implementation-Plan-INIT-MANDATE-001.md` section 9 (clone `drivestream-lab/mandate-meta` beside this repo if it is not there).
+3. Your task in `mandate-meta/Implementation-Plan-INIT-MANDATE-001.md` section 9 (clone `drivestream-lab/mandate-meta` beside this repo if it is not there).
 
 Never edit `.cursor/rules/` or `prayog-skills/` here. Rule changes go upstream as pull requests.
+
+## Greenfield (since 8 Dec 2026)
+
+The code tree is greenfield per the re-plan in `mandate-meta` (branch `chore/greenfield-native-plan`, wave G-1). `src/` is an empty package; the old code, ADR-001 to ADR-028, journeys, policy and design notes are deleted. Ports come from the `pre-greenfield` tag (develop 46046c9) and `pre-greenfield-r6b`: read old code there, port it task by task, never restore it wholesale. Where this file names ADRs, modules or journeys below, they describe the old tree and are read from those tags until the plan replaces them. `make journeys`, `make deploy` and `make verify` run nothing until G2.
 
 ## Build mode: Mandate is built by a Claude Code swarm
 

@@ -1,33 +1,26 @@
 # mandate
-Mandate core (modular monolith)
 
-## Run, deploy, verify
+Greenfield in progress. On 8 Dec 2026 the old code, ADRs, journeys, policy and design notes were removed (wave G-1, "clear the decks"). The new build follows the greenfield plan in `mandate-meta` (branch `chore/greenfield-native-plan`).
+
+The state before the deletion is tagged and stays recoverable:
+
+- `pre-greenfield` (develop 46046c9)
+- `pre-greenfield-r6b`
+
+Ports come from those tags, one task at a time.
+
+## What is here
+
+- `src/`: an empty package.
+- `scripts/swarm/`, `.github/`, `.claude/agents/`, `Makefile`: the build tooling.
+- `docs/specification/product/mandate-core.md`: kept, the WorkManifest playbook refers to it.
+
+## Checks
 
 ```bash
 make setup     # .venv and packages
-make check     # Black, Ruff, pyright, import-linter
-make test      # unit tests
-make deploy    # build this branch in Docker and run it on its own Postgres
-make verify    # every journey against what deploy started (or MANDATE_SERVICE_URL)
-make deploy-down
+make check     # Black, Ruff, pyright, import-linter, vulture
+make test      # unit tests (a smoke test and the requirement-coverage helper)
 ```
 
-## The lab deploy (after every merge into develop)
-
-`mandate-runner` (in `mandate-verify`) deploys each merge into `develop` to the lab as `lab-mandate` on `lab_local`, then runs `make verify` against `http://lab-mandate:8000`. A red run opens a `develop-red` issue and freezes task merges until a later develop run is green.
-
-It runs the image with `~/.mandate/lab/mandate.env` (kept outside the repos, mode 600) and the two database password files. The env file keeps only non-secret settings; no password is an environment value. Without the env file or either password file the deploy fails and develop goes red. A missing key or password file stops the start, naming it; neither set stands in for the other.
-
-The password files live in `~/.mandate/lab/secrets/` (mode 600): `app-password` (the app role's password, `MANDATE_DB_APP_PASSWORD` in dev-infra-lab's `.env`) and `owner-password` (the owner role's, `MANDATE_DB_OWNER_PASSWORD`). Each holds only the password. The runner's deployer mounts them read-only into the container at `/run/mandate/app-password` and `/run/mandate/owner-password`, and starts the container as root, which the entrypoint requires (it refuses to start otherwise): it reads the owner file for the migration and then drops to the app user, which cannot read `owner-password` (the entrypoint refuses to start if it can). The code in the image is root-owned and read-only to the app user. The env file needs:
-
-| Key | Value |
-| --- | --- |
-| `POSTGRES_HOST`, `POSTGRES_PORT` | `lab-postgres`, `5432` |
-| `POSTGRES_DB` | `mandate` (the runner refuses any other database) |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD_FILE` | the app set: `mandate_app` and `/run/mandate/app-password`. The service connects with these and nothing else |
-| `POSTGRES_MIGRATION_USER`, `POSTGRES_MIGRATION_PASSWORD_FILE` | the owner set: `mandate_owner` and `/run/mandate/owner-password`. The entrypoint runs the migrations with these, then starts the service without them; `mandate_owner` must own the `mandate` database |
-| `APP_ENVIRONMENT`, `APP_PORT` | `development`, `8000` |
-
-`POSTGRES_PASSWORD`, `POSTGRES_MIGRATION_PASSWORD` and `PGPASSWORD` are refused if set, even empty. `make deploy` provides throwaway files from `docker/deploy-secrets/`.
-
-Leave `JWT_PUBLIC_KEY_PATH` unset: the image holds no key file, so a path makes every request answer 500.
+`make journeys`, `make deploy`, `make verify`, `make run` and `make integration` run nothing yet and say so. There are no journeys until G2.
