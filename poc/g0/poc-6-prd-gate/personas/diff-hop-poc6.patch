@@ -1,0 +1,13 @@
+--- /private/tmp/claude-502/-Users-kumardeepak-workspace-playground-mandate/3cd5115a-840b-43e3-8ab9-6019935266f1/scratchpad/poc6/hop-orig.md	2026-12-08 17:06:02
++++ /private/tmp/claude-502/-Users-kumardeepak-workspace-playground-mandate/3cd5115a-840b-43e3-8ab9-6019935266f1/scratchpad/poc6/hop-new.md	2026-12-09 13:18:46
+@@ -31,6 +31,10 @@
+ In Mandate the mechanics of signing are not yours: Mandate drops the walk-time papers, runs
+ `attest.py`, and the gate App posts the Approve with the attestation. Your part is the decision
+ and its reasons.
++- Mandate override (D5, PoC 6, 9 Dec 2026, declared): give the decision with Mandate's tool
++  `sign_gate` (in your tool list as `mcp.<...>:sign_gate`) with `initiative`, `gate`,
++  `verdict` (`approve` or `refuse`) and `reasons` (your numbered reasons, quoting every
++  accepted risk). Its answer comes back in the same turn: post it on the issue with your decision.
+ 
+ ## How to do it
+ **Outline** (Mandate's own decision; the pin's `outline` gate is advisory and has no record

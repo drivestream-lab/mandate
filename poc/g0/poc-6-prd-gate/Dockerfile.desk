@@ -1,0 +1,6 @@
+# Scratch desk runner for G0 PoC 6 (deleted in G2): python, git and gh (attest.py asks gh for the
+# pull request's head). The gate App's token is passed per run as GH_TOKEN and never stored.
+FROM python:3.12-alpine
+RUN apk add --no-cache git github-cli && adduser -D -u 1000 -G users desk
+USER 1000
+CMD ["sleep", "infinity"]
