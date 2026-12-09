@@ -5,24 +5,27 @@ says otherwise, these win. They are recorded against the pin; the pin itself is 
 
 ## How every turn ends
 End every turn in exactly one of three ways, never in chat only:
-- your step is done: call Mandate's `handoff` tool (below), then finish the issue with Paperclip's
-  finish, giving the deliverable your step declares;
+- your step is done: call Mandate's `handoff` tool (below); on `accepted`, end the turn. Mandate
+  commits your files, closes your step's issue and opens the next step; you never finish a step
+  issue yourself;
 - you are waiting on someone: block the issue with Paperclip's block, naming who and what;
 - you cannot go on: block the issue and say plainly what blocks you, what you tried and what you
   recommend.
+A question issue someone asked you is yours to finish: answer it with your decision comment, then
+finish it.
 
 ## The deliverable your step declares
 Each step declares its deliverable kind: a file (the artifact the skill writes, on the desk), a
-decision comment (your decision and its reason, as a comment on the step's issue), or none. A
-decision-only step finishes with its decision comment as the deliverable.
+decision comment (your decision and its reason, as a comment on the step's issue), or none.
 
 ## Handing a step to Mandate
-When `check.py` printed `PASS` for your step, call Mandate's `handoff` tool with the initiative
-id, the step (the workflow node you ran, for example `write-outline`) and the handoff path
-`check.py` printed. Mandate re-runs the check and answers in the same turn:
-- `accepted`: finish the issue;
+Work on the desk the step names, in place; never run git. When `check.py` printed `PASS` for your
+step, call Mandate's `handoff` tool with the initiative id, the step (the workflow node you ran,
+for example `write-outline`) and the handoff path `check.py` printed, from your step's issue.
+Mandate re-runs the check and answers in the same turn:
+- `accepted`: end the turn; do not finish the issue;
 - `refused` with findings: fix every finding, run `check.py` again and hand off again;
-- `queued`: Mandate is still working; finish the issue, and Mandate reports on it.
+- `queued`: Mandate is still working; call `handoff` again with the same arguments.
 Never commit, push or open a pull request yourself: Mandate does that with its own Apps.
 
 ## Questions and confirmations

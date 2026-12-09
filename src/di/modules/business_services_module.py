@@ -16,6 +16,9 @@ from src.business_services.hiring.readiness_service import ReadinessService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.intake.intake_service import IntakeService
+from src.business_services.handoff.handoff_review_service import HandoffReviewService
+from src.business_services.handoff.step_commit_service import StepCommitService
+from src.business_services.ledger.initiative_recorder import InitiativeRecorder
 from src.business_services.ledger.ledger_service import LedgerService
 from src.business_services.operator.operator_service import OperatorService
 from src.business_services.operator.trigger_record_service import TriggerRecordService
@@ -34,6 +37,9 @@ class BusinessServicesModule(Module):
         binder.bind(GitHubFrontService, scope=singleton)
         binder.bind(OperatorService, scope=singleton)
         binder.bind(IntakeService, scope=singleton)
+        binder.bind(InitiativeRecorder, scope=singleton)
+        binder.bind(HandoffReviewService, scope=singleton)
+        binder.bind(StepCommitService, scope=singleton)
         binder.bind(HiringManifestService, scope=singleton)
         binder.bind(PersonaOverrideService, scope=singleton)
         binder.bind(HiringService, scope=singleton)

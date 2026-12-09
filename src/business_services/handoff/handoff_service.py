@@ -1,4 +1,4 @@
-"""handoff (HND-01): the MCP tool's call as an update-with-start on the initiative workflow,
+"""handoff (HND-01): the MCP tool's call as an Update on the initiative's running workflow,
 answered inside the gateway's tool timeout, or `queued` when the check cannot finish in time (the
 update goes on in the workflow)."""
 
@@ -13,6 +13,7 @@ from src.configs.paperclip_settings import PINNED_PAPERCLIP_COMMIT
 from src.configs.programme_settings import ProgrammeSettings
 from src.infra_services.temporal_client_service import (
     InitiativeUpdateRefusedError,
+    InitiativeWorkflowNotFoundError,
     TemporalClientService,
 )
 from src.models.initiative_models import IntakeBrief
@@ -70,6 +71,14 @@ class HandoffService(BaseBusinessService):
             )
         except TimeoutError:
             return HandoffAnswer(status=HandoffStatusType.QUEUED, initiative=initiative, step=step)
+        except InitiativeWorkflowNotFoundError:
+            return HandoffAnswer(
+                status=HandoffStatusType.REFUSED,
+                refusal=HandoffRefusalType.UNKNOWN_INITIATIVE,
+                initiative=initiative,
+                step=step,
+                findings=[Finding(code="unknown-initiative", message=f"{initiative} is not open")],
+            )
         except InitiativeUpdateRefusedError as error:
             return HandoffAnswer(
                 status=HandoffStatusType.REFUSED,

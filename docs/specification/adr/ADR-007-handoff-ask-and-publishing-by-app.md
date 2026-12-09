@@ -16,8 +16,10 @@ In G0 the `handoff` tool ran `check.py` in the same turn (A4), and the forge com
 
 1. **Checks** with `check.py <step> <id>` on the desk at the current state and answers in the same turn: `accepted`, or a typed refusal with the validator's findings.
 2. **Reads** the manifest `handoff` (`stage`, `outcome`, `next`, and at a pull-request step `forge`) from the artifact the pin's `handoff_from` names.
-3. **Resolves forge paths from the pin**: the step's `forge` policy and the manifest's `handoff.forge.includable`. Mandate holds no path table (G2). Git status is read with porcelain `-z`, unstripped (G3). A path outside the resolved set refuses the commit and fails closed.
-4. **Commits** the resolved paths with the forge App after the answer (queued work), naming the role agent in the commit.
+3. **Resolves forge paths from the pin**: the artifacts the step `produces` (by the contract's path templates), and the manifest's `handoff.forge.includable` where they are the initiative's contract artifacts; a deletion only of an artifact with `drop-at`. Mandate holds no path table (G2). Git status is read with porcelain `-z`, unstripped (G3). A path outside the resolved set refuses the handoff (`path-not-in-pin`) before it is accepted, so an accepted handoff always commits. The manifest's `outcome` and `next` must be the pin's for that node, or the handoff is refused (`manifest-refused`).
+
+Only the open step's assignee, from that step's issue and for that step's node, may hand it off; any other call is refused (`not-entitled`) and recorded. An accepted answer tells the agent to end its turn: Mandate, not the agent, closes the step.
+4. **Commits** the resolved paths with the forge App after the answer (queued work) through the Git Data API (blobs, a tree on the parent's, the commit, a fast-forward of the branch, never a force), naming the role agent in the commit. The desk then follows the branch (fetch and a mixed reset), and the step's watchdog is removed before the step goes done.
 5. **Re-checks** at the new head H.
 6. **Opens the pull request** at an `open_pr` node only after the pin's authoriser has authorised (`authorization: explicit`), or at once where the pin says `automated`. The title comes from the manifest's `handoff.forge`; the body is composed from the live artifact, the changes, the check result and the authoriser. Labels and draft state are the pin's.
 7. **Writes the ledger** for each of the above (ADR-011).

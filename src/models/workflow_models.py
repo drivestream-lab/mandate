@@ -23,6 +23,9 @@ class ActivityNameType(StrEnum):
     OPEN_INITIATIVE = "open_initiative"
     OPEN_STEP = "open_step"
     CLOSE_INITIATIVE = "close_initiative"
+    REVIEW_HANDOFF = "review_handoff"
+    COMMIT_STEP = "commit_step"
+    FINISH_STEP = "finish_step"
 
 
 class WorkflowStateType(StrEnum):
@@ -82,7 +85,7 @@ class OpenStepRequest(WorkflowModel):
 
 
 class ToolCall(WorkflowModel):
-    """A tool call from an agent, sent as an update-with-start by the MCP interface."""
+    """A tool call from an agent, sent as an Update on the initiative's workflow."""
 
     tool: str = Field(min_length=1)
     initiative: str = Field(min_length=1)
@@ -126,6 +129,7 @@ class InitiativePosition(WorkflowModel):
     steps: list[OpenStep] = Field(
         default_factory=list[OpenStep], description="Every step opened, in order"
     )
+    held: str | None = Field(default=None, description="Why the lane is held, when it is")
 
 
 class RecordedTrigger(WorkflowModel):

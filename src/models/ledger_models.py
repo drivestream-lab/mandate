@@ -25,6 +25,10 @@ class LedgerEntryType(StrEnum):
     INITIATIVE_OPENED = "initiative-opened"
     STEP_OPENED = "step-opened"
     INITIATIVE_CLOSED = "initiative-closed"
+    HANDOFF_ACCEPTED = "handoff-accepted"
+    HANDOFF_REFUSED = "handoff-refused"
+    FORGE_COMMIT = "forge-commit"
+    STEP_FINISHED = "step-finished"
 
 
 class VersionStamp(BaseModel):

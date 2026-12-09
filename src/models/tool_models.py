@@ -50,6 +50,10 @@ class HandoffRefusalType(StrEnum):
     CHECK_FAILED = "check-failed"
     UNKNOWN_STEP = "unknown-step"
     HANDOFF_PATH_MISMATCH = "handoff-path-mismatch"
+    UNKNOWN_INITIATIVE = "unknown-initiative"
+    NOT_ENTITLED = "not-entitled"
+    PATH_NOT_IN_PIN = "path-not-in-pin"
+    MANIFEST_REFUSED = "manifest-refused"
 
 
 class Finding(BaseModel):
@@ -77,9 +81,10 @@ HANDOFF_TOOL = ToolDeclaration(
     description=(
         "Hand your finished step to Mandate. Give the initiative id, the step (the workflow node "
         "you ran, for example write-outline) and the handoff path check.py printed (for example "
-        "docs/outline/INIT-X.md). Mandate re-runs check.py on the desk and answers "
-        "status=accepted, or status=refused with a refusal type and findings to fix, or "
-        "status=queued when the check cannot finish inside the tool timeout."
+        "docs/outline/INIT-X.md), from the step issue you are assigned. Mandate re-runs check.py "
+        "on the desk and answers status=accepted (Mandate commits your files, closes the step and "
+        "opens the next: end your turn), or status=refused with a refusal type and findings to "
+        "fix, or status=queued when the check cannot finish inside the tool timeout."
     ),
     read_only=False,
     destructive=False,

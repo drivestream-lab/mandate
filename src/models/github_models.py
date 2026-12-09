@@ -45,6 +45,15 @@ class PullHead(GitHubModel):
     sha: str
 
 
+class GitTreeRef(GitHubModel):
+    sha: str
+
+
+class GitCommit(GitHubModel):
+    sha: str
+    tree: GitTreeRef
+
+
 class PullRequest(GitHubModel):
     number: int
     title: str

@@ -17,6 +17,13 @@ from src.models.hiring_models import (
 )
 from src.activities.operator_activities import OperatorActivities
 from src.models.desk_models import CheckRun
+from src.models.handoff_models import (
+    FinishStepRequest,
+    HandoffReview,
+    HandoffReviewRequest,
+    StepCommit,
+    StepCommitRequest,
+)
 from src.models.initiative_models import InitiativeOpening, OpenStep
 from src.models.workflow_models import (
     ActivityNameType,
@@ -44,6 +51,9 @@ type ActivityHandler = (
     | Callable[[OpenInitiativeRequest], Awaitable[InitiativeOpening]]
     | Callable[[OpenStepRequest], Awaitable[OpenStep]]
     | Callable[[CloseInitiativeRequest], Awaitable[None]]
+    | Callable[[HandoffReviewRequest], Awaitable[HandoffReview]]
+    | Callable[[StepCommitRequest], Awaitable[StepCommit]]
+    | Callable[[FinishStepRequest], Awaitable[None]]
 )
 
 
@@ -55,6 +65,9 @@ def activity_handlers(container: Injector) -> dict[ActivityNameType, ActivityHan
     return {
         ActivityNameType.RECORD_OPERATOR_TRIGGER: operator.record_operator_trigger,
         ActivityNameType.RUN_STEP_CHECK: handoff.run_step_check,
+        ActivityNameType.REVIEW_HANDOFF: handoff.review_handoff,
+        ActivityNameType.COMMIT_STEP: handoff.commit_step,
+        ActivityNameType.FINISH_STEP: handoff.finish_step,
         ActivityNameType.RECORD_PROGRAMME_TRIGGER: hiring.record_programme_trigger,
         ActivityNameType.HIRE_AGENTS: hiring.hire_agents,
         ActivityNameType.SET_TOOL_ACCESS: hiring.set_tool_access,

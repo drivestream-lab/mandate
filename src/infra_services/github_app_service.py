@@ -6,6 +6,7 @@ failed token stops the work (ER-13). Every call names a repo, and a repo outside
 GITHUB_SANDBOX_REPOS is refused before any request. The read role never writes.
 """
 
+import base64
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,13 +15,15 @@ from typing import Final
 import httpx
 import jwt
 from injector import inject
-from pydantic import TypeAdapter, ValidationError
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from src.configs.github_settings import GitHubSettings
 from src.engine.github.token_rules import assertion_claims, token_is_fresh
 from src.infra_services.base_infra_service import BaseInfraService
 from src.models.github_models import (
+    GitCommit,
     GitHubAppRoleType,
+    GitObject,
     GitRef,
     InstallationRepositories,
     InstallationToken,
@@ -31,6 +34,9 @@ from src.models.github_models import (
 _ACCEPT: Final = "application/vnd.github+json"
 _API_VERSION: Final = "2022-11-28"
 _PAGE_SIZE: Final = 100
+_FILE_MODE: Final = "100644"
+
+JsonBody = dict[str, JsonValue]
 
 
 class GitHubError(RuntimeError):
@@ -148,6 +154,60 @@ class GitHubAppClient:
         self._require_writer()
         await self._call("DELETE", f"{self._repo_path(repo)}/git/refs/heads/{branch}")
 
+    async def commit_files(
+        self,
+        repo: str,
+        branch: str,
+        parent: str,
+        written: dict[str, bytes],
+        deleted: list[str],
+        message: str,
+    ) -> str:
+        """One commit on the branch, from `parent`, through the Git Data API: a blob per written
+        file, a tree on the parent's, the commit, then a fast-forward of the branch (never a
+        force). Returns the commit's sha."""
+        self._require_writer()
+        base = self._repo_path(repo)
+        parent_commit = self._parse(
+            GitCommit, base, await self._call("GET", f"{base}/git/commits/{parent}")
+        )
+        entries: list[JsonValue] = []
+        for path, content in sorted(written.items()):
+            blob = self._parse(
+                GitObject,
+                base,
+                await self._call(
+                    "POST",
+                    f"{base}/git/blobs",
+                    body={"content": base64.b64encode(content).decode(), "encoding": "base64"},
+                ),
+            )
+            entries.append({"path": path, "mode": _FILE_MODE, "type": "blob", "sha": blob.sha})
+        for path in sorted(deleted):
+            entries.append({"path": path, "mode": _FILE_MODE, "type": "blob", "sha": None})
+        tree = self._parse(
+            GitObject,
+            base,
+            await self._call(
+                "POST",
+                f"{base}/git/trees",
+                body={"base_tree": parent_commit.tree.sha, "tree": entries},
+            ),
+        )
+        commit = self._parse(
+            GitObject,
+            base,
+            await self._call(
+                "POST",
+                f"{base}/git/commits",
+                body={"message": message, "tree": tree.sha, "parents": [parent]},
+            ),
+        )
+        await self._call(
+            "PATCH", f"{base}/git/refs/heads/{branch}", body={"sha": commit.sha, "force": False}
+        )
+        return commit.sha
+
     # Transport
 
     def _require_writer(self) -> None:
@@ -164,7 +224,7 @@ class GitHubAppClient:
         method: str,
         path: str,
         params: dict[str, str] | None = None,
-        body: dict[str, str] | None = None,
+        body: JsonBody | None = None,
         allow_missing: bool = False,
     ) -> httpx.Response:
         headers = {

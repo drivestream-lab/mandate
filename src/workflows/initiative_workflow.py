@@ -1,5 +1,5 @@
 """The initiative workflow skeleton (ADR-003): one per initiative, input in @workflow.init, a tool
-call as an Update (sent with update-with-start) answered by check.py on the desk, operator triggers as Updates that are recorded in
+call as an Update answered by check.py on the desk, operator triggers as Updates that are recorded in
 the ledger by an activity before they take effect, and the position as a query.
 
 Versioning: every change to this workflow's logic goes behind workflow.patched(<id>) with an id
@@ -10,13 +10,26 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError
 
 from src.engine.handoff_rules import handoff_answer
 from src.engine.workflow_rules import TriggerRefusedError, state_after
 from src.models.desk_models import CheckRun
+from src.engine.handoff.entitlement_rules import handoff_refusal
+from src.models.handoff_models import (
+    FinishStepRequest,
+    HandoffReview,
+    HandoffReviewRequest,
+    StepCommit,
+    StepCommitRequest,
+)
 from src.models.initiative_models import InitiativeOpening, InitiativeTree, OpenStep
-from src.models.tool_models import HandoffAnswer
+from src.models.tool_models import (
+    Finding,
+    HandoffAnswer,
+    HandoffRefusalType,
+    HandoffStatusType,
+)
 from src.models.workflow_models import (
     ActivityNameType,
     CloseInitiativeRequest,
@@ -39,7 +52,14 @@ TOOL_CALL_WAITS_WHILE_PAUSED = "tool-call-waits-while-paused"
 INITIATIVE_INTAKE = "initiative-intake"
 """An initiative started by intake opens its branch, desk, root and lane issues and its first
 step (INT-01) before it takes any call."""
-WORKFLOW_PATCHES: tuple[str, ...] = (TOOL_CALL_WAITS_WHILE_PAUSED, INITIATIVE_INTAKE)
+HANDOFF_END_TO_END = "handoff-end-to-end"
+"""A handoff is reviewed for the open step only (entitlement, check.py, manifest, pin paths); an
+accepted one is committed by the forge, the step closed and the lane moved on (HND-01 to HND-03)."""
+WORKFLOW_PATCHES: tuple[str, ...] = (
+    TOOL_CALL_WAITS_WHILE_PAUSED,
+    INITIATIVE_INTAKE,
+    HANDOFF_END_TO_END,
+)
 """Patch ids in force, oldest first; workflow_version is how many are applied."""
 
 _ACTIVITY_TIMEOUT = timedelta(seconds=30)
@@ -61,6 +81,9 @@ class InitiativeWorkflow:
         self._tree: InitiativeTree | None = None
         self._open: OpenStep | None = None
         self._steps: list[OpenStep] = []
+        self._accepted: list[HandoffReview] = []
+        self._answered: dict[str, HandoffAnswer] = {}
+        self._held: str | None = None
         self._version = sum(1 for patch in WORKFLOW_PATCHES if workflow.patched(patch))
 
     @workflow.run
@@ -75,6 +98,8 @@ class InitiativeWorkflow:
             )
             self._tree = opening.tree
             await self._open_step(opening.tree, opening.entry, None)
+            if workflow.patched(HANDOFF_END_TO_END):
+                await self._walk(opening.tree)
         await workflow.wait_condition(
             lambda: self._state is WorkflowStateType.STOPPED and workflow.all_handlers_finished()
         )
@@ -89,16 +114,56 @@ class InitiativeWorkflow:
             )
         return self.position()
 
+    async def _walk(self, tree: InitiativeTree) -> None:
+        """The lane's loop: each accepted handoff is committed, its step closed, and the lane
+        moved on, until the initiative stops."""
+        while True:
+            await workflow.wait_condition(
+                lambda: bool(self._accepted) or self._state is WorkflowStateType.STOPPED
+            )
+            if self._state is WorkflowStateType.STOPPED:
+                return
+            await workflow.wait_condition(lambda: self._state is not WorkflowStateType.PAUSED)
+            review = self._accepted.pop(0)
+            step = self._open
+            if step is None:
+                continue
+            try:
+                await workflow.execute_activity(
+                    ActivityNameType.COMMIT_STEP.value,
+                    StepCommitRequest(initiative=self._input, tree=tree, step=step, review=review),
+                    result_type=StepCommit,
+                    start_to_close_timeout=_CHECK_TIMEOUT,
+                    retry_policy=_RETRY,
+                )
+            except ActivityError as error:
+                self._held = f"the forge commit of {step.node} failed: {error.cause or error}"
+                continue
+            await self._finish(tree, step, f"Handed off and committed: {review.outcome}.")
+            self._open = None
+
+    async def _finish(self, tree: InitiativeTree, step: OpenStep, reason: str) -> None:
+        await workflow.execute_activity(
+            ActivityNameType.FINISH_STEP.value,
+            FinishStepRequest(initiative=self._input, tree=tree, step=step, reason=reason),
+            start_to_close_timeout=_ACTIVITY_TIMEOUT,
+            retry_policy=_RETRY,
+        )
+
     @workflow.update
     async def tool_call(self, call: ToolCall) -> HandoffAnswer:
-        """handoff: check.py for the step on the desk, as an activity, and its typed answer."""
+        """handoff: reviewed for the open step on the desk, as an activity; an accepted one is
+        queued for the lane's loop, and the same call again gets the same answer."""
         self._tool_calls += 1
+        sequence = self._tool_calls
         if workflow.patched(TOOL_CALL_WAITS_WHILE_PAUSED):
             await workflow.wait_condition(lambda: self._state is not WorkflowStateType.PAUSED)
             if self._state is WorkflowStateType.STOPPED:
                 raise ApplicationError(
                     "the initiative was stopped while the call waited", type="Stopped"
                 )
+        if workflow.patched(HANDOFF_END_TO_END):
+            return await self._review(call, sequence)
         run = await workflow.execute_activity(
             ActivityNameType.RUN_STEP_CHECK.value,
             StepCheckRequest(initiative=self._input, step=call.step),
@@ -145,6 +210,34 @@ class InitiativeWorkflow:
         except TriggerRefusedError as error:
             raise ValueError(str(error)) from error
 
+    async def _review(self, call: ToolCall, sequence: int) -> HandoffAnswer:
+        step = self._open
+        tree = self._tree
+        if step is not None and step.issue_id in self._answered:
+            return self._answered[step.issue_id]
+        refusal = handoff_refusal(step, call)
+        if step is None or tree is None:
+            return HandoffAnswer(
+                status=HandoffStatusType.REFUSED,
+                refusal=HandoffRefusalType.NOT_ENTITLED,
+                initiative=call.initiative,
+                step=call.step,
+                findings=[Finding(code="not-entitled", message=refusal or "no open step")],
+            )
+        review = await workflow.execute_activity(
+            ActivityNameType.REVIEW_HANDOFF.value,
+            HandoffReviewRequest(
+                initiative=self._input, tree=tree, step=step, call=call, sequence=sequence
+            ),
+            result_type=HandoffReview,
+            start_to_close_timeout=_CHECK_TIMEOUT,
+            retry_policy=_RETRY,
+        )
+        if review.answer.status is HandoffStatusType.ACCEPTED and self._open == step:
+            self._answered[step.issue_id] = review.answer
+            self._accepted.append(review)
+        return review.answer
+
     async def _open_step(self, tree: InitiativeTree, node: str, note: str | None) -> OpenStep:
         """Open the pin's node under the lane: its next round when it ran before."""
         round_number = 1 + sum(1 for step in self._steps if step.node == node)
@@ -173,4 +266,5 @@ class InitiativeWorkflow:
             tree=self._tree,
             open_step=self._open,
             steps=list(self._steps),
+            held=self._held,
         )

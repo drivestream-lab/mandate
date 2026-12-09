@@ -12,7 +12,7 @@ Mandate reacts to tool calls, GitHub events and timers (ADR-002), and some react
 
 **One workflow per initiative.** Its id is derived from the programme and initiative id. It tracks the initiative's path through the pin's `workflow.yaml` (lanes, steps, gates, outcomes), owns the initiative's desk (one writer per desk, ADR-006), and keeps the lane facts it writes to the lane issues (ADR-006). It takes its input in `@workflow.init`.
 
-**A tool call is an Update.** The MCP tool handler (ADR-004) sends an update-with-start to the initiative workflow. The Update validator rejects malformed or unauthorised calls before anything is recorded. Then:
+**A tool call is an Update.** The MCP tool handler (ADR-004) sends an Update to the initiative's running workflow; only intake starts an initiative (G4), so a call for an initiative that does not run is refused `unknown-initiative` and never starts one. The Update validator rejects malformed calls before anything is recorded; the handler then ties the call to the open step (its node, its issue and its assignee) and refuses and records any other caller (HND-02). Then:
 
 - **Fast work answers inline.** The check (`check.py` on the desk) runs as an activity and its result (accepted, or a typed refusal with findings) is the Update's answer, inside the gateway timeout.
 - **Slow work is queued.** The forge commit, the re-check at the new head, opening a pull request and a gate visit run after the answer. Their result is posted as a comment on the caller's step issue, and the next step is opened by the router (C4).
