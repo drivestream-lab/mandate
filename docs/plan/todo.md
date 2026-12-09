@@ -175,6 +175,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [x] G4-05 The router (RTE-02, RTE-03, RTE-05)
 - [x] G4-06 A watchdog per step (WCH-01)
 - [ ] G4-07 Verify scenario: brief to PRD pull request (INT-01, INT-02, HND-05, RTE-02)
+  - Open (9 Dec 2026): the scenario is built (tests/verify/pm_lane). Its first live walk (INIT-MANDATE-3C180C) reached run-readiness round 4 and stalled: the reviewer would not hand off because the pinned readiness check fails on the rival candidate's unasked owner decisions, which only write-prd can fold, after a handoff that needs that check to pass; it blocked its step on an answered question. Needs KD's call (pin gap, skill override, or brief) before the walk can reach the PR
 - [ ] **Exit:** Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree
 
 ## Phase 6: G5 Gates and ceiling (C5, C6, C7 timers)
