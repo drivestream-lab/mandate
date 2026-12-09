@@ -2,64 +2,10 @@
 root_packages =
     src
     temporalio
-    httpx
-    sqlalchemy
-    asyncpg
-    fastapi
-    starlette
 include_external_packages = True
 
-[importlinter:contract:layer-architecture]
-name = Layered architecture — no cross-layer imports
-type = layers
-layers =
-    src.api
-    src.business_services
-    src.database.postgres.repository
-    src.database.postgres.schema
-
-[importlinter:contract:engine-no-io]
-name = engine imports no IO layer
-type = forbidden
-# Direct and indirect: engine may not reach these through src.models or any other module.
-source_modules =
-    src.engine
-forbidden_modules =
-    src.api
-    src.app
-    src.business_services
-    src.common
-    src.configs
-    src.database
-    src.di
-    src.infra_services
-    src.main
-    src.utils
-    src.worker_main
-
-[importlinter:contract:engine-no-io-packages]
-name = engine imports no IO package
-type = forbidden
-# Direct and indirect. temporalio's own internal imports are ignored, because
-# temporalio.workflow (which engine.workflows may use) reaches temporalio.client inside the
-# package; what is checked is engine, or a src module engine imports, importing them.
-source_modules =
-    src.engine
-forbidden_modules =
-    httpx
-    sqlalchemy
-    asyncpg
-    fastapi
-    starlette
-    temporalio.client
-    temporalio.worker
-    temporalio.activity
-    temporalio.service
-    temporalio.testing
-    temporalio.bridge
-ignore_imports =
-    temporalio.** -> temporalio.**
-
+# Greenfield (G-1): the old layer contracts named modules that were deleted. Only the contract
+# that names no src module stays; the layer contracts return with the new code.
 [importlinter:contract:workflow-import-boundary]
 name = Only engine.workflows imports temporalio.workflow
 type = forbidden
@@ -67,11 +13,8 @@ source_modules =
     src
 forbidden_modules =
     temporalio.workflow
-# Direct imports only: temporalio.worker and temporalio.client import temporalio.workflow
-# internally, and worker_main and the infra client are meant to use them.
 allow_indirect_imports = True
 ignore_imports =
     src.engine.workflows -> temporalio.workflow
     src.engine.workflows.** -> temporalio.workflow
-# No workflow exists yet, so the ignore has nothing to match until the first one lands.
 unmatched_ignore_imports_alerting = none

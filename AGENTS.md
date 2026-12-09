@@ -62,7 +62,7 @@ Start here: [`docs/specification/README.md`](docs/specification/README.md)
 |-------|-------------|---------|
 | **Product specs** | [`docs/specification/product/`](docs/specification/product/) | What this service does |
 | **As-built** | [`docs/specification/as-built/implementation-status.md`](docs/specification/as-built/implementation-status.md) | Live vs deferred; verification matrix |
-| **ADRs** | [`docs/specification/adr/README.md`](docs/specification/adr/README.md) | Architecture decisions |
+| **ADRs** | `docs/specification/adr/` (removed in G-1; rewritten in G1) | Architecture decisions |
 
 Active work: board issue **Spec path** → product initiative spec (from PRD handoff).
 
@@ -72,7 +72,7 @@ Active work: board issue **Spec path** → product initiative spec (from PRD han
 
 - Setup/run source: [`README.md`](README.md)
 - Canonical build/check/test commands: repository Makefile or package scripts
-- Live verification and prerequisites: [`tests/README.md`](tests/README.md)
+- Live verification and prerequisites: none yet (greenfield; journeys arrive in G2)
 
 Use the repository commands exactly as documented; do not invent environment
 activation, test, or verify commands.
@@ -84,7 +84,7 @@ activation, test, or verify commands.
 1. Read `.cursor/rules/code-guidelines-index.mdc` (or the profile’s rule index).
 2. Read the relevant product spec and accepted ADRs.
 3. Read as-built; do not infer live behavior from a spec.
-4. Read `tests/README.md` and the repository Makefile/package scripts for exact commands.
+4. Read the repository Makefile/package scripts for exact commands.
 5. Resolve the current delivery stage from the pinned Prayog workflow.
 
 Do not edit pinned rules or skill sources. Product truth belongs in

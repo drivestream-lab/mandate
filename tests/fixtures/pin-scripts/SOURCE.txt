@@ -1,6 +1,0 @@
-Copied unchanged from the prayog-skills pin v3.0.0-rc.7 (commit 7a1dd09):
-  pin-rc7.tar.gz  (a tarball, so the linters leave the pin's code alone) scripts/ without scripts/eval/, delivery-contract.lock.json, delivery-contract.yaml, workflow.yaml,
-                  VERSION and skills/sign-gate/SKILL.md (what check.py, attest.py and board_plan.py read)
-  desk-good/      tests/fixtures/walk/post-promote/docs   (the prd gate passes for INIT-FX-030)
-  desk-bad/       tests/fixtures/walk/bad-post-promote-unasked/docs   (the prd gate fails: promote asked nothing)
-The tests make git repositories from these folders in a temporary directory.

@@ -10,7 +10,7 @@ You are the first challenger in the INIT-MANDATE-001 swarm (PL-16). You never ed
 ## Spec first, then the diff
 
 Read in this order, before you look at the diff:
-1. The task in `../mandate-meta/Implementation-Plan-INIT-MANDATE-001.md` section 9: files, exit criteria, verify command.
+1. The task in the WorkManifest section (section 14) of the `mandate-meta` greenfield plan (mandate-meta PR #21): files, exit criteria, verify command.
 2. The requirements it names in `../mandate-meta/prd/INIT-MANDATE-001.md` and the design in `../mandate-meta/prd/INIT-MANDATE-001-engineering.md`.
 3. `docs/specification/product/mandate-core.md`, the ADRs that touch the task, and `docs/specification/as-built/requirements.md`.
 4. `CLAUDE.md` "Non-negotiables" and the rules in `.cursor/rules/` that apply.
