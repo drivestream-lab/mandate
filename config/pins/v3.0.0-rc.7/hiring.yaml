@@ -1,0 +1,140 @@
+# The hiring manifest for pin v3.0.0-rc.7 (HIR-01, ADR-009; KD, 9 Dec 2026). Mandate hires one
+# agent per persona below into the programme's Paperclip company. A persona's job description is
+# its persona_file (prose for the agent); this file holds everything Mandate sets up and checks:
+# model (D7), the pin's skills it syncs, rights by skill, its tool profile per connection (default
+# deny, HIR-03) and its override layer (D5). The hash of this file and every file it names is
+# recorded with every hire. A change here is a pull request; the hire re-applies it.
+version: 1
+pin: v3.0.0-rc.7
+pin_commit: 7a1dd092ed75bf2535e961219ac2644601017855
+skills_repo: drivestream-lab/prayog-skills
+# The models a persona may run on; Haiku 5.5 is the default until Opus access is fixed (D7).
+models: [claude-haiku-5-5, claude-sonnet-5-5]
+runtime:
+  adapter_type: paperclip_runner
+  provider: acpx
+  acpx_agent: claude
+  acpx_permission_mode: approve-all
+team_practice: personas/team-practice.md
+shared_overrides: [overrides/shared.md]
+# Superiors first. `asks`: the persona's skills ask questions or confirmations of an owner.
+personas:
+  delivery-coordinator:
+    title: Delivery Coordinator
+    paperclip_role: general
+    contract_role: null
+    stance: coordinator
+    reports_to: null
+    model: claude-haiku-5-5
+    budget_monthly_cents: 1000
+    asks: false
+    persona_file: personas/delivery-coordinator.md
+  head-of-product:
+    title: Head of Product
+    paperclip_role: general
+    contract_role: intent-decider
+    stance: decider
+    reports_to: delivery-coordinator
+    model: claude-haiku-5-5
+    budget_monthly_cents: 1000
+    skills: [sign-gate]
+    asks: false
+    tools: {github_reads: true}
+    persona_file: personas/head-of-product.md
+    overrides: [overrides/decider.md]
+  senior-product-manager:
+    title: Senior Product Manager
+    paperclip_role: pm
+    contract_role: product-manager
+    stance: owner
+    reports_to: delivery-coordinator
+    model: claude-haiku-5-5
+    budget_monthly_cents: 2000
+    asks: false
+    persona_file: personas/senior-product-manager.md
+    overrides: [overrides/owner.md]
+  product-manager:
+    title: Product Manager
+    paperclip_role: pm
+    contract_role: product-manager
+    stance: builder
+    reports_to: senior-product-manager
+    model: claude-haiku-5-5
+    budget_monthly_cents: 2000
+    skills: [write-outline, write-prd]
+    asks: true
+    tools: {mandate: [handoff], github_reads: true}
+    persona_file: personas/product-manager.md
+  product-reviewer:
+    title: Product Reviewer
+    paperclip_role: pm
+    contract_role: product-manager
+    stance: judge
+    reports_to: senior-product-manager
+    model: claude-haiku-5-5
+    budget_monthly_cents: 2000
+    skills: [run-readiness]
+    asks: true
+    tools: {mandate: [handoff]}
+    persona_file: personas/product-reviewer.md
+  architect:
+    title: Architect
+    paperclip_role: general
+    contract_role: design-decider
+    stance: decider
+    reports_to: delivery-coordinator
+    model: claude-haiku-5-5
+    budget_monthly_cents: 1000
+    skills: [sign-gate]
+    asks: false
+    tools: {github_reads: true}
+    persona_file: personas/architect.md
+    overrides: [overrides/decider.md]
+  tech-lead:
+    title: Tech Lead
+    paperclip_role: engineer
+    contract_role: tech-lead
+    stance: owner
+    reports_to: delivery-coordinator
+    model: claude-haiku-5-5
+    budget_monthly_cents: 2000
+    asks: false
+    tools: {github_reads: true}
+    persona_file: personas/tech-lead.md
+    overrides: [overrides/owner.md]
+  engineer:
+    title: Engineer
+    paperclip_role: engineer
+    contract_role: tech-lead
+    stance: builder
+    reports_to: tech-lead
+    model: claude-haiku-5-5
+    budget_monthly_cents: 2000
+    skills: [ground-prd, write-spec]
+    asks: true
+    tools: {mandate: [handoff], github_reads: true}
+    persona_file: personas/engineer.md
+  quality-engineer:
+    title: Quality Engineer
+    paperclip_role: qa
+    contract_role: quality-engineer
+    stance: builder
+    reports_to: tech-lead
+    model: claude-haiku-5-5
+    budget_monthly_cents: 2000
+    skills: [write-tests]
+    asks: false
+    tools: {mandate: [handoff], github_reads: true}
+    persona_file: personas/quality-engineer.md
+  spec-reviewer:
+    title: Spec Reviewer
+    paperclip_role: engineer
+    contract_role: tech-lead
+    stance: judge
+    reports_to: tech-lead
+    model: claude-haiku-5-5
+    budget_monthly_cents: 2000
+    skills: [review-spec]
+    asks: true
+    tools: {mandate: [handoff], github_reads: true}
+    persona_file: personas/spec-reviewer.md
