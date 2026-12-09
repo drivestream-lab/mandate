@@ -18,12 +18,20 @@ x-mandate: &mandate
     OPERATOR_TOKEN_FILE: /run/secrets/operator-token
     PAPERCLIP_HOST: host.docker.internal
     PAPERCLIP_BOARD_KEY_FILE: /run/secrets/paperclip-board-key
+    GITHUB_FORGE_APP_DIR: /run/secrets/github-forge-app
+    GITHUB_GATE_APP_DIR: /run/secrets/github-gate-app
+    GITHUB_READ_APP_DIR: /run/secrets/github-read-app
+    GITHUB_HELD_APP_DIR: /run/secrets/github-held-app
   extra_hosts:
     - "host.docker.internal:host-gateway"
   secrets:
     - operator-token
     - postgres-app-password
     - paperclip-board-key
+    - github-forge-app
+    - github-gate-app
+    - github-read-app
+    - github-held-app
   restart: "no"
 
 services:
@@ -59,3 +67,12 @@ secrets:
     file: ${MANDATE_SECRETS_DIR}/postgres-app-password
   paperclip-board-key:
     file: ${PAPERCLIP_BOARD_KEY_FILE:?set in the env file}
+  # Each App's directory (id, installation id, private key); only Mandate's containers mount them.
+  github-forge-app:
+    file: ${GITHUB_FORGE_APP_DIR:?set in the env file}
+  github-gate-app:
+    file: ${GITHUB_GATE_APP_DIR:?set in the env file}
+  github-read-app:
+    file: ${GITHUB_READ_APP_DIR:?set in the env file}
+  github-held-app:
+    file: ${GITHUB_HELD_APP_DIR:?set in the env file}

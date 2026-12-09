@@ -60,10 +60,11 @@ _.merge
 _.metadata  # SQLAlchemy's declarative metadata
 _.migration_url  # postgres_migrations/env.py
 _.n_max
+_.number
 _.of
 _.on_exhausted
-_.optional
 _.OPTIONAL
+_.optional
 _.ORCHESTRATED
 _.owner
 _.paperclip_build

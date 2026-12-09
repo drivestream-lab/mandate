@@ -43,3 +43,16 @@ def write_paperclip_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("PAPERCLIP_HOST", "127.0.0.1")
     monkeypatch.setenv("PAPERCLIP_COMPANY_ID", "unit-test-company")
     monkeypatch.setenv("PAPERCLIP_BOARD_KEY_FILE", str(key_file))
+
+
+def write_github_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Throwaway App directories: enough to build the container, never to mint a token."""
+    monkeypatch.setenv("GITHUB_OWNER", "unit-test-owner")
+    monkeypatch.setenv("GITHUB_SANDBOX_REPOS", "mandate-sandbox-unit")
+    for role in ("forge", "gate", "read", "held"):
+        app_dir = directory / f"github-{role}-app"
+        app_dir.mkdir()
+        (app_dir / "github-app-id").write_text("1\n", encoding="utf-8")
+        (app_dir / "github-app-installation-id").write_text("2\n", encoding="utf-8")
+        (app_dir / "unit-test.pem").write_text("not a key\n", encoding="utf-8")
+        monkeypatch.setenv(f"GITHUB_{role.upper()}_APP_DIR", str(app_dir))

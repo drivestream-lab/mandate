@@ -134,7 +134,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 - [x] G2-02 Database, roles and the ledger (LED-01, LED-03)
 - [x] G2-03 Deploying Mandate, make deploy and make verify (existing infrastructure named in `.env.verify` / `.env.walk`; one-time provisioning and purge are person-run scripts; KD, 9 Dec 2026)
 - [x] G2-04 PaperclipService, the native REST client
-- [ ] G2-05 GitHub App clients per role, ported
+- [x] G2-05 GitHub App clients per role, ported
 - [ ] G2-06 DeskService and CheckRunnerService, ported
 - [x] G2-07 The pin reader, ported (RTE-01)
 - [ ] G2-08 The Temporal worker and the initiative workflow skeleton (LED-03)
