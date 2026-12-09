@@ -143,6 +143,7 @@ class Watchdog(PaperclipModel):
     status: str
     instructions: str | None = None
     trigger_count: int
+    watchdog_issue_id: str | None = Field(default=None, description="Its open review issue")
 
 
 class TreeHoldStatusType(StrEnum):

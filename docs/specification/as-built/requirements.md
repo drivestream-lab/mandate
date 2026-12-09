@@ -42,3 +42,14 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | OPS-01 | G2 | live-verified | G2-13: tests/unit/test_operator_ingress.py; tests/verify/test_operator_ingress_scenario.py (make verify, 9 Dec 2026) |
 | OPS-02 | G2 | live-verified | G2-13: tests/verify/test_operator_ingress_scenario.py (the workflow position and its ledger entries, make verify, 9 Dec 2026) |
 | OPS-03 | G4 | not started | |
+
+## Native-behaviour checks (G2-11, ADR-012)
+
+Run on the pinned build on 3190 (9 Dec 2026), with agent runs where a check needs one:
+
+- The gateway timeout: a handoff on a paused initiative is answered `queued` inside the gateway's tool timeout and goes on after resume (`tests/integration/native/test_gateway.py`).
+- Ask-first: an Action Request per call; approved, Paperclip executes the call and Mandate records `approved-action:<id>`; declined, nothing runs. The board key may approve and decline through the API (same test).
+- Effective profiles include every profile bound to the agent (`test_native_behaviour.py`; G3-05 checks them per role).
+- A question nested at depth 4 through `ask` by an asker without assign rights (`test_nested_ask.py`).
+- A tree hold pauses and resumes a lane; an unassigned lane issue stays quiet (`test_native_behaviour.py`).
+- A step watchdog does not fire while the step's run is live, fires once when the step stalls at rest, and ends with the step (`test_native_behaviour.py`; the design moved from a lane watchdog to a watchdog per step, ADR-006).

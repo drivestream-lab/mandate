@@ -96,6 +96,7 @@ class AskService(BaseBusinessService):
                     "owner_agent": target.id,
                     "question_issue": created.id,
                     "run": caller.run_id,
+                    "gateway_session": caller.gateway_session_id,
                 },
             )
         )

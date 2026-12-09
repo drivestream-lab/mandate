@@ -11,7 +11,7 @@ Why Mandate is built the way it is. Written together in G1-01 (9 Dec 2026) from 
 | [ADR-003](ADR-003-temporal-as-conductor.md) | Temporal as conductor: a workflow per initiative, tool calls as Updates inside the gateway timeout, gate visits as child workflows, timers | D1 | A4, D3, E2, E4, H1, H2 |
 | [ADR-004](ADR-004-mcp-server-and-agent-tool-access.md) | Mandate as an MCP server, and agent tool access: two connections, a policy per tool, profiles per role, read-only GitHub; no plugin | D3, D23, D24 | A1 to A5, B1, B3, C1 to C3 |
 | [ADR-005](ADR-005-secrets-and-identities.md) | Secrets and identities, including the App roles | D21, D22, D23 | B1, B2, D1, D6, G6 |
-| [ADR-006](ADR-006-repos-branches-desks-and-the-issue-tree.md) | Repos, branches, desks per initiative, the issue tree per initiative, the lane watchdog, and what Mandate governs | D26 | E1 to E3, G1, J1 to J3 |
+| [ADR-006](ADR-006-repos-branches-desks-and-the-issue-tree.md) | Repos, branches, desks per initiative, the issue tree per initiative, the watchdog per step, and what Mandate governs | D26 | E1 to E3, G1, J1 to J3 |
 | [ADR-007](ADR-007-handoff-ask-and-publishing-by-app.md) | The handoff, `ask`, and publishing by App: forge paths from the pin, authorisation, person-authorised forge actions | D1, D5, D25, D26 | A4, D6, F1 to F3, G2, G3, G6, H1, H2 |
 | [ADR-008](ADR-008-gates-attestation-and-merge.md) | Gates, attestation and merge: drop, then sign, with the gate App | D20 to D22 | G4, I2 |
 | [ADR-009](ADR-009-hiring-rights-tool-profiles-and-persona-overrides.md) | Hiring, rights, effective tool-profile checks and persona overrides | D3, D5, D7 | C1 to C4, F1 to F3 |

@@ -29,7 +29,10 @@ from src.models.workflow_models import (
     WorkflowStateType,
 )
 
-WORKFLOW_PATCHES: tuple[str, ...] = ()
+TOOL_CALL_WAITS_WHILE_PAUSED = "tool-call-waits-while-paused"
+"""A paused initiative runs no check: a tool call waits for resume, so the caller is answered
+`queued` inside the gateway's timeout and the call goes on after resume (A4)."""
+WORKFLOW_PATCHES: tuple[str, ...] = (TOOL_CALL_WAITS_WHILE_PAUSED,)
 """Patch ids in force, oldest first; workflow_version is how many are applied."""
 
 _ACTIVITY_TIMEOUT = timedelta(seconds=30)
@@ -59,6 +62,12 @@ class InitiativeWorkflow:
     async def tool_call(self, call: ToolCall) -> HandoffAnswer:
         """handoff: check.py for the step on the desk, as an activity, and its typed answer."""
         self._tool_calls += 1
+        if workflow.patched(TOOL_CALL_WAITS_WHILE_PAUSED):
+            await workflow.wait_condition(lambda: self._state is not WorkflowStateType.PAUSED)
+            if self._state is WorkflowStateType.STOPPED:
+                raise ApplicationError(
+                    "the initiative was stopped while the call waited", type="Stopped"
+                )
         run = await workflow.execute_activity(
             ActivityNameType.RUN_STEP_CHECK.value,
             StepCheckRequest(initiative=self._input, step=call.step),

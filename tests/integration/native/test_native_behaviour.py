@@ -1,13 +1,14 @@
 """Native Paperclip behaviour Mandate relies on, checked on the pinned build (ADR-006, ADR-012).
 
-These need no agent run: every issue is unassigned, so nothing wakes and no tokens are spent.
+Most need no agent run: their issues are unassigned, so nothing wakes and no tokens are spent.
 Each test builds a throwaway initiative tree (root, lane, step) in the configured company and
-cancels it with a tree hold at the end. The checks that need a Mandate connection and agent
-runs (the gateway timeout, ask-first executed on approve, a nested ask) come with G3's
-connections.
+cancels it with a tree hold at the end. The step watchdog check wakes real agents. The checks
+that need Mandate's connections (the gateway timeout, ask-first, a nested ask) are in
+test_gateway.py and test_nested_ask.py.
 """
 
 import asyncio
+import time
 import uuid
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
@@ -23,9 +24,15 @@ from src.models.paperclip_models import (
     IssueStatusType,
     TreeControlModeType,
     TreeHoldStatusType,
+    Watchdog,
 )
 
 _QUIET_SECONDS = 20
+_RUN_SECONDS = 240
+_STALL = (
+    "This is Mandate's native check of a step watchdog. Do nothing else: post one comment "
+    "saying `started`, then end the turn. Do not finish, block or change this issue."
+)
 
 
 @dataclass(frozen=True)
@@ -83,19 +90,60 @@ async def test_an_unassigned_lane_issue_stays_quiet(
 
 
 @agent_run
-async def test_a_lane_watchdog_does_not_fire_between_steps(
+async def test_a_step_watchdog_waits_for_rest_fires_once_and_ends_with_the_step(
     paperclip: PaperclipService, tree: Tree
 ) -> None:
-    watcher = (await paperclip.agents())[0]
-    await paperclip.set_watchdog(tree.lane.id, watcher.id, "native check: lane watchdog")
+    """D26, ADR-006 (watchdog per step): while the step's run is live the watchdog does not fire;
+    when the step stalls at rest (its run ended, the step neither finished nor blocked) it fires
+    once; finishing the step ends it."""
+    agents = {a.name: a for a in await paperclip.agents()}
+    worker = next(a for name, a in agents.items() if name.endswith(" product-manager"))
+    watcher = next(a for name, a in agents.items() if name.endswith(" delivery-coordinator"))
+    await paperclip.assign_issue(tree.step.id, worker.id, _STALL)
+    await paperclip.set_watchdog(tree.step.id, watcher.id, "native check: step watchdog")
+    review: str | None = None
     try:
+        deadline = time.monotonic() + _RUN_SECONDS
+        saw_live = False
+        while time.monotonic() < deadline and (
+            not saw_live or await paperclip.has_active_run(tree.step.id)
+        ):
+            live = await paperclip.has_active_run(tree.step.id)
+            saw_live = saw_live or live
+            watchdog = await paperclip.watchdog(tree.step.id)
+            if live:
+                assert watchdog is not None and watchdog.trigger_count == 0, "fired while live"
+            await asyncio.sleep(2)
+        assert saw_live, "the step's run was seen live"
+
+        fired = await _await_trigger(paperclip, tree.step.id)
+        review = fired.watchdog_issue_id
+        assert fired.trigger_count == 1, "fires when the step stalls at rest"
+        await asyncio.sleep(_QUIET_SECONDS)
+        again = await paperclip.watchdog(tree.step.id)
+        assert again is not None and again.trigger_count == 1, "fires once"
+
+        # Paperclip's watchdog also reviews a step that goes done, so Mandate ends the watchdog
+        # as it finishes the step (on the accepted handoff), before the step is done.
+        await paperclip.remove_watchdog(tree.step.id)
         await paperclip.set_issue_status(tree.step.id, IssueStatusType.DONE)
         await asyncio.sleep(_QUIET_SECONDS)
-        watchdog = await paperclip.watchdog(tree.lane.id)
-        assert watchdog is not None and watchdog.trigger_count == 0
-        assert not await paperclip.has_active_run(tree.lane.id)
+        ended = await paperclip.watchdog(tree.step.id)
+        assert ended is None or (ended.status != "active" and ended.trigger_count == 1)
     finally:
-        await paperclip.remove_watchdog(tree.lane.id)
+        await paperclip.remove_watchdog(tree.step.id)
+        if review is not None:
+            await paperclip.set_issue_status(review, IssueStatusType.CANCELLED)
+
+
+async def _await_trigger(paperclip: PaperclipService, issue_id: str) -> Watchdog:
+    deadline = time.monotonic() + _RUN_SECONDS
+    while time.monotonic() < deadline:
+        watchdog = await paperclip.watchdog(issue_id)
+        if watchdog is not None and watchdog.trigger_count > 0:
+            return watchdog
+        await asyncio.sleep(5)
+    raise AssertionError(f"the watchdog did not fire within {_RUN_SECONDS} s of rest")
 
 
 async def test_effective_profiles_include_every_profile_bound_to_the_agent(

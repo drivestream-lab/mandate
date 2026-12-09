@@ -208,6 +208,15 @@ class PaperclipService(BaseInfraService):
     async def set_issue_status(self, issue_id: str, status: IssueStatusType) -> Issue:
         return await self._send(Issue, "PATCH", f"/issues/{issue_id}", {"status": status.value})
 
+    async def assign_issue(self, issue_id: str, agent_id: str, description: str) -> Issue:
+        """Give a resting issue its brief and its assignee, and set it to todo (which wakes it)."""
+        body: JsonBody = {
+            "description": description,
+            "assigneeAgentId": agent_id,
+            "status": IssueStatusType.TODO.value,
+        }
+        return await self._send(Issue, "PATCH", f"/issues/{issue_id}", body)
+
     async def children(self, parent_id: str) -> list[Issue]:
         return await self._issues({"parentId": parent_id})
 
@@ -380,6 +389,9 @@ class PaperclipService(BaseInfraService):
         return await self._send(
             ToolPolicy, "POST", f"/companies/{self.company_id}/tools/policies", body
         )
+
+    async def delete_policy(self, policy_id: str) -> None:
+        await self._request("DELETE", f"/companies/{self.company_id}/tools/policies/{policy_id}")
 
     async def update_policy(self, policy_id: str, body: JsonBody) -> None:
         await self._request(

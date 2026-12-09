@@ -128,6 +128,8 @@ KD, 9 Dec 2026: the product PRD predated the greenfield. Renumber from scratch, 
 
 ## Phase 3: G2 Foundation
 
+**Phases 3 and 4 are one branch and one PR** (KD, 9 Dec 2026): G2 and G3 are built together on `feature/INIT-MANDATE-001-g2-foundation`, verified in one verifier run (with `MANDATE_ALLOW_AGENT_RUNS=yes`), and merged as one PR. G2-11's native checks use the connections G3 registers.
+
 Tasks, files, exits and verify commands: plan section 14. Phase verify: `make check && make test && make deploy && make verify`.
 
 - [x] G2-01 The src/ skeleton and the layer contracts
@@ -140,12 +142,14 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 - [x] G2-08 The Temporal worker and the initiative workflow skeleton (LED-03)
 - [x] G2-09 Mandate's MCP interface (HND-01, HIR-03)
 - [x] G2-10 The read-only GitHub front (HIR-04)
-- [ ] G2-11 The native-behaviour suite
+- [x] G2-11 The native-behaviour suite (with G3: the gateway timeout and `queued`, ask-first approve and decline, the nested `ask`, and the watchdog per step)
 - [x] G2-12 Clean up the G0 scratch (`poc/` deleted in the branch; outside work done by the lead on KD's instruction, 9 Dec 2026: the scratch MCP service on 8061 stopped, `mandate-poc-github-mcp` removed, the G0 connections "Mandate" and "Mandate GitHub (read-only)" on 3190 deleted, MAN-402, 405 and 416 cancelled and the MAN-402 watchdog removed, sandbox-meta PRs #1873 and #1874 closed by the forge App with the `initiative/INIT-MANDATE-901` and `-902` branches deleted, the probe's desk clone back on `develop`; the Temporal namespaces `mandate-wave` and `mandate-poc` deleted and `mandate` created; G3 registers fresh connections)
 - [x] G2-13 The operator API ingress (OPS-01, OPS-02, OPS-03)
 - [ ] **Exit:** Unit tests pass; the integration tests and the native-behaviour checks run against real GitHub, Paperclip and Temporal; a verify scenario reads health and starts and reads the initiative workflow skeleton through the operator ingress
 
 ## Phase 4: G3 Hiring (C1)
+
+Built, verified and merged with Phase 3 (one branch and one PR; see Phase 3).
 
 Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify`.
 
@@ -168,7 +172,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [ ] G4-03 The handoff, end to end (HND-01, HND-02, HND-03, LED-02)
 - [ ] G4-04 Authorisation and the pull request at open_pr nodes (HND-02, HND-04)
 - [ ] G4-05 The router (RTE-02, RTE-03, RTE-05)
-- [ ] G4-06 A watchdog per lane (WCH-01)
+- [ ] G4-06 A watchdog per step (WCH-01)
 - [ ] G4-07 Verify scenario: brief to PRD pull request (INT-01, INT-02, HND-05, RTE-02)
 - [ ] **Exit:** Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree
 
