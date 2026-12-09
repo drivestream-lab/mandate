@@ -1,5 +1,5 @@
 """The initiative workflow skeleton (ADR-003): one per initiative, input in @workflow.init, a tool
-call as an Update (sent with update-with-start), operator triggers as Updates that are recorded in
+call as an Update (sent with update-with-start) answered by check.py on the desk, operator triggers as Updates that are recorded in
 the ledger by an activity before they take effect, and the position as a query.
 
 Versioning: every change to this workflow's logic goes behind workflow.patched(<id>) with an id
@@ -12,7 +12,10 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
+from src.engine.handoff_rules import handoff_answer
 from src.engine.workflow_rules import TriggerRefusedError, state_after
+from src.models.desk_models import CheckRun
+from src.models.tool_models import HandoffAnswer
 from src.models.workflow_models import (
     ActivityNameType,
     InitiativeInput,
@@ -20,9 +23,8 @@ from src.models.workflow_models import (
     OperatorTrigger,
     OperatorTriggerType,
     RecordedTrigger,
+    StepCheckRequest,
     ToolCall,
-    ToolCallAnswer,
-    ToolCallStatusType,
     TriggerRecord,
     WorkflowStateType,
 )
@@ -31,6 +33,8 @@ WORKFLOW_PATCHES: tuple[str, ...] = ()
 """Patch ids in force, oldest first; workflow_version is how many are applied."""
 
 _ACTIVITY_TIMEOUT = timedelta(seconds=30)
+_CHECK_TIMEOUT = timedelta(minutes=5)
+"""A first desk prepare clones the repo; the caller is answered `queued` long before this."""
 _RETRY = RetryPolicy(maximum_attempts=5)
 
 
@@ -52,12 +56,22 @@ class InitiativeWorkflow:
         return self.position()
 
     @workflow.update
-    async def tool_call(self, call: ToolCall) -> ToolCallAnswer:
+    async def tool_call(self, call: ToolCall) -> HandoffAnswer:
+        """handoff: check.py for the step on the desk, as an activity, and its typed answer."""
         self._tool_calls += 1
-        return ToolCallAnswer(status=ToolCallStatusType.RECEIVED)
+        run = await workflow.execute_activity(
+            ActivityNameType.RUN_STEP_CHECK.value,
+            StepCheckRequest(initiative=self._input, step=call.step),
+            result_type=CheckRun,
+            start_to_close_timeout=_CHECK_TIMEOUT,
+            retry_policy=_RETRY,
+        )
+        return handoff_answer(call.initiative, call.step, call.handoff_path, run)
 
     @tool_call.validator
     def validate_tool_call(self, call: ToolCall) -> None:
+        if call.tool != "handoff":
+            raise ValueError(f"{call.tool} is not a tool this workflow answers")
         if call.initiative != self._input.initiative:
             raise ValueError(f"the call names {call.initiative}, not {self._input.initiative}")
         if self._state is WorkflowStateType.STOPPED:

@@ -76,3 +76,12 @@ def write_full_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     write_github_settings(directory, monkeypatch)
     write_desk_settings(directory, monkeypatch)
     write_temporal_settings(monkeypatch)
+    write_mcp_and_programme_settings(directory, monkeypatch)
+
+
+def write_mcp_and_programme_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    token_file = directory / "connector-token"
+    token_file.write_text("unit-test-connector-token\n", encoding="utf-8")
+    monkeypatch.setenv("MCP_CONNECTOR_TOKEN_FILE", str(token_file))
+    monkeypatch.setenv("PROGRAMME_NAME", "mandate-sandbox")
+    monkeypatch.setenv("PROGRAMME_META_REPO", "mandate-sandbox-unit")

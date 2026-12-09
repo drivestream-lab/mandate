@@ -8,6 +8,8 @@ no auto-binding: a service no module binds cannot be built by accident.
 from injector import Injector
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.handoff.handoff_service import HandoffService
+from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.business_services.operator.trigger_record_service import TriggerRecordService
@@ -15,9 +17,11 @@ from src.configs.app_settings import AppSettings
 from src.configs.base_settings import BaseSettings
 from src.configs.desk_settings import DeskSettings
 from src.configs.github_settings import GitHubSettings
+from src.configs.mcp_settings import McpSettings
 from src.configs.operator_settings import OperatorSettings
 from src.configs.paperclip_settings import PaperclipSettings
 from src.configs.postgres_settings import PostgresSettings
+from src.configs.programme_settings import ProgrammeSettings
 from src.configs.temporal_settings import TemporalSettings
 from src.di.modules.activities_module import ActivitiesModule
 from src.di.modules.business_services_module import BusinessServicesModule
@@ -39,6 +43,8 @@ SETTINGS_TYPES: tuple[type[BaseSettings], ...] = (
     GitHubSettings,
     DeskSettings,
     TemporalSettings,
+    McpSettings,
+    ProgrammeSettings,
 )
 """Every settings class; each is loaded at start, so each secret file is checked at start."""
 
@@ -56,6 +62,8 @@ BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (
     HealthService,
     LedgerService,
     TriggerRecordService,
+    StepCheckService,
+    HandoffService,
 )
 """Started after the infra services; keep in step with BusinessServicesModule."""
 

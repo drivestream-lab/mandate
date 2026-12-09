@@ -44,12 +44,13 @@ run: env-file
 # person runs are in tests/README.md.
 ENV ?= verify
 ENV_FILE = .env.$(ENV)
-DEPLOY_SECRETS = operator-token postgres-app-password
+DEPLOY_SECRETS = operator-token postgres-app-password connector-token
 COMPOSE = docker compose --env-file $(ENV_FILE) -f docker/compose.yml
 # The settings seen from the host: the env file plus the host paths of the secret files.
 HOST_SETTINGS = set -a && . ./$(ENV_FILE) && set +a && \
 	export POSTGRES_PASSWORD_FILE="$$MANDATE_SECRETS_DIR/postgres-app-password" \
 	OPERATOR_TOKEN_FILE="$$MANDATE_SECRETS_DIR/operator-token" \
+	MCP_CONNECTOR_TOKEN_FILE="$$MANDATE_SECRETS_DIR/connector-token" \
 	MANDATE_INGRESS_URL="http://127.0.0.1:$$MANDATE_API_PORT" \
 	MANDATE_OPERATOR_TOKEN_FILE="$$MANDATE_SECRETS_DIR/operator-token" &&
 

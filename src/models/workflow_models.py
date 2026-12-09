@@ -12,6 +12,7 @@ class ActivityNameType(StrEnum):
     """Every activity a workflow calls, by name; the worker registers each (registry test)."""
 
     RECORD_OPERATOR_TRIGGER = "record_operator_trigger"
+    RUN_STEP_CHECK = "run_step_check"
 
 
 class WorkflowStateType(StrEnum):
@@ -27,10 +28,6 @@ class OperatorTriggerType(StrEnum):
     STOP = "stop"
 
 
-class ToolCallStatusType(StrEnum):
-    RECEIVED = "received"
-
-
 class WorkflowModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -42,6 +39,9 @@ class InitiativeInput(WorkflowModel):
     initiative: str = Field(min_length=1)
     pin: str = Field(min_length=1, description="The pin tag and commit the initiative runs on")
     paperclip_build: str = Field(min_length=1)
+    owner: str = Field(min_length=1, description="The GitHub owner of the programme repos")
+    meta_repo: str = Field(min_length=1)
+    base_branch: str = Field(min_length=1)
 
 
 class ToolCall(WorkflowModel):
@@ -50,13 +50,17 @@ class ToolCall(WorkflowModel):
     tool: str = Field(min_length=1)
     initiative: str = Field(min_length=1)
     step: str = Field(min_length=1)
+    handoff_path: str | None = None
     agent_id: str | None = None
     issue_id: str | None = None
     run_id: str | None = None
 
 
-class ToolCallAnswer(WorkflowModel):
-    status: ToolCallStatusType
+class StepCheckRequest(WorkflowModel):
+    """What the check activity runs: check.py for the step on the initiative's desk."""
+
+    initiative: InitiativeInput
+    step: str = Field(min_length=1)
 
 
 class OperatorTrigger(WorkflowModel):

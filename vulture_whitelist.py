@@ -18,6 +18,7 @@ _.author_agent_id
 _.author_type
 _.author_user_id
 _.bindings
+_.BLOCK
 _.BLOCKED
 _.blocking
 _.catalog_entry_id
@@ -45,6 +46,8 @@ _.evidence
 _.first_of_programme
 _.GATE
 _.gate_class
+_.gateway_policy
+_.gateway_session_id
 _.hiring_manifest_hash
 _.identifier
 _.IN_PROGRESS
@@ -65,8 +68,8 @@ _.n_max
 _.number
 _.of
 _.on_exhausted
-_.OPTIONAL
 _.optional
+_.OPTIONAL
 _.ORCHESTRATED
 _.original_path
 _.owner
@@ -80,6 +83,7 @@ _.provider
 _.reason
 _.REJECTED
 _.reports_to
+_.REQUIRE_APPROVAL
 _.RESTORE
 _.RESUME
 _.REVISION_REQUESTED

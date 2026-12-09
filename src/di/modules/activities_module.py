@@ -2,9 +2,11 @@
 
 from injector import Binder, Module, singleton
 
+from src.activities.handoff_activities import HandoffActivities
 from src.activities.operator_activities import OperatorActivities
 
 
 class ActivitiesModule(Module):
     def configure(self, binder: Binder) -> None:
         binder.bind(OperatorActivities, scope=singleton)
+        binder.bind(HandoffActivities, scope=singleton)

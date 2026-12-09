@@ -16,6 +16,7 @@ x-mandate: &mandate
     POSTGRES_HOST: host.docker.internal
     POSTGRES_PASSWORD_FILE: /run/secrets/postgres-app-password
     OPERATOR_TOKEN_FILE: /run/secrets/operator-token
+    MCP_CONNECTOR_TOKEN_FILE: /run/secrets/connector-token
     PAPERCLIP_HOST: host.docker.internal
     PAPERCLIP_BOARD_KEY_FILE: /run/secrets/paperclip-board-key
     GITHUB_FORGE_APP_DIR: /run/secrets/github-forge-app
@@ -31,6 +32,7 @@ x-mandate: &mandate
   secrets:
     - operator-token
     - postgres-app-password
+    - connector-token
     - paperclip-board-key
     - github-forge-app
     - github-gate-app
@@ -74,6 +76,8 @@ secrets:
     file: ${MANDATE_SECRETS_DIR:?set in .env}/operator-token
   postgres-app-password:
     file: ${MANDATE_SECRETS_DIR}/postgres-app-password
+  connector-token:
+    file: ${MANDATE_SECRETS_DIR}/connector-token
   paperclip-board-key:
     file: ${PAPERCLIP_BOARD_KEY_FILE:?set in the env file}
   # Each App's directory (id, installation id, private key); only Mandate's containers mount them.

@@ -1,16 +1,22 @@
 """create_app(): the API process's FastAPI app, wired through the one container."""
 
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from mcp.server.fastmcp import FastMCP
 
 from src.api.health.health_router import router as health_router
+from src.api.mcp.connector_guard import ConnectorGuard
+from src.api.mcp.mcp_server import build_mcp_server
+from src.business_services.handoff.handoff_service import HandoffService
+from src.configs.mcp_settings import McpSettings
 from src.di.dependency_container import (
     close_all_services,
     configure_container,
     initialize_all_services,
+    provide_service,
 )
 from src.exceptions.app_exceptions import BaseAppException
 from src.logging import get_logger
@@ -21,15 +27,19 @@ from src.models.error_models import ErrorBody, ErrorResponse
 logger = get_logger()
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    with logging_context():
-        await initialize_all_services()
-        logger.info("Mandate API started")
-    yield
-    with logging_context():
-        await close_all_services()
-        logger.info("Mandate API stopped")
+def _lifespan(mcp_server: FastMCP) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        with logging_context():
+            await initialize_all_services()
+            logger.info("Mandate API started")
+        async with mcp_server.session_manager.run():
+            yield
+        with logging_context():
+            await close_all_services()
+            logger.info("Mandate API stopped")
+
+    return lifespan
 
 
 async def _app_exception_handler(request: Request, error: Exception) -> JSONResponse:
@@ -45,7 +55,13 @@ def create_app() -> FastAPI:
     """Load settings and build the container (failing fast on a missing secret), then the app."""
     setup_logging()
     configure_container()
-    app = FastAPI(title="Mandate", lifespan=lifespan, docs_url=None, redoc_url=None)
+    mcp_settings = McpSettings.get_instance()
+    mcp_server = build_mcp_server(provide_service(HandoffService), mcp_settings)
+    mcp_app = mcp_server.streamable_http_app()
+    app = FastAPI(title="Mandate", lifespan=_lifespan(mcp_server), docs_url=None, redoc_url=None)
     app.add_exception_handler(BaseAppException, _app_exception_handler)
     app.include_router(health_router)
+    # Last: everything FastAPI does not route (that is, /mcp) goes to the MCP server, behind the
+    # connector's bearer token.
+    app.mount("/", ConnectorGuard(mcp_app, mcp_settings.connector_token().get_secret_value()))
     return app

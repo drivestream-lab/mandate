@@ -2,6 +2,8 @@
 
 from injector import Binder, Module, singleton
 
+from src.business_services.handoff.handoff_service import HandoffService
+from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.business_services.operator.trigger_record_service import TriggerRecordService
@@ -12,3 +14,5 @@ class BusinessServicesModule(Module):
         binder.bind(HealthService, scope=singleton)
         binder.bind(LedgerService, scope=singleton)
         binder.bind(TriggerRecordService, scope=singleton)
+        binder.bind(StepCheckService, scope=singleton)
+        binder.bind(HandoffService, scope=singleton)

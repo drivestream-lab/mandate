@@ -1,11 +1,13 @@
-"""The initiative workflow on the existing Temporal server (ADR-003). TEMPORAL_* from .env.verify.
+"""The initiative workflow on the existing Temporal server (ADR-003). Settings from .env.verify.
 
 Each test runs its own worker on a unique task queue in the configured namespace and terminates
-its workflow at the end. The trigger that is recorded needs the ledger database (POSTGRES_*).
+its workflow at the end. A handoff runs the pinned check.py on a desk of the sandbox meta repo
+(read App, nothing pushed). The trigger that is recorded needs the ledger database (POSTGRES_*).
 """
 
 import uuid
 from collections.abc import AsyncGenerator
+from pathlib import Path
 
 import pytest
 from temporalio.worker import Worker
@@ -28,10 +30,11 @@ from src.models.workflow_models import (
     OperatorTrigger,
     OperatorTriggerType,
     ToolCall,
-    ToolCallStatusType,
     WorkflowStateType,
 )
+from src.models.tool_models import HandoffRefusalType, HandoffStatusType
 from src.workflows.workflow_registry import WORKFLOWS
+from tests._helpers.live_handoff import live_handoff
 
 _PROGRAMME = "mandate-sandbox"
 
@@ -53,6 +56,9 @@ def _initiative() -> InitiativeInput:
         initiative=f"INIT-TEMPORAL-{uuid.uuid4().hex[:6].upper()}",
         pin="v3.0.0-rc.7@7a1dd09",
         paperclip_build=PINNED_PAPERCLIP_COMMIT,
+        owner="drivestream-lab",
+        meta_repo="mandate-sandbox-meta",
+        base_branch="develop",
     )
 
 
@@ -63,17 +69,26 @@ async def _terminate(temporal: TemporalClientService, initiative: InitiativeInpu
     await handle.terminate(reason="integration test cleanup")
 
 
-async def test_a_tool_call_starts_the_workflow_by_update_with_start(
-    temporal: TemporalClientService,
+async def test_a_handoff_starts_the_workflow_and_is_answered_by_check_py(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     initiative = _initiative()
-    async with Worker(temporal.client, task_queue=temporal.task_queue, workflows=list(WORKFLOWS)):
+    async with live_handoff(tmp_path, monkeypatch) as temporal:
         try:
-            call = ToolCall(tool="handoff", initiative=initiative.initiative, step="write-outline")
+            call = ToolCall(
+                tool="handoff",
+                initiative=initiative.initiative,
+                step="write-outline",
+                handoff_path=f"docs/outline/{initiative.initiative}.md",
+            )
             answer = await temporal.send_tool_call(initiative, call)
-            assert answer.status is ToolCallStatusType.RECEIVED
-            again = await temporal.send_tool_call(initiative, call)
-            assert again.status is ToolCallStatusType.RECEIVED
+            assert answer.status is HandoffStatusType.REFUSED
+            assert answer.refusal is HandoffRefusalType.CHECK_FAILED
+            assert answer.findings, "a refusal carries check.py's findings"
+            unknown = await temporal.send_tool_call(
+                initiative, call.model_copy(update={"step": "no-such-step"})
+            )
+            assert unknown.refusal is HandoffRefusalType.UNKNOWN_STEP
             position = await temporal.position(_PROGRAMME, initiative.initiative)
             assert position.state is WorkflowStateType.RUNNING
             assert position.tool_calls == 2

@@ -22,12 +22,12 @@ from temporalio.service import RPCError
 from src.configs.temporal_settings import TemporalSettings
 from src.engine.workflow_rules import initiative_workflow_id
 from src.infra_services.base_infra_service import BaseInfraService
+from src.models.tool_models import HandoffAnswer
 from src.models.workflow_models import (
     InitiativeInput,
     InitiativePosition,
     OperatorTrigger,
     ToolCall,
-    ToolCallAnswer,
 )
 from src.workflows.initiative_workflow import InitiativeWorkflow
 
@@ -82,7 +82,7 @@ class TemporalClientService(BaseInfraService):
             id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
         )
 
-    async def send_tool_call(self, initiative: InitiativeInput, call: ToolCall) -> ToolCallAnswer:
+    async def send_tool_call(self, initiative: InitiativeInput, call: ToolCall) -> HandoffAnswer:
         """The tool call as an update-with-start: the workflow starts on first use."""
         start = WithStartWorkflowOperation(
             InitiativeWorkflow.run,
