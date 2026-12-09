@@ -14,8 +14,8 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 | Phase | Wave | Status |
 | --- | --- | --- |
 | 0 | G-1 Clear the decks | Done |
-| 1 | G0 Proofs on rc.7 | Exit met (KD, 9 Dec 2026); verify and PR |
-| 2 | G1 Documents | Next |
+| 1 | G0 Proofs on rc.7 | Done (#98) |
+| 2 | G1 Documents | In progress |
 | 3 | G2 Foundation | Not started |
 | 4 | G3 Hiring | Not started |
 | 5 | G4 Intake, handoff, ask and routing | Not started |
@@ -79,24 +79,24 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - ~~The rc.7 spec lane runs into `mandate-sandbox-svc` up to its gate and merge~~
 
 - [x] Learnings recorded in `docs/plan/g0-learnings.md`; plan re-planned in place (D3, D5, D21 revised; D23 to D26 added; C1 to C9; waves G2 to G6)
-- [x] **Exit:** the PM lane walked to a PRD PR raised by the forge App, and KD has seen each PoC (KD, 9 Dec 2026); the gate mechanics are G5's
-- [ ] Phase verify by nikd10x, then one PR
+- [x] **Exit:** the PM lane walked to a PRD PR raised by the forge App, and KD has seen each PoC (KD, 9 Dec 2026); the gate mechanics are G5's (#98)
+- [x] Phase verify by nikd10x, then one PR (#98, merged 9 Dec 2026)
 
 ## Phase 2: G1 Documents
 
 **G1-01 ADR set** (numbered in this order and written to agree with each other; never deprecated, only edited in place or deleted and rewritten)
-- [ ] ADR-001 Code structure and layering (python-services-rules v0.5.12, two entry points, `workflows/` and `activities/` layering, purpose names)
-- [ ] ADR-002 The trust layer on native Paperclip
-- [ ] ADR-003 Temporal as conductor (tool calls as Updates inside the gateway timeout, async forge and gate visits, timers)
-- [ ] ADR-004 Mandate as an MCP server, and agent tool access (connector gateway, tool profiles per role, a policy per tool, read-only GitHub through `github-mcp-server`; no plugin)
-- [ ] ADR-005 Secrets and identities, including the App roles
-- [ ] ADR-006 Repos, branches, desks per initiative, the issue tree per initiative (D26) and what Mandate governs
-- [ ] ADR-007 The handoff, `ask`, and publishing by App (forge paths from the pin, person-authorised forge actions)
-- [ ] ADR-008 Gates, attestation and merge
-- [ ] ADR-009 Hiring, rights, effective tool-profile checks and persona overrides
-- [ ] ADR-010 Policy, escalation and the org ceiling (gateway approvals, trust-rule guard, timers, the pin check on a person's answer)
-- [ ] ADR-011 The ledger and the database
-- [ ] ADR-012 Testing with real agents (confirmable journey briefs)
+- [x] ADR-001 Code structure and layering (python-services-rules v0.5.12, two entry points, `workflows/` and `activities/` layering, purpose names)
+- [x] ADR-002 The trust layer on native Paperclip
+- [x] ADR-003 Temporal as conductor (tool calls as Updates inside the gateway timeout, async forge and gate visits, timers)
+- [x] ADR-004 Mandate as an MCP server, and agent tool access (connector gateway, tool profiles per role, a policy per tool, read-only GitHub through `github-mcp-server`; no plugin)
+- [x] ADR-005 Secrets and identities, including the App roles
+- [x] ADR-006 Repos, branches, desks per initiative, the issue tree per initiative (D26) and what Mandate governs
+- [x] ADR-007 The handoff, `ask`, and publishing by App (forge paths from the pin, person-authorised forge actions)
+- [x] ADR-008 Gates, attestation and merge
+- [x] ADR-009 Hiring, rights, effective tool-profile checks and persona overrides
+- [x] ADR-010 Policy, escalation and the org ceiling (gateway approvals, trust-rule guard, timers, the pin check on a person's answer)
+- [x] ADR-011 The ledger and the database
+- [x] ADR-012 Testing with real agents (confirmable journey briefs)
 
 **G1-02 PRDs**
 - [ ] Rewrite the engineering PRD to the components C1 to C9

@@ -1,0 +1,55 @@
+# ADR-006: Repos, branches, desks, the issue tree, and what Mandate governs
+
+- Date: 9 Dec 2026
+- Plan: section 5, D26; components C2, C4, C7
+- Learnings: E1, E2, E3, G1, J1 to J3
+
+## Context
+
+G-1 removed `mandate-control-tower`, `mandate-verify` and `mandate-meta`; the documents now live in `mandate`. One shared checkout broke as soon as two initiatives ran (G1). On INIT-MANDATE-902 the Paperclip trail was flat: 15 of 29 issues were top-level (J1). Paperclip has a native issue tree with subtree listing and tree holds (J2), but agents may nest only 2 levels (J3). The native task watchdog re-wakes a subtree at rest (E1) but cannot assign a person or fire on time (E2).
+
+## Decision
+
+**Repos.**
+
+| Repo | Holds | Governed by Mandate |
+| --- | --- | --- |
+| `mandate` | The service, its specification, plan and vision | No, until programme two. Built by two human accounts, one PR per phase, merged by the other user; no branch rules while building (plan section 5) |
+| Programme repos (for the sandbox, `mandate-sandbox-meta` and `mandate-sandbox-svc`) | The programme's work, created through Launchpad | Yes |
+
+**Branches.** The pin's branch roles apply unchanged: `develop` is the integration branch and `main` the release branch; work branches are `{kind}/{id}`, so an initiative works on `initiative/<id>`. On a governed repo every merge into `develop` or `main` is a gate (ADR-008); nothing else blocks.
+
+**Desks.** Each initiative has a desk: a git worktree per programme repo it touches, at `/desk/<programme>/<id>/<repo>`, on `initiative/<id>`. The initiative workflow is the only writer to its desk (ADR-003). A desk is never reset while a step issue under the initiative is open. Agents' workspaces mount the desk to read and write files; only Mandate's forge commits (ADR-007).
+
+**One issue tree per initiative** (D26), built natively in Paperclip:
+
+```
+programme (the Paperclip company)
+  initiative root issue                  Mandate creates and closes; unassigned
+    lane issue (pm-lane, spec-lane, ...)  Mandate creates and closes; unassigned; names its owner persona; holds the lane facts
+      step issue / gate-visit issue      Mandate opens, assigned to the persona the pin names
+        question / confirmation          created by Mandate's ask tool under the asking step, assigned to the owner
+```
+
+- Mandate creates the tree as the board, which may nest to any depth; agents never create or close initiative, lane or step issues.
+- The lane facts (desk, branch, current step, pull request and gate links) are a block in the lane issue's description that Mandate rewrites on each move.
+- Questions and confirmations go through `ask` (ADR-007), because an agent cannot nest deeper than 2 levels.
+- Paperclip's `descendantOf` listing shows a whole initiative or lane; a tree hold pauses, resumes or cancels one.
+- Mandate closes a lane at its merge and the initiative after its last lane.
+
+**Watching.** Mandate configures Paperclip's native task watchdog on each lane issue, so it watches the lane's subtree and re-wakes a step at rest. Mandate adds no stuck-step classifier. Time-based escalation is Mandate's timers (ADR-003, ADR-010).
+
+## Consequences
+
+- The whole trail of an initiative is one subtree; the ledger keys every entry to its initiative and lane (ADR-011).
+- The native-behaviour suite (ADR-012) proves on the pinned build that `ask` nests a question, a tree hold pauses and resumes a lane, an unassigned lane issue stays quiet, and a lane watchdog does not misfire between steps.
+- The watchdog's reassign tool is refused and its fallback drops the version guard (E3); Mandate does not rely on watchdog reassignment.
+
+## Out of scope
+
+- Gate mechanics (ADR-008); multi-programme work (G11); repo onboarding through Launchpad (G8).
+
+## Open questions
+
+1. **A desk per initiative per repo.** G1 and the plan say one worktree per initiative at `/desk/<programme>/<id>`, which fits the PM lane (meta repo only). The spec lane touches `mandate-sandbox-svc` too. Options: (a) one worktree per repo under the initiative's desk, `/desk/<programme>/<id>/<repo>` (chosen above); (b) one worktree per initiative for the meta repo and a separate desk per lane for each service repo. Recommendation: (a).
+2. **Where the lane facts live.** Options: (a) a block in the lane issue's description (chosen above); (b) a Paperclip issue document. Recommendation: (a), the simplest native place; settle in the G2 native-behaviour suite.
