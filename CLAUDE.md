@@ -8,7 +8,7 @@
 
 1. `.cursor/rules/code-guidelines-index.mdc`, then every rule it lists that applies to the change (at minimum `architecture.mdc`, `strong-typing.mdc`, `python-imports.mdc`, `dependency-injection.mdc`, `repository-pattern.mdc`, `pydantic-schemas.mdc`, `testing-verify-flows.mdc`, `database-migrations.mdc`, `spec-driven-development.mdc`).
 2. `docs/specification/README.md`, then `docs/specification/product/mandate-core.md`.
-3. Your task in `mandate-meta/Implementation-Plan-INIT-MANDATE-001.md` section 9 (clone `drivestream-lab/mandate-meta` beside this repo if it is not there).
+3. Your task in the WorkManifest section (section 14) of the plan in `mandate-meta` (the greenfield plan, mandate-meta PR #21) (clone `drivestream-lab/mandate-meta` beside this repo if it is not there).
 
 Never edit `.cursor/rules/` or `prayog-skills/` here. Rule changes go upstream as pull requests.
 
@@ -75,7 +75,7 @@ The lead is a Claude Code session working the implementation plan wave by wave, 
 
 ### The steps
 
-1. **Rebuild state** from the repos and GitHub, never from memory: the WorkManifest (`mandate-meta` plan section 9), `docs/specification/as-built/requirements.md`, open and merged PRs on `mandate` and `mandate-control-tower` with their statuses and reviews, open `develop-red` issues, and the pinned build-log issue.
+1. **Rebuild state** from the repos and GitHub, never from memory: the WorkManifest (`mandate-meta` plan, the WorkManifest section, 14), `docs/specification/as-built/requirements.md`, open and merged PRs on `mandate` and `mandate-control-tower` with their statuses and reviews, open `develop-red` issues, and the pinned build-log issue.
 2. **Red develop first.** While a runner-opened `develop-red` issue is open, only its fix merges. Start the `verifier` on the issue, then a builder on the fix (`Fixes #N` in the body). The fix needs `Challenger: first` on its head, like any task; then it merges like any task.
 3. **Merge what is ready.** For each open PR into `develop` whose `mandate/build-verified` is green on the current head, run `scripts/swarm/merge_task.sh <repo> <pr>`. It refuses unless the base is `develop`, the head is in the same repo and the runner's status is green on that head, and it merges with the sha pinned. Nothing merges into `main` until KD says so. The runner encodes every review rule, so never merge on any other signal, and never post a status.
 4. **Evidence, then reviews.** For each PR head without them:
