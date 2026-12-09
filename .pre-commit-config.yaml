@@ -1,4 +1,4 @@
-# check and test on every commit (the builder commits locally; the verifier re-runs them on a clean clone).
+# Non-mutating check (check-ci) and test on every commit; drift fails instead of being rewritten (the builder commits locally; the verifier re-runs them on a clean clone).
 # Each target must return a nonzero status if its check fails.
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
@@ -7,9 +7,9 @@ fail_fast: true
 repos:
   - repo: local
     hooks:
-      - id: make-check
-        name: make check
-        entry: make check
+      - id: make-check-ci
+        name: make check-ci
+        entry: make check-ci
         language: system
         pass_filenames: false
         always_run: true

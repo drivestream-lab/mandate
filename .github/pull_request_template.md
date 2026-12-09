@@ -14,7 +14,7 @@
 <!-- make verify-wN -->
 
 ## As-built updated
-- [ ] docs/specification/as-built/implementation-status.md rows updated
+- [ ] docs/specification/as-built/requirements.md rows updated
 
 ## Protected paths
 <!-- none, or the list. The reviewer checks that no test or assertion is weakened -->

@@ -59,7 +59,7 @@ Start here: [`docs/specification/README.md`](docs/specification/README.md)
 | Layer | Entry point | Purpose |
 |-------|-------------|---------|
 | **Product specs** | [`docs/specification/product/`](docs/specification/product/) | What this service does |
-| **As-built** | [`docs/specification/as-built/implementation-status.md`](docs/specification/as-built/implementation-status.md) | Live vs deferred; verification matrix |
+| **As-built** | [`docs/specification/as-built/requirements.md`](docs/specification/as-built/requirements.md) | Live vs deferred; verification matrix |
 | **ADRs** | `docs/specification/adr/` (removed in G-1; rewritten in G1) | Architecture decisions |
 
 Active work: board issue **Spec path** → product initiative spec (from PRD handoff).
