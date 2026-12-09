@@ -62,7 +62,7 @@ GATE_DECIDER_AGENT = {"prd": "def2f2fd-5f37-5c67-a1de-86e7f32e5bd0"}  # Head of 
 DECIDER_MODEL = "claude-haiku-5-5"
 FORGE_STEPS = {
     "write-outline": ["docs/outline/{id}.md"],
-    "write-prd": ["docs/prd/{id}.md", "docs/prd/{id}/"],
+    "write-prd": ["docs/prd/{id}.md", "docs/prd/{id}/", "docs/outline/{id}.md"],
     "run-readiness": ["docs/readiness/{id}/"],
 }
 BASE_BRANCH = "develop"

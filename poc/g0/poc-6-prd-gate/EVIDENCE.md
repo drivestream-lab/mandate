@@ -159,7 +159,11 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
 | MAN-423 | PM | write-prd revise | handoff accepted 08:32:32 | refused (finding 9) |
 | MAN-424 | Product Reviewer | run-readiness round 2 (Q4: MAN-425) | handover no; R9 (Q4 not folded); revise | refused (finding 9) |
 | MAN-426 | PM | write-prd revise | handoff accepted 08:39:40 | refused (finding 9) |
-| MAN-427 | Product Reviewer | run-readiness round 3 | running | |
+| MAN-427 | Product Reviewer | run-readiness round 3 | handover yes; action promote; handoff accepted 08:52:32 | refused (correctly: the PRD was still uncommitted); then `1fd67a2` catch-up (PRD and readiness, after the fix) |
+| MAN-430 | PM | write-prd promote (candidates and outline dropped, `drop-at: promote`) | handoff accepted 08:55:19 | refused (finding 13), then `01d3519` |
+| MAN-431 | Senior PM | prd-pr-action authorisation (`authorization: explicit`) | **hold** 08:57:44: readiness condition 4 (ASM-01 confirmed by the Platform engineer) not met | none |
+| MAN-432 | Tech Lead (owner of mandate-sandbox-svc) | check ASM-01 with GitHub reads | **not confirmed** 08:58:38: no repo code makes the unknown-route 404 (framework default); a `StarletteHTTPException` handler or catch-all route would also touch other errors and 405s; `AuthMiddleware` answers 401 before routing for any non-public path; `GET /health` independent. Confidence medium | none |
+| MAN-433 | PM | write-prd revise: the PRD's kill rule sends the shape back to the PM | running | |
 
 ### Findings from the walk
 
@@ -189,3 +193,20 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
     reviewer to re-ask as a child issue; from then on Q1 to Q4 went natively (MAN-420, 421,
     422, 425). Same root as the PM's PoC 6a override: the skill's chat-only question turn has
     no native owner wake in Paperclip.
+13. **Mandate config bug: write-prd's forge paths missed the outline.** The pin's promote drops
+    the outline with the candidates (`write-prd` step 6, `drop-at: promote`); Mandate's
+    `FORGE_STEPS` allowed only `docs/prd/...`, so the promote commit was refused
+    (`paths-outside-step`, fail-closed). Fixed from the pin (the skill beats Mandate's table) and
+    re-queued through `forge_catchup`. G2's router should derive a step's paths from the pin.
+14. **The kill assumption fired again, natively, and the owners held the line.** check.py prd
+    failed on the promoted PRD (`assumption-open-at-gate`: ASM-01 due by the prd gate). The
+    Senior PM held prd-pr-action on readiness's own condition, and the owner of the service
+    found ASM-01 not confirmed with code evidence. No PR was opened on a failing PRD and no gate
+    was attempted. The shape went back to the PM, as the PRD's ASM-01 row says.
+
+### Decision (KD, 9 Dec 2026): PoC 7 dropped
+
+PoC 7 (the spec lane) is dropped. It would reuse the mechanisms this PoC proves (step issues,
+`handoff`, Mandate's forge, the gate child workflow, `sign_gate`), and the spec lane becomes the
+first lane the real Mandate walks in G7. The PM lane on INIT-MANDATE-902 is finished through the
+prd gate instead.

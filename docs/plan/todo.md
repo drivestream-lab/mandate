@@ -76,9 +76,8 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] KD answers, and the workflow resumes the right branch (approve proved; the reject branch is left to G5)
 - [ ] KD has seen it
 
-**PoC 7: the spec lane**
-- [ ] The rc.7 spec lane runs into `mandate-sandbox-svc` up to its gate and merge
-- [ ] KD has seen it
+**PoC 7: the spec lane**: Dropped (KD, 9 Dec 2026): same mechanisms as the PM lane; walked first in G7
+- ~~The rc.7 spec lane runs into `mandate-sandbox-svc` up to its gate and merge~~
 
 - [ ] **Exit:** every PoC passes on 3190 and KD has seen each
 
