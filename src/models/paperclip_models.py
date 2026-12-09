@@ -124,6 +124,9 @@ class IssueDraft(PaperclipModel):
     description: str | None = None
     status: IssueStatusType = IssueStatusType.TODO
     assignee_agent_id: str | None = None
+    idempotency_key: str | None = Field(
+        default=None, description="A top-level issue: Paperclip replays the first create"
+    )
 
 
 class Comment(PaperclipModel):

@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.models.initiative_models import InitiativeTree, IntakeBrief, OpenStep
 from src.models.ledger_models import StoredLedgerEntry
 
 
@@ -19,6 +20,9 @@ class ActivityNameType(StrEnum):
     CHECK_PROFILES = "check_profiles"
     CHECK_READINESS = "check_readiness"
     RECORD_READINESS = "record_readiness"
+    OPEN_INITIATIVE = "open_initiative"
+    OPEN_STEP = "open_step"
+    CLOSE_INITIATIVE = "close_initiative"
 
 
 class WorkflowStateType(StrEnum):
@@ -48,6 +52,33 @@ class InitiativeInput(WorkflowModel):
     owner: str = Field(min_length=1, description="The GitHub owner of the programme repos")
     meta_repo: str = Field(min_length=1)
     base_branch: str = Field(min_length=1)
+    intake: IntakeBrief | None = Field(
+        default=None, description="The brief an intake started the initiative with (INT-01)"
+    )
+
+
+class OpenInitiativeRequest(WorkflowModel):
+    """Intake's outward work: the branch, the desk, the root and lane issues (INT-01)."""
+
+    initiative: InitiativeInput
+
+
+class CloseInitiativeRequest(WorkflowModel):
+    """Close the initiative's tree in Paperclip: every open issue under the root is cancelled."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    reason: str = Field(min_length=1)
+
+
+class OpenStepRequest(WorkflowModel):
+    """Open a step of the pin under the lane, for the persona the pin names (RTE-02)."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    node: str = Field(min_length=1)
+    round: int = Field(ge=1)
+    note: str | None = None
 
 
 class ToolCall(WorkflowModel):
@@ -90,6 +121,11 @@ class InitiativePosition(WorkflowModel):
     triggers: list[OperatorTriggerType]
     tool_calls: int
     workflow_version: int
+    tree: InitiativeTree | None = None
+    open_step: OpenStep | None = None
+    steps: list[OpenStep] = Field(
+        default_factory=list[OpenStep], description="Every step opened, in order"
+    )
 
 
 class RecordedTrigger(WorkflowModel):

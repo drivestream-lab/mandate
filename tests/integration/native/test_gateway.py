@@ -19,6 +19,7 @@ import httpx
 import pytest
 from pydantic import JsonValue, TypeAdapter
 
+from src.business_services.handoff.handoff_service import HandoffService
 from src.business_services.hiring.hiring_manifest_service import HiringManifestService
 from src.business_services.hiring.hiring_service import HiringService
 from src.business_services.hiring.tool_access_service import ToolAccessService
@@ -26,6 +27,7 @@ from src.business_services.ledger.ledger_service import LedgerService
 from src.business_services.operator.operator_service import OperatorService
 from src.configs.programme_settings import ProgrammeSettings
 from src.infra_services.paperclip_service import PaperclipError, PaperclipService
+from src.infra_services.temporal_client_service import TemporalClientService
 from src.models.hiring_models import ConnectionKeyType
 from src.models.ledger_models import LedgerEntryType
 from src.models.operator_models import TriggerRequest
@@ -132,7 +134,10 @@ async def test_a_paused_handoff_is_queued_and_ask_first_runs_only_on_approve() -
         tag = uuid.uuid4().hex[:6]
         initiative = f"INIT-NATIVE-{tag.upper()}"
         why = TriggerRequest(operator="mandate-native-check", reason="native gateway check")
-        await operator.trigger(initiative, OperatorTriggerType.START, why)
+        handoff = container.get(HandoffService)
+        await container.get(TemporalClientService).start_initiative(
+            handoff.initiative_input(initiative)
+        )
         paused = await operator.trigger(initiative, OperatorTriggerType.PAUSE, why)
         assert paused.workflow.state is WorkflowStateType.PAUSED
 

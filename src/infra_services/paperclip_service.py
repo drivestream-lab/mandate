@@ -202,6 +202,17 @@ class PaperclipService(BaseInfraService):
             Issue, "POST", f"/issues/{parent_id}/children", self._draft_body(draft)
         )
 
+    async def child_titled(self, parent_id: str, draft: IssueDraft) -> Issue:
+        """The parent's child with the draft's title, created from the draft if there is none:
+        the title is the child's idempotency key (ER-01)."""
+        for child in await self.children(parent_id):
+            if child.title == draft.title:
+                return child
+        return await self.create_child_issue(parent_id, draft)
+
+    async def update_issue_description(self, issue_id: str, description: str) -> Issue:
+        return await self._send(Issue, "PATCH", f"/issues/{issue_id}", {"description": description})
+
     async def issue(self, issue_id: str) -> Issue:
         return await self._get(Issue, f"/issues/{issue_id}")
 
@@ -446,7 +457,9 @@ class PaperclipService(BaseInfraService):
 
     @staticmethod
     def _draft_body(draft: IssueDraft) -> dict[str, str | None]:
-        body: dict[str, str | None] = draft.model_dump(by_alias=True, mode="json")
+        body: dict[str, str | None] = draft.model_dump(
+            by_alias=True, mode="json", exclude_none=True
+        )
         return body
 
     async def _issues(self, params: QueryParams) -> list[Issue]:

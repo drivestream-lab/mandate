@@ -15,6 +15,7 @@ from src.infra_services.temporal_client_service import (
     InitiativeUpdateRefusedError,
     TemporalClientService,
 )
+from src.models.initiative_models import IntakeBrief
 from src.models.tool_models import (
     CallerContext,
     Finding,
@@ -34,7 +35,9 @@ class HandoffService(BaseBusinessService):
         self._programme = ProgrammeSettings.get_instance()
         self._owner = GitHubSettings.get_instance().owner
 
-    def initiative_input(self, initiative: str) -> InitiativeInput:
+    def initiative_input(
+        self, initiative: str, intake: IntakeBrief | None = None
+    ) -> InitiativeInput:
         return InitiativeInput(
             programme=self._programme.name,
             initiative=initiative,
@@ -43,6 +46,7 @@ class HandoffService(BaseBusinessService):
             owner=self._owner,
             meta_repo=self._programme.meta_repo,
             base_branch=self._programme.base_branch,
+            intake=intake,
         )
 
     async def handoff(

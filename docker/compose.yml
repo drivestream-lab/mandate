@@ -24,7 +24,13 @@ x-mandate: &mandate
     GITHUB_READ_APP_DIR: /run/secrets/github-read-app
     GITHUB_HELD_APP_DIR: /run/secrets/github-held-app
     DESK_ROOT: /desk
+    DESK_AGENT_ROOT: /desk
+    # The agents' user has no account in the image; git and Python need a writable home.
+    HOME: /tmp
     TEMPORAL_HOST: host.docker.internal
+  # The desks are Paperclip's desk volume, at the same path in both, so the agents work on the
+  # worktrees Mandate prepares; Mandate runs as the agents' user, so both may write them.
+  user: ${DESK_OWNER:?set in the env file}
   volumes:
     - desks:/desk
   extra_hosts:
@@ -67,9 +73,11 @@ services:
     restart: "no"
 
 volumes:
-  # The desks; Paperclip's agents mount it too from G3 (ADR-006).
+  # The desks: Paperclip's own desk volume, which its agents mount at /desk (ADR-006). It exists
+  # with Paperclip; Mandate never creates it.
   desks:
-    name: mandate-${MANDATE_ENV}-desks
+    name: ${DESK_VOLUME:?set in the env file}
+    external: true
 
 secrets:
   operator-token:

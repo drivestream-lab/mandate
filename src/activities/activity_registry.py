@@ -8,6 +8,7 @@ from injector import Injector
 
 from src.activities.handoff_activities import HandoffActivities
 from src.activities.hiring_activities import HiringActivities
+from src.activities.intake_activities import IntakeActivities
 from src.models.hiring_models import (
     HireReport,
     ProfileCheckReport,
@@ -16,9 +17,13 @@ from src.models.hiring_models import (
 )
 from src.activities.operator_activities import OperatorActivities
 from src.models.desk_models import CheckRun
+from src.models.initiative_models import InitiativeOpening, OpenStep
 from src.models.workflow_models import (
     ActivityNameType,
+    CloseInitiativeRequest,
     HireStepRequest,
+    OpenInitiativeRequest,
+    OpenStepRequest,
     ProgrammeInput,
     ProgrammeTriggerRecord,
     ReadinessRecord,
@@ -36,6 +41,9 @@ type ActivityHandler = (
     | Callable[[HireStepRequest], Awaitable[ProfileCheckReport]]
     | Callable[[HireStepRequest], Awaitable[ReadinessReport]]
     | Callable[[ReadinessRecord], Awaitable[RecordedTrigger]]
+    | Callable[[OpenInitiativeRequest], Awaitable[InitiativeOpening]]
+    | Callable[[OpenStepRequest], Awaitable[OpenStep]]
+    | Callable[[CloseInitiativeRequest], Awaitable[None]]
 )
 
 
@@ -43,6 +51,7 @@ def activity_handlers(container: Injector) -> dict[ActivityNameType, ActivityHan
     operator = container.get(OperatorActivities)
     handoff = container.get(HandoffActivities)
     hiring = container.get(HiringActivities)
+    intake = container.get(IntakeActivities)
     return {
         ActivityNameType.RECORD_OPERATOR_TRIGGER: operator.record_operator_trigger,
         ActivityNameType.RUN_STEP_CHECK: handoff.run_step_check,
@@ -52,4 +61,7 @@ def activity_handlers(container: Injector) -> dict[ActivityNameType, ActivityHan
         ActivityNameType.CHECK_PROFILES: hiring.check_profiles,
         ActivityNameType.CHECK_READINESS: hiring.check_readiness,
         ActivityNameType.RECORD_READINESS: hiring.record_readiness,
+        ActivityNameType.OPEN_INITIATIVE: intake.open_initiative,
+        ActivityNameType.OPEN_STEP: intake.open_step,
+        ActivityNameType.CLOSE_INITIATIVE: intake.close_initiative,
     }

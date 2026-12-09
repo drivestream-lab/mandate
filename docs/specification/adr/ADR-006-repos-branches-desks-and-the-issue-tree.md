@@ -19,7 +19,7 @@ G-1 removed `mandate-control-tower`, `mandate-verify` and `mandate-meta`; the do
 
 **Branches.** The pin's branch roles apply unchanged: `develop` is the integration branch and `main` the release branch; work branches are `{kind}/{id}`, so an initiative works on `initiative/<id>`. On a governed repo every merge into `develop` or `main` is a gate (ADR-008); nothing else blocks.
 
-**Desks.** Each initiative has a desk: a git worktree per programme repo it touches, at `/desk/<programme>/<id>/<repo>`, on `initiative/<id>`. The initiative workflow is the only writer to its desk (ADR-003). A desk is never reset while a step issue under the initiative is open. Agents' workspaces mount the desk to read and write files; only Mandate's forge commits (ADR-007).
+**Desks.** Each initiative has a desk: a git worktree per programme repo it touches, at `/desk/<programme>/<id>/<repo>`, on `initiative/<id>`. The initiative workflow is the only writer to its desk (ADR-003). A desk is never reset while a step issue under the initiative is open. Agents' workspaces mount the desk to read and write files; only Mandate's forge commits (ADR-007). The desks live on Paperclip's own desk volume, mounted at `/desk` in Paperclip and in Mandate's containers, and Mandate's containers run as the agents' user, so the path an agent is given is the path Mandate prepared and both may write it (G4-01, `DESK_VOLUME`, `DESK_OWNER`).
 
 **One issue tree per initiative** (D26), built natively in Paperclip:
 
@@ -38,6 +38,8 @@ programme (the Paperclip company)
 - Mandate closes a lane at its merge and the initiative after its last lane.
 
 **Watching: a watchdog per step** (KD, 9 Dec 2026). Mandate configures Paperclip's native task watchdog on each step issue as it opens the step, and ends it as it finishes the step (on the accepted handoff), before the step goes done. The watchdog does not fire while the step's run is live; it fires once when the step stalls at rest (its run ended, the step neither finished nor blocked) and re-wakes it. A lane watchdog would watch steps that are already finished and fire between steps; and Paperclip's watchdog also reviews an issue that goes done, so a watchdog left on a finished step costs a review run. Mandate adds no stuck-step classifier. Time-based escalation is Mandate's timers (ADR-003, ADR-010).
+
+**Intake (G4-01).** A brief sent to `POST /api/v1/initiatives` names its initiative by the programme's prefix and the brief's digest, so the same brief is the same initiative. The workflow then creates the branch with the forge App, prepares the desk, creates the root issue (Paperclip's idempotency key), the lane issue (unassigned, with the facts block) and the pin entrypoint's first step, assigned to the persona that holds its skill. Child issues are found by title before they are made. Stopping the initiative cancels the tree with Paperclip's cancel hold.
 
 **Settled (KD, 9 Dec 2026).** One worktree per repo under the initiative's desk, `/desk/<programme>/<id>/<repo>`, because the spec lane touches the service repo. The lane facts are a block in the lane issue's description, checked in the G2 native-behaviour suite.
 

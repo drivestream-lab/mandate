@@ -168,7 +168,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify`.
 
 - [x] G4-05a The pin at runtime (RTE-01; KD, 9 Dec 2026, built first because intake opens the pin's entrypoint): `workflow.yaml` and `delivery-contract.yaml` vendored with `pin.lock`, loaded and checked with the hiring manifest at start
-- [ ] G4-01 Intake, through the start trigger (INT-01, INT-02, OPS-03)
+- [x] G4-01 Intake, through the start trigger (INT-01, INT-02, OPS-03)
 - [ ] G4-02 The ask tool (HND-02, HND-05)
 - [ ] G4-03 The handoff, end to end (HND-01, HND-02, HND-03, LED-02)
 - [ ] G4-04 Authorisation and the pull request at open_pr nodes (HND-02, HND-04)

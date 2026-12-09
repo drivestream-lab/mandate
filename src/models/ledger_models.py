@@ -21,6 +21,9 @@ class LedgerEntryType(StrEnum):
     MODEL_CHECKED = "model-checked"
     READINESS_RECORDED = "readiness-recorded"
     QUESTION_ASKED = "question-asked"
+    INITIATIVE_OPENED = "initiative-opened"
+    STEP_OPENED = "step-opened"
+    INITIATIVE_CLOSED = "initiative-closed"
 
 
 class VersionStamp(BaseModel):

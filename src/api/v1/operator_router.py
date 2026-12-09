@@ -11,6 +11,7 @@ from src.business_services.operator.operator_service import OperatorService
 from src.exceptions.app_exceptions import UnauthorizedError
 from src.models.operator_models import (
     InitiativePositionView,
+    IntakeRequest,
     ProgrammeReadinessView,
     TriggerRequest,
 )
@@ -25,6 +26,14 @@ async def require_operator(
 
 
 router = APIRouter(prefix="/api/v1", tags=["operator"], dependencies=[Depends(require_operator)])
+
+
+@router.post("/initiatives")
+async def start_intake(
+    request: IntakeRequest, service: OperatorService = Depends(get_operator_service)
+) -> InitiativePositionView:
+    """The start trigger: the brief becomes an initiative (INT-01); the same brief, the same one."""
+    return await service.intake(request)
 
 
 @router.post("/initiatives/{initiative}/{trigger}")

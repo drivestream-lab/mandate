@@ -12,8 +12,8 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | HIR-04 | G3 | implemented | G2-10, G3-04: tests/integration/test_github_front.py; tests/integration/hiring/test_tool_access.py (the GitHub connection holds read tools only, and a block policy refuses every write) |
 | HIR-05 | G3 | implemented | G3-05: tests/unit/test_profile_rules.py; tests/integration/hiring/test_profile_checks.py (run on 3190, 9 Dec 2026: a foreign profile bound to the coordinator found in its effective profile, unbound and recorded) |
 | HIR-06 | G3 | implemented | G3-06: tests/unit/test_app_check_rules.py; tests/integration/hiring/test_readiness.py (run on 3190 with agent runs, 9 Dec 2026: a model-check run succeeded for each of the ten agents; the four Apps installed on both sandbox repos with their roles' permissions; a passed check is kept in the ledger). G3-08: tests/verify/hiring/test_hiring_scenario.py (black box through the ingress, judged by the API and Paperclip; passed on 3190, 9 Dec 2026) |
-| INT-01 | G4 | not started | |
-| INT-02 | G4 | not started | |
+| INT-01 | G4 | live-verified | G4-01: tests/verify/test_operator_ingress_scenario.py (a brief through POST /api/v1/initiatives opens the root, the unassigned lane issue with its facts and write-outline for the product-manager; the same brief names the same initiative; stop cancels the tree; make verify with agent runs, 9 Dec 2026) |
+| INT-02 | G4 | live-verified | G4-01: tests/verify/test_operator_ingress_scenario.py (a brief through POST /api/v1/initiatives opens the root, the unassigned lane issue with its facts and write-outline for the product-manager; the same brief names the same initiative; stop cancels the tree; make verify with agent runs, 9 Dec 2026) |
 | HND-01 | G4 | not started | |
 | HND-02 | G4 | not started | |
 | HND-03 | G4 | not started | |
@@ -41,7 +41,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | LED-03 | G2 | live-verified | G2-02: tests/unit/test_ledger_chain.py; tests/integration/test_ledger_database.py and test_initiative_workflow.py (make verify, 9 Dec 2026) |
 | OPS-01 | G2 | live-verified | G2-13: tests/unit/test_operator_ingress.py; tests/verify/test_operator_ingress_scenario.py (make verify, 9 Dec 2026) |
 | OPS-02 | G2 | live-verified | G2-13: tests/verify/test_operator_ingress_scenario.py (the workflow position and its ledger entries, make verify, 9 Dec 2026) |
-| OPS-03 | G4 | not started | |
+| OPS-03 | G4 | live-verified | G4-01: tests/verify/test_operator_ingress_scenario.py (a brief through POST /api/v1/initiatives opens the root, the unassigned lane issue with its facts and write-outline for the product-manager; the same brief names the same initiative; stop cancels the tree; make verify with agent runs, 9 Dec 2026) |
 
 ## Native-behaviour checks (G2-11, ADR-012)
 
