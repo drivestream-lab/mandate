@@ -37,6 +37,8 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 - the declared deliverable kind per step (a file, a decision comment, or none), so a decision-only step can finish (F3);
 - tool use specific to a role, such as the decider's `sign_gate` and the authoriser's `authorise` (ADR-007).
 
+- in the PRD lane (KD, 9 Dec 2026, after the first G4-07 walk): the product-manager's write-prd outcome follows the latest readiness report's recommendation (`promote` gives `promoted`; a rival only on the owner's choice), and the product-reviewer records a candidate decision its owner has not made as a finding in the manifest's top-level `pending_decisions` and hands off `findings`, instead of blocking. Both stay within the pin's outcomes (`overrides/prd-writer.md`, `overrides/readiness-reviewer.md`).
+
 Overrides are applied through Paperclip's instruction-bundle API with a base hash, so a concurrent edit is refused. Each applied override is recorded with the persona's hash before and after. The pin itself is never edited.
 
 **Settled (KD, 9 Dec 2026).** The hiring manifest is a YAML file per pin version in the `mandate` repo (`config/pins/v3.0.0-rc.7/hiring.yaml`), loaded at start-up. It belongs to the pin version, not to a programme, and programme overrides stay out of the meta repo. No persona holds `canAssignTasks` or `interactions.canAssignTasksToAgents`: the G3 proof (9 Dec 2026, `tests/integration/native/test_nested_ask.py`) showed an asker without them nests a question at depth 4 through `ask` and blocks its step on it. Askers hold the `ask` tool instead.

@@ -116,6 +116,7 @@ Not proved in G0, moved to G5 (KD, 9 Dec 2026): the gate App's drop, attestation
 | K4 | An asker with no `canAssignTasks` nests a question at depth 4 through `ask` and blocks its step on it; no persona needs assign rights. | `tests/integration/native/test_nested_ask.py` |
 | K5 | AI connections are company-scoped and need a person's login, so hiring converges the configured company; it does not create one. A model check is a real run (about 30 s for ten agents in parallel). | G3-03, G3-06 |
 | K6 | A tree hold can answer 500 while a run in the tree is closing; a retry a few seconds later succeeds. | native check cleanup |
+| K7 | **The pin's readiness check and handoff deadlock on unasked rival decisions.** The run-readiness skill's manifest example puts `pending_decisions` inside a candidate, but `readiness_lint.py` reads it only at the top level, so a rival's owner decisions stay "unasked" however they are asked; the reviewer cannot hand off, and only write-prd (after a handoff) can fold them in. The lint also requires a rival whenever one candidate is handover yes and the red team was not skipped. Mandate's declared overrides break the circle within the pin's outcomes: top-level `pending_decisions`, recommend `revise`, hand off `findings`; the rival-or-promote choice is asked of the owner, and write-prd hands off `promoted` on a `promote` recommendation (KD, 9 Dec 2026). | INIT-MANDATE-3C180C, MAN-674; `readiness_lint.py` at 7a1dd09; worth an upstream issue |
 
 ## 3. Impact on the plan
 

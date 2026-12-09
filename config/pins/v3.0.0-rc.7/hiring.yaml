@@ -67,6 +67,7 @@ personas:
     asks: true
     tools: {mandate: [handoff, ask], github_reads: true}
     persona_file: personas/product-manager.md
+    overrides: [overrides/prd-writer.md]
   product-reviewer:
     title: Product Reviewer
     paperclip_role: pm
@@ -79,6 +80,7 @@ personas:
     asks: true
     tools: {mandate: [handoff, ask]}
     persona_file: personas/product-reviewer.md
+    overrides: [overrides/readiness-reviewer.md]
   architect:
     title: Architect
     paperclip_role: general

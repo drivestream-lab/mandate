@@ -31,7 +31,19 @@ def test_overrides_come_last_and_in_order(loaded: LoadedManifest) -> None:
 
 
 def test_a_persona_without_own_overrides_gets_the_shared_ones(loaded: LoadedManifest) -> None:
-    text = instructions_for(loaded, "product-manager")
+    text = instructions_for(loaded, "engineer")
     assert "# Mandate's overrides" in text
     assert "## Answering as an owner" not in text
-    assert content_hash(text) == content_hash(instructions_for(loaded, "product-manager"))
+    assert content_hash(text) == content_hash(instructions_for(loaded, "engineer"))
+
+
+@pytest.mark.req("HIR-02")
+def test_the_prd_lane_overrides_reach_only_their_personas(loaded: LoadedManifest) -> None:
+    writer = instructions_for(loaded, "product-manager")
+    reviewer = instructions_for(loaded, "product-reviewer")
+    assert writer.index("# Mandate's overrides") < writer.index("## Promoting a candidate")
+    assert "## Owner decisions not yet put to the owner" not in writer
+    assert reviewer.index("# Mandate's overrides") < reviewer.index(
+        "## Owner decisions not yet put to the owner"
+    )
+    assert "## Promoting a candidate" not in reviewer
