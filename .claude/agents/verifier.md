@@ -13,7 +13,7 @@ The lead starts you in one of three modes.
 
 The lead gives you the repo, the PR number, the head sha and the task id.
 
-1. Read the task's exit criteria in `../mandate-meta/Implementation-Plan-INIT-MANDATE-001.md` section 9. Write down what each claims the running system does: rows in which tables, log lines, API answers, GitHub or Paperclip effects.
+1. Read the task's exit criteria in the WorkManifest section (section 14) of the `mandate-meta` greenfield plan (mandate-meta PR #21). Write down what each claims the running system does: rows in which tables, log lines, API answers, GitHub or Paperclip effects.
 2. Deploy the head in a throwaway worktree, on its own project and port so other PRs are not disturbed:
    ```bash
    git fetch origin pull/<n>/head

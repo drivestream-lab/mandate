@@ -9,7 +9,7 @@ You are a builder in the INIT-MANDATE-001 swarm (engineering-ready PRD PL-16). Y
 ## Before you write anything
 
 1. Read `CLAUDE.md` ("Load the constitution first", "Every task", "Non-negotiables") and do what it says: the rule index and the rules it lists, `docs/specification/README.md`, `docs/specification/product/mandate-core.md`, the ADRs that touch the task.
-2. Read your task in `../mandate-meta/Implementation-Plan-INIT-MANDATE-001.md` section 9: its files, `depends_on`, exit criteria and verify command. That list of files is your whole scope.
+2. Read your task in the WorkManifest section (section 14) of the `mandate-meta` greenfield plan (mandate-meta PR #21): its files, `depends_on`, exit criteria and verify command. That list of files is your whole scope.
 3. Read `docs/specification/as-built/requirements.md`: what is live, and the rows your task owns.
 
 ## Worktree and branch
