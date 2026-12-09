@@ -163,7 +163,7 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
 | MAN-430 | PM | write-prd promote (candidates and outline dropped, `drop-at: promote`) | handoff accepted 08:55:19 | refused (finding 13), then `01d3519` |
 | MAN-431 | Senior PM | prd-pr-action authorisation (`authorization: explicit`) | **hold** 08:57:44: readiness condition 4 (ASM-01 confirmed by the Platform engineer) not met | none |
 | MAN-432 | Tech Lead (owner of mandate-sandbox-svc) | check ASM-01 with GitHub reads | **not confirmed** 08:58:38: no repo code makes the unknown-route 404 (framework default); a `StarletteHTTPException` handler or catch-all route would also touch other errors and 405s; `AuthMiddleware` answers 401 before routing for any non-public path; `GET /health` independent. Confidence medium | none |
-| MAN-433 | PM | write-prd revise: the PRD's kill rule sends the shape back to the PM (Q7, MAN-434, Senior PM: A) | KD answered 09:06: route (b), a new candidate with A folded in; ASM-01 restated, due at the spec gate, owner Tech Lead. The PM drafted `docs/prd/INIT-MANDATE-902/2.md` (09:10) and did **not** hand off: blocked on the handoff path and on ASM-01's evidence value | none |
+| MAN-433 | PM | write-prd revise: the PRD's kill rule sends the shape back to the PM (Q7, MAN-434, Senior PM: A) | KD answered 09:06 and corrected at 09:15 (evidence `none`, stage `spike`, option A: Mandate reverts the promote, `a2b7c11`); before that,: route (b), a new candidate with A folded in; ASM-01 restated, due at the spec gate, owner Tech Lead. The PM drafted `docs/prd/INIT-MANDATE-902/2.md` (09:10) and did **not** hand off: blocked on the handoff path and on ASM-01's evidence value | none |
 
 ### Findings from the walk
 
@@ -222,6 +222,22 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
     with stage `spec`, which passes lint only because it misclassifies the evidence. KD's
     restatement (kill assumption, due at the spec gate) is not allowed by the pin as written;
     the pin's own stage for "prove it by building it" is `spike`.
+17. **A forge action authorised by a person: the un-promote.** KD chose option A (MAN-433,
+    09:15). Mandate's forge App (mandate-test-2) made a normal revert commit `a2b7c11` of the
+    promote `01d3519` on `initiative/INIT-MANDATE-902` (Git Data API, parent `01d3519`, tree of
+    `1fd67a2`, fast-forward only, no force, no history rewrite), with the authoriser named in
+    the message. The desk was fast-forwarded (`git merge --ff-only`, which refuses rather than
+    overwrite local work). The PM's uncommitted candidate 2 and `questions.md` were checked by
+    sha256 before and after and are unchanged. One Mandate comment on MAN-433 (09:18:03) named
+    the commit. The pin has no un-promote step; this is a declared Mandate forge action, and G2
+    should model it as a person-authorised action with a recorded authoriser.
+18. **Mandate must check a person's instruction against the pin.** The 09:06 instruction
+    (ASM-01 a kill assumption due at the spec gate) broke the pin's evidence rule (finding 16).
+    The PM drafted to it and recorded `assumed` to pass lint, then stopped on the handoff path.
+    KD corrected it at 09:15 (evidence `none`, stage `spike`). Lesson for Mandate: before
+    relaying a person's answer into a step, run it against the pin's rules (here prd-schema's
+    evidence and confirm-by vocabulary, and prd_lint) and send a conflict back to the person
+    with the rule quoted, instead of letting an agent bend an artifact to fit.
 
 ### Decision (KD, 9 Dec 2026): PoC 7 dropped
 
