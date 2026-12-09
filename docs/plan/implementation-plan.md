@@ -77,6 +77,8 @@ Retired 9 Dec 2026. B0 built the old swarm (`mandate-runner` in `mandate-verify`
 
 ## 7. Product waves and greenfield waves
 
+Progress is tracked phase by phase in `docs/plan/todo.md` (Phase 0 is G-1, Phase 1 is G0, and so on).
+
 | Product wave | Greenfield waves | Scope |
 | --- | --- | --- |
 | (debt) | **G-1** | Clear the decks |
