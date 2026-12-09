@@ -137,7 +137,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 - [x] G2-05 GitHub App clients per role, ported
 - [x] G2-06 DeskService and CheckRunnerService, ported
 - [x] G2-07 The pin reader, ported (RTE-01)
-- [ ] G2-08 The Temporal worker and the initiative workflow skeleton (LED-03)
+- [x] G2-08 The Temporal worker and the initiative workflow skeleton (LED-03)
 - [ ] G2-09 Mandate's MCP interface (HND-01, HIR-03)
 - [ ] G2-10 The read-only GitHub front (HIR-04)
 - [ ] G2-11 The native-behaviour suite

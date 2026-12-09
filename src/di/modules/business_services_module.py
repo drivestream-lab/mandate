@@ -4,9 +4,11 @@ from injector import Binder, Module, singleton
 
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
+from src.business_services.operator.trigger_record_service import TriggerRecordService
 
 
 class BusinessServicesModule(Module):
     def configure(self, binder: Binder) -> None:
         binder.bind(HealthService, scope=singleton)
         binder.bind(LedgerService, scope=singleton)
+        binder.bind(TriggerRecordService, scope=singleton)

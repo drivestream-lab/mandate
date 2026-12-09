@@ -60,3 +60,19 @@ def write_github_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 def write_desk_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DESK_ROOT", str(directory / "desks"))
+
+
+def write_temporal_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEMPORAL_HOST", "127.0.0.1")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "unit-test")
+    monkeypatch.setenv("TEMPORAL_TASK_QUEUE", "unit-test")
+
+
+def write_full_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every settings class's throwaway values: enough to build the container, never to connect."""
+    write_operator_token(directory, monkeypatch)
+    write_database_settings(directory, monkeypatch)
+    write_paperclip_settings(directory, monkeypatch)
+    write_github_settings(directory, monkeypatch)
+    write_desk_settings(directory, monkeypatch)
+    write_temporal_settings(monkeypatch)

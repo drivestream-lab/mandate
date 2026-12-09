@@ -65,8 +65,8 @@ _.n_max
 _.number
 _.of
 _.on_exhausted
-_.optional
 _.OPTIONAL
+_.optional
 _.ORCHESTRATED
 _.original_path
 _.owner
@@ -93,8 +93,11 @@ _.SKILL
 _.sync_board
 _.target_id
 _.target_type
+_.tool
 _.tool_name
 _.transaction_id
 _.transport
 _.trigger_count
+_.validate_operator_trigger
+_.validate_tool_call
 _.validator

@@ -1,0 +1,86 @@
+"""What the initiative workflow takes, answers and shows (ADR-003). Temporal carries these with
+the pydantic data converter, so every field is a plain, deterministic value."""
+
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.models.ledger_models import StoredLedgerEntry
+
+
+class ActivityNameType(StrEnum):
+    """Every activity a workflow calls, by name; the worker registers each (registry test)."""
+
+    RECORD_OPERATOR_TRIGGER = "record_operator_trigger"
+
+
+class WorkflowStateType(StrEnum):
+    RUNNING = "running"
+    PAUSED = "paused"
+    STOPPED = "stopped"
+
+
+class OperatorTriggerType(StrEnum):
+    START = "start"
+    PAUSE = "pause"
+    RESUME = "resume"
+    STOP = "stop"
+
+
+class ToolCallStatusType(StrEnum):
+    RECEIVED = "received"
+
+
+class WorkflowModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class InitiativeInput(WorkflowModel):
+    """The initiative workflow's input, taken in @workflow.init."""
+
+    programme: str = Field(min_length=1)
+    initiative: str = Field(min_length=1)
+    pin: str = Field(min_length=1, description="The pin tag and commit the initiative runs on")
+    paperclip_build: str = Field(min_length=1)
+
+
+class ToolCall(WorkflowModel):
+    """A tool call from an agent, sent as an update-with-start by the MCP interface."""
+
+    tool: str = Field(min_length=1)
+    initiative: str = Field(min_length=1)
+    step: str = Field(min_length=1)
+    agent_id: str | None = None
+    issue_id: str | None = None
+    run_id: str | None = None
+
+
+class ToolCallAnswer(WorkflowModel):
+    status: ToolCallStatusType
+
+
+class OperatorTrigger(WorkflowModel):
+    trigger: OperatorTriggerType
+    operator: str = Field(min_length=1)
+    reason: str | None = None
+
+
+class TriggerRecord(WorkflowModel):
+    """What the record activity is given: the trigger, its place in the workflow and the stamp."""
+
+    initiative: InitiativeInput
+    trigger: OperatorTrigger
+    sequence: int = Field(ge=1, description="The trigger's number in this workflow, for its key")
+
+
+class InitiativePosition(WorkflowModel):
+    programme: str
+    initiative: str
+    state: WorkflowStateType
+    triggers: list[OperatorTriggerType]
+    tool_calls: int
+    workflow_version: int
+
+
+class RecordedTrigger(WorkflowModel):
+    entry: StoredLedgerEntry

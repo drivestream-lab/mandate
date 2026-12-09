@@ -8,6 +8,7 @@ from src.infra_services.desk_service import DeskService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
+from src.infra_services.temporal_client_service import TemporalClientService
 
 
 class InfraModule(Module):
@@ -17,6 +18,7 @@ class InfraModule(Module):
         binder.bind(GitHubAppService, scope=singleton)
         binder.bind(DeskService, scope=singleton)
         binder.bind(CheckRunnerService, scope=singleton)
+        binder.bind(TemporalClientService, scope=singleton)
 
     @multiprovider
     @singleton
@@ -27,6 +29,7 @@ class InfraModule(Module):
         github_app_service: GitHubAppService,
         desk_service: DeskService,
         check_runner_service: CheckRunnerService,
+        temporal_client_service: TemporalClientService,
     ) -> InfraServices:
         return [
             postgres_service,
@@ -34,4 +37,5 @@ class InfraModule(Module):
             github_app_service,
             desk_service,
             check_runner_service,
+            temporal_client_service,
         ]

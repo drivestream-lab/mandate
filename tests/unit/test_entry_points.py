@@ -13,14 +13,11 @@ from src.infra_services.check_runner_service import CheckRunnerService
 from src.infra_services.desk_service import DeskService
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.paperclip_service import PaperclipService
+from src.infra_services.temporal_client_service import TemporalClientService
 from src.di.dependency_container import configure_container
 from tests._helpers.process_environment import (
     fresh_container,
-    write_database_settings,
-    write_desk_settings,
-    write_github_settings,
-    write_paperclip_settings,
-    write_operator_token,
+    write_full_settings,
 )
 
 _ENTRY_MODULES = ("src.main", "src.worker_main")
@@ -49,11 +46,7 @@ def test_an_entry_point_stops_and_names_a_missing_secret_file(module: str, tmp_p
 def test_the_container_builds_every_service_both_processes_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_operator_token(tmp_path, monkeypatch)
-    write_database_settings(tmp_path, monkeypatch)
-    write_paperclip_settings(tmp_path, monkeypatch)
-    write_github_settings(tmp_path, monkeypatch)
-    write_desk_settings(tmp_path, monkeypatch)
+    write_full_settings(tmp_path, monkeypatch)
     with fresh_container():
         container = configure_container()
         assert configure_container() is container
@@ -63,3 +56,4 @@ def test_the_container_builds_every_service_both_processes_start(
         assert isinstance(container.get(GitHubAppService), GitHubAppService)
         assert isinstance(container.get(DeskService), DeskService)
         assert isinstance(container.get(CheckRunnerService), CheckRunnerService)
+        assert isinstance(container.get(TemporalClientService), TemporalClientService)

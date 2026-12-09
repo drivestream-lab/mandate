@@ -30,3 +30,6 @@ class AppSettings(BaseSettings):
     port: int = Field(default=8000, description="The API's port")
     log_level: LogLevel = Field(default="INFO")
     log_format: LogFormatType = Field(default=LogFormatType.TEXT)
+    release: str = Field(
+        default="local", min_length=1, description="Mandate's release, stamped on ledger entries"
+    )

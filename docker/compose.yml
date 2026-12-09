@@ -23,6 +23,7 @@ x-mandate: &mandate
     GITHUB_READ_APP_DIR: /run/secrets/github-read-app
     GITHUB_HELD_APP_DIR: /run/secrets/github-held-app
     DESK_ROOT: /desk
+    TEMPORAL_HOST: host.docker.internal
   volumes:
     - desks:/desk
   extra_hosts:
