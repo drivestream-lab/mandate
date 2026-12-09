@@ -16,6 +16,7 @@ from src.configs.paperclip_settings import PINNED_PAPERCLIP_COMMIT, PaperclipSet
 from src.infra_services.base_infra_service import BaseInfraService
 from src.models.paperclip_models import (
     ActionRequest,
+    ActivePauseHold,
     Agent,
     Approval,
     Comment,
@@ -31,6 +32,7 @@ from src.models.paperclip_models import (
     ToolProfile,
     TreeControlModeType,
     TreeHold,
+    TreeControlState,
     TreeHoldResult,
     TrustRule,
     Watchdog,
@@ -178,6 +180,16 @@ class PaperclipService(BaseInfraService):
         return await self._send(
             TreeHold, "POST", f"/issues/{root_id}/tree-holds/{hold_id}/release", {"reason": reason}
         )
+
+    async def active_pause_hold(self, issue_id: str) -> ActivePauseHold | None:
+        """The pause hold in force over the issue (from it or an ancestor), if any."""
+        state = await self._get(TreeControlState, f"/issues/{issue_id}/tree-control/state")
+        return state.active_pause_hold
+
+    async def has_active_run(self, issue_id: str) -> bool:
+        """Whether an agent run is working the issue now."""
+        response = await self._request("GET", f"/issues/{issue_id}/active-run")
+        return response.content.strip() not in (b"", b"null")
 
     # Instruction bundles
 

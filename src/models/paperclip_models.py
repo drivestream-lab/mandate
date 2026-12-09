@@ -111,6 +111,15 @@ class TreeHoldResult(PaperclipModel):
     hold: TreeHold
 
 
+class ActivePauseHold(PaperclipModel):
+    hold_id: str
+    root_issue_id: str | None = None
+
+
+class TreeControlState(PaperclipModel):
+    active_pause_hold: ActivePauseHold | None = None
+
+
 class InstructionsFileSummary(PaperclipModel):
     path: str
     content_hash: str

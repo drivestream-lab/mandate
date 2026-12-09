@@ -17,6 +17,7 @@ from src.infra_services.paperclip_service import (
     PaperclipService,
     UnknownPaperclipBuildError,
 )
+from tests._helpers.agent_runs import agent_run
 from src.models.paperclip_models import (
     Issue,
     IssueDraft,
@@ -95,6 +96,7 @@ async def test_a_tree_hold_pauses_and_is_released(
     assert released.status is TreeHoldStatusType.RELEASED
 
 
+@agent_run
 async def test_a_watchdog_is_set_read_and_removed(
     paperclip: PaperclipService, throwaway_root: Issue
 ) -> None:
