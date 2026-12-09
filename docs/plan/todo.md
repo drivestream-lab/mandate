@@ -16,7 +16,7 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 | --- | --- | --- |
 | 0 | G-1 Clear the decks | Done |
 | 1 | G0 Proofs on rc.7 | Done (#98) |
-| 2 | G1 Documents | In progress |
+| 2 | G1 Documents | In review (#99) |
 | 3 | G2 Foundation | Not started |
 | 4 | G3 Hiring | Not started |
 | 5 | G4 Intake, handoff, ask and routing | Not started |
@@ -111,7 +111,7 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] Paperclip: the watchdog's reassign and unguarded PATCH; the access preview, catalog refresh and hidden drafts; the approve-execution docs; the decision-only finish
 - [ ] prayog-skills: no path for a new candidate after promote
 
-- [ ] **Exit:** KD signs off
+- [ ] **Exit:** KD signs off (#99)
 
 ## Phase 3: G2 Foundation
 
