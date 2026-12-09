@@ -17,7 +17,7 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 | 0 | G-1 Clear the decks | Done |
 | 1 | G0 Proofs on rc.7 | Done (#98) |
 | 2 | G1 Documents | Done (#99) |
-| 2b | G1b Simplify the PRDs | In review |
+| 2b | G1b Simplify the PRDs | In review (#100) |
 | 3 | G2 Foundation | Not started |
 | 4 | G3 Hiring | Not started |
 | 5 | G4 Intake, handoff, ask and routing | Not started |
