@@ -61,9 +61,9 @@ Mandate built to completion (every capability up to phase 3) as one initiative, 
 Revised 9 Dec 2026 (KD): building Mandate uses two human accounts. There are no build Apps, no external runner and no challenger. Verification is local, as in the abhilekh project.
 
 - **Builder (`0xbeefdead`).** Works on a branch in its own local worktree, one task at a time, and runs `make check` and `make test` on every commit through pre-commit. It commits locally and does not push until verify passes.
-- **Verifier (`nikd10x`).** Clones a clean copy of the builder's branch from the builder's local worktree into a scratch directory and runs `make check`, `make test`, `make deploy` and `make verify`. It reports issues back to the builder, who fixes and commits locally until verify passes.
+- **Verifier (`nikd10x`).** When the builder has committed and handed over, works in the builder's own worktree path (no clone). It first confirms the tree is clean (`git status` empty) and HEAD is the sha it was given, then runs `make check`, `make test`, `make deploy` and `make verify`. It edits nothing. It reports issues back to the builder, who fixes and commits locally until verify passes.
 - **Pull request.** The builder pushes and opens the PR only after verify passes. The other user (not the author) merges it.
-- **Ruleset on `develop` and `main`.** A pull request and the `ci` check are required. The `ci` job runs `make setup` and the pre-commit hooks on the PR.
+- **No ruleset while building** (KD, 9 Dec 2026). `develop` and `main` have no branch rules; the verify step is the control. Branch rules are discussed again after the PM lane and spec lane walks. The PR's `ci` job runs `make setup` and the pre-commit hooks.
 - **Model per task** as the task needs; one PR per task, about 400 changed lines, into `develop`. Each wave closes with a PR from `develop` into `main`.
 - **Inner loop:** fix, unit tests, deploy to the probe Paperclip (127.0.0.1:3190), and KD verifies live. Full journeys run before the PR.
 - **Proofs first:** an open design question is settled by a proof of concept on 3190 before code, and design notes go to KD before the builder starts.

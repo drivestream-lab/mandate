@@ -21,10 +21,10 @@ The code tree is greenfield per the re-plan in `docs/plan/implementation-plan.md
 Until Mandate governs its own development (programme two), Mandate is built by Claude Code with human accounts (KD, 9 Dec 2026). There are no build Apps, no external runner and no challenger. The flow replaces the prayog wave workflow described in `AGENTS.md`:
 
 1. **Builder (`0xbeefdead`).** Works on one task in its own local worktree and branch. `make check` and `make test` run on every commit through pre-commit. It commits locally and does not push.
-2. **Verifier (`nikd10x`).** Clones a clean copy of the builder's branch from the builder's local worktree into a scratch directory and runs `make check`, `make test`, `make deploy` and `make verify`. It reports issues back to the builder.
+2. **Verifier (`nikd10x`).** When the builder has committed and handed over, works in the builder's own worktree path (no clone). It first confirms the tree is clean (`git status` empty) and HEAD is the sha it was given, then runs `make check`, `make test`, `make deploy` and `make verify`. It edits nothing. It reports issues back to the builder.
 3. **Fix rounds.** The builder fixes and commits locally until verify passes.
 4. **Pull request.** Only after verify passes the builder pushes and opens the PR into `develop`. The other user (not the author) merges it. Nothing merges into `main` until KD says so.
-5. **Ruleset** on `develop` and `main`: a pull request and the `ci` check (`make setup` plus the pre-commit hooks on the PR). Verification is local, as in the abhilekh project.
+5. **No ruleset while building** (KD, 9 Dec 2026): `develop` and `main` have no branch rules; the verify step is the control. Branch rules are discussed again after the PM lane and spec lane walks. The PR's `ci` job runs `make setup` plus the pre-commit hooks. Verification is local, as in the abhilekh project.
 
 | `AGENTS.md` (prayog v2) says | Here, instead |
 | --- | --- |
@@ -42,7 +42,7 @@ The prayog content skills (`/spec-draft`, `/loop-spec` and the like) are not use
 - **Branch:** `feature/INIT-MANDATE-001-g<n>-<task-slug>` from `origin/develop`, in its own worktree. Use `fix/` or `chore/` for fixes and housekeeping.
 - **Scope:** exactly one WorkManifest task. If the task needs more, stop and say so; do not widen it.
 - **Same PR:** code, tests, the spec if behaviour changes, and the task's rows in `docs/specification/as-built/requirements.md`.
-- **Checks, run locally by the builder and again by the verifier on a clean clone** (the PR's `ci` job runs `make setup` and the pre-commit hooks):
+- **Checks, run locally by the builder and again by the verifier in the same clean worktree** (the PR's `ci` job runs `make setup` and the pre-commit hooks):
   - `make check` (Black, Ruff, pyright strict, import-linter)
   - `make test` (unit, properties, simulation)
   - `make deploy` and `make verify`, and `make journeys` for every end-to-end flow the task touches (live, against the local ephemeral stack); they run nothing until G2

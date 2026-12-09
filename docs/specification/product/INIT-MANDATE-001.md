@@ -405,7 +405,7 @@ PRD readiness (before PRD acceptance) is the PM's: the challenger runs it on the
 | REQ-115 | Mandate can be backed up and restored to a point in time, and in-flight work resumes from the restored state | J-22 |
 | REQ-116 | Mandate reports its own health and alerts the platform operator when it cannot act | J-22, J-28 |
 | REQ-117 | Once Conduit has passed the phase 1 gate, Mandate's own development joins as a programme governed by Mandate | J-17, J-28 |
-| REQ-120 | Until Mandate's own development joins as a programme, Mandate is built by Claude Code with two human accounts: a builder commits locally with check and test, a verifier checks a clean clone (check, test, deploy, verify), and the pull request opens only after verify passes and is merged by the other user (engineering-ready PRD PL-16). Every merge and review decision is recorded in the ledger's own format; those records are imported when Mandate's programme is onboarded, so its history is complete from the first decision | J-28 |
+| REQ-120 | Until Mandate's own development joins as a programme, Mandate is built by Claude Code with two human accounts: a builder commits locally with check and test, a verifier checks the same worktree once it is clean (check, test, deploy, verify), and the pull request opens only after verify passes and is merged by the other user (engineering-ready PRD PL-16). Every merge and review decision is recorded in the ledger's own format; those records are imported when Mandate's programme is onboarded, so its history is complete from the first decision | J-28 |
 
 ## 8. Autonomy model
 
