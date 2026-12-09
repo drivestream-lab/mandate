@@ -8,6 +8,7 @@ no auto-binding: a service no module binds cannot be built by accident.
 from injector import Injector
 
 from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.github_front.github_front_service import GitHubFrontService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
@@ -31,6 +32,7 @@ from src.infra_services.base_infra_service import BaseInfraService
 from src.infra_services.check_runner_service import CheckRunnerService
 from src.infra_services.desk_service import DeskService
 from src.infra_services.github_app_service import GitHubAppService
+from src.infra_services.github_mcp_upstream_service import GitHubMcpUpstreamService
 from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 from src.infra_services.temporal_client_service import TemporalClientService
@@ -55,6 +57,7 @@ INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = (
     DeskService,
     CheckRunnerService,
     TemporalClientService,
+    GitHubMcpUpstreamService,
 )
 """Opened in this order at start and closed in reverse; keep in step with InfraModule."""
 
@@ -64,6 +67,7 @@ BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (
     TriggerRecordService,
     StepCheckService,
     HandoffService,
+    GitHubFrontService,
 )
 """Started after the infra services; keep in step with BusinessServicesModule."""
 

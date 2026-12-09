@@ -20,6 +20,10 @@ class McpSettings(BaseSettings):
         description="Comma-separated Host values accepted (DNS-rebinding protection)",
     )
     gateway_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    github_upstream_url: str = Field(
+        default="http://github-mcp-server:8082/",
+        description="GitHub's read-only github-mcp-server, fronted at /github/mcp",
+    )
     answer_margin_seconds: float = Field(
         default=2.0, ge=0, description="Answer this long before the gateway gives up"
     )

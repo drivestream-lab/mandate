@@ -2,6 +2,7 @@
 
 from injector import Binder, Module, singleton
 
+from src.business_services.github_front.github_front_service import GitHubFrontService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
@@ -16,3 +17,4 @@ class BusinessServicesModule(Module):
         binder.bind(TriggerRecordService, scope=singleton)
         binder.bind(StepCheckService, scope=singleton)
         binder.bind(HandoffService, scope=singleton)
+        binder.bind(GitHubFrontService, scope=singleton)
