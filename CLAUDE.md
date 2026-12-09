@@ -20,15 +20,15 @@ The code tree is greenfield per the re-plan in `docs/plan/implementation-plan.md
 
 Until Mandate governs its own development (programme two), Mandate is built by Claude Code with human accounts (KD, 9 Dec 2026). There are no build Apps, no external runner and no challenger. The flow replaces the prayog wave workflow described in `AGENTS.md`:
 
-1. **Builder (`0xbeefdead`).** Works on one task in its own local worktree and branch. `make check` and `make test` run on every commit through pre-commit. It commits locally and does not push.
-2. **Verifier (`nikd10x`).** When the builder has committed and handed over, works in the builder's own worktree path (no clone). It first confirms the tree is clean (`git status` empty) and HEAD is the sha it was given, then runs `make check`, `make test`, `make deploy` and `make verify`. It edits nothing. It reports issues back to the builder.
+1. **Builder (`0xbeefdead`).** Builds a whole phase (one phase of `docs/plan/todo.md`) on one branch in its own local worktree, task by task, with one local commit per task. `make check` and `make test` run on every commit through pre-commit. It does not push.
+2. **Verifier (`nikd10x`), once per phase, not per task** (KD, 9 Dec 2026). When the builder has committed the phase's last task and handed over, works in the builder's own worktree path (no clone). It first confirms the tree is clean (`git status` empty) and HEAD is the sha it was given, then runs `make check`, `make test`, `make deploy` and `make verify`. It also checks the phase's exit and each ticked item. It edits nothing. It reports issues back to the builder.
 3. **Fix rounds.** The builder fixes and commits locally until verify passes.
-4. **Pull request.** Only after verify passes the builder pushes and opens the PR into `develop`. The other user (not the author) merges it. Nothing merges into `main` until KD says so.
+4. **Pull request, one per phase.** Only after verify passes the builder pushes and opens the phase's PR into `develop`. The other user (not the author) merges it. Nothing merges into `main` until KD says so.
 5. **No ruleset while building** (KD, 9 Dec 2026): `develop` and `main` have no branch rules; the verify step is the control. Branch rules are discussed again after the PM lane and spec lane walks. The PR's `ci` job runs `make setup` plus the pre-commit hooks. Verification is local, as in the abhilekh project.
 
 | `AGENTS.md` (prayog v2) says | Here, instead |
 | --- | --- |
-| One Draft PR per wave, opened after `/loop-spec` | **One PR per task** from the WorkManifest, about 400 changed lines excluding generated code, opened only after verify passes |
+| One Draft PR per wave, opened after `/loop-spec` | **One PR per phase** of `docs/plan/todo.md`, one commit per task inside it, opened only after the phase verify passes |
 | Human applies `wave-accepted`; merges at signoff nodes | The other user merges the PR; there is no label flow |
 | Work tracked on the org Project board | No board. The WorkManifest and `docs/specification/as-built/` are the record |
 | Forge skills do branch, commit, push, PR | Do them directly with `git` and `gh` as your own account, run with `env -u GITHUB_TOKEN -u GH_TOKEN` |
@@ -37,17 +37,17 @@ Roles live in `.claude/agents/`: `builder` and `verifier`. Models are chosen per
 
 The prayog content skills (`/spec-draft`, `/loop-spec` and the like) are not used for this build.
 
-## Every task
+## Every phase and task
 
-- **Branch:** `feature/INIT-MANDATE-001-g<n>-<task-slug>` from `origin/develop`, in its own worktree. Use `fix/` or `chore/` for fixes and housekeeping.
-- **Scope:** exactly one WorkManifest task. If the task needs more, stop and say so; do not widen it.
-- **Same PR:** code, tests, the spec if behaviour changes, and the task's rows in `docs/specification/as-built/requirements.md`.
-- **Checks, run locally by the builder and again by the verifier in the same clean worktree** (the PR's `ci` job runs `make setup` and the pre-commit hooks):
+- **Branch:** one per phase, `feature/INIT-MANDATE-001-g<n>-<phase-slug>` from `origin/develop`, in its own worktree. Use `fix/` or `chore/` for fixes and housekeeping.
+- **Commit per task:** each WorkManifest task is one local commit (fix-round commits on top). If a task needs more than its scope, stop and say so; do not widen it.
+- **Same commit:** code, tests, the spec if behaviour changes, and the task's rows in `docs/specification/as-built/requirements.md`.
+- **Checks, run locally by the builder on every commit and again by the verifier at the end of the phase in the same clean worktree** (the PR's `ci` job runs `make setup` and the pre-commit hooks):
   - `make check` (Black, Ruff, pyright strict, import-linter)
   - `make test` (unit, properties, simulation)
   - `make deploy` and `make verify`, and `make journeys` for every end-to-end flow the task touches (live, against the local ephemeral stack); they run nothing until G2
-- **PR body:** initiative `INIT-MANDATE-001`, task id, spec paths, verify command, and the verifier's result.
-- **Tracker:** tick the task's item in `docs/plan/todo.md` in the same PR, with the PR number.
+- **PR body:** initiative `INIT-MANDATE-001`, the phase and its task ids, spec paths, verify command, and the verifier's result.
+- **Tracker:** tick each task's item in `docs/plan/todo.md` in the task's commit; the phase PR adds its number to the phase.
 
 ## Non-negotiables
 
