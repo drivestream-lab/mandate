@@ -28,6 +28,9 @@ with workflow.unsafe.imports_passed_through():
         DiffOutput,
         ForgeCommitInput,
         ForgeCommitOutput,
+        OpenPrInput,
+        OpenPrOutput,
+        StartBranchInput,
         GateDropInput,
         GateDropOutput,
         GatePublishInput,
@@ -40,6 +43,8 @@ with workflow.unsafe.imports_passed_through():
         desk_diff,
         desk_sync,
         forge_commit,
+        forge_open_pr,
+        forge_start_branch,
         forge_staged_push,
         gate_drop,
         gate_pr_facts,
@@ -55,10 +60,18 @@ TEMPORAL_UI = "http://localhost:8233/namespaces/mandate-poc/workflows"
 # Policy (would be policy YAML in the product): who decides each gate, and what a step may commit.
 GATE_DECIDER_AGENT = {"prd": "def2f2fd-5f37-5c67-a1de-86e7f32e5bd0"}  # Head of Product
 DECIDER_MODEL = "claude-haiku-5-5"
-FORGE_STEPS = {"write-prd": ["docs/prd/{id}.md"]}
+FORGE_STEPS = {
+    "write-outline": ["docs/outline/{id}.md"],
+    "write-prd": ["docs/prd/{id}.md", "docs/prd/{id}/"],
+    "run-readiness": ["docs/readiness/{id}/"],
+}
+BASE_BRANCH = "develop"
 GATED_PATHS = {"prd": ["docs/prd/{id}.md"]}
-PR_FOR = {"INIT-MANDATE-901": 1873}
-BRANCH_FOR = {"INIT-MANDATE-901": "initiative/INIT-MANDATE-901"}
+PR_FOR = {"INIT-MANDATE-901": 1873}  # PoC 6 part 1; later initiatives record their PR on open_pr
+
+
+def branch_for(initiative: str) -> str:
+    return f"initiative/{initiative}"
 
 
 @dataclass
@@ -195,7 +208,7 @@ class GateWorkflow:
         facts_ref, mode = h, "fresh"
         if g.previous is not None and g.previous.head != h:
             diff: DiffOutput = await workflow.execute_activity(desk_diff, DiffInput(
-                g.previous.facts_head, h, gated), start_to_close_timeout=ACT)
+                g.initiative, g.previous.facts_head, h, gated), start_to_close_timeout=ACT)
             if diff.gated_blobs_head != g.previous.gated_blobs:
                 return await self._refuse(g, h, url, "gated-artifact-changed-after-drop", None,
                                           f"A gated artifact changed after the drop: {gated}. "
@@ -221,7 +234,7 @@ class GateWorkflow:
                 f"Drop, then sign (rule 12). Facts read at {h}."), start_to_close_timeout=ACT)
             h2, dropped = drop.head_after, drop.dropped_files
             moved: DiffOutput = await workflow.execute_activity(
-                desk_diff, DiffInput(h, h2, gated), start_to_close_timeout=ACT)
+                desk_diff, DiffInput(g.initiative, h, h2, gated), start_to_close_timeout=ACT)
             if sorted(moved.changed) != sorted(dropped):
                 return await self._refuse(g, h2, url, "drop-mismatch", check,
                                           f"H' changed {moved.changed}, not only the drop")
@@ -285,6 +298,9 @@ class InitiativeWorkflow:
         self._forge: list[dict[str, object]] = []
         self._gates: list[dict[str, object]] = []
         self._last: Attestation | None = None
+        self._pr = PR_FOR.get(initiative, 0)
+        self._branch_started = initiative in PR_FOR
+        self._actions: list[dict[str, object]] = []
         self._closed = False
 
     @workflow.run
@@ -294,12 +310,27 @@ class InitiativeWorkflow:
             if self._closed and not self._forge_queue:
                 return self._handoffs
             step = self._forge_queue.pop(0)
-            allowed = [p.replace("{id}", self._initiative) for p in FORGE_STEPS[step]]
+            steps = step.removeprefix("catchup:").split("+")
+            allowed = [p.replace("{id}", self._initiative) for s in steps for p in FORGE_STEPS[s]]
+            note = (f"Committed by Mandate's forge after an accepted handoff (workflow "
+                    f"{workflow.info().workflow_id}).")
+            if step.startswith("catchup:"):
+                note = (f"Catch-up commit by Mandate's forge for accepted handoffs whose commits "
+                        f"were refused by a Mandate parsing bug (EVIDENCE finding 9); steps "
+                        f"{', '.join(steps)} (workflow {workflow.info().workflow_id}).")
             out: ForgeCommitOutput = await workflow.execute_activity(forge_commit, ForgeCommitInput(
-                self._initiative, step, BRANCH_FOR[self._initiative], allowed,
-                f"{step}: {self._initiative}\n\nCommitted by Mandate's forge after an accepted "
-                f"handoff (workflow {workflow.info().workflow_id})."), start_to_close_timeout=ACT)
+                self._initiative, step, branch_for(self._initiative), allowed,
+                f"{step}: {self._initiative}\n\n{note}"), start_to_close_timeout=ACT)
             self._forge.append({"step": step, "at": workflow.now().isoformat(), **out.__dict__})
+
+    @workflow.update
+    def forge_catchup(self, steps: str) -> dict[str, object]:
+        """Queue one forge commit covering several accepted steps (recovery, finding 9)."""
+        for s in steps.split("+"):
+            if s not in FORGE_STEPS:
+                return {"status": "refused", "refusal": f"unknown-step: {s}"}
+        self._forge_queue.append(f"catchup:{steps}")
+        return {"status": "queued", "steps": steps}
 
     @workflow.signal
     def close(self) -> None:
@@ -340,7 +371,7 @@ class InitiativeWorkflow:
                                 "message": f"the manifest handoff on the desk is {check.handoff_path}"}],
                               check.next_lines, check.handoff_path, check.duration_ms, now, "none")
         else:
-            queued = req.step in FORGE_STEPS and req.initiative in BRANCH_FOR
+            queued = req.step in FORGE_STEPS and self._branch_started
             if queued:
                 self._forge_queue.append(req.step)
             r = HandoffResult("accepted", "", req.initiative, req.step, check.findings,
@@ -355,7 +386,7 @@ class InitiativeWorkflow:
         caller = req.caller.get("x-paperclip-agent-id", "")
         wid = f"gate-{req.initiative}-{req.gate}-{visit}"
         refusal = ""
-        if req.initiative != self._initiative or req.initiative not in PR_FOR:
+        if req.initiative != self._initiative or not self._pr:
             refusal = "wrong-initiative"
         elif not decider:
             refusal = "unknown-gate"
@@ -371,12 +402,47 @@ class InitiativeWorkflow:
             self._gates.append({"request": req.__dict__, "result": res.__dict__})
             return res
         res = await workflow.execute_child_workflow(GateWorkflow.run, GateInput(
-            req.initiative, req.gate, visit, PR_FOR[req.initiative], BRANCH_FOR[req.initiative],
+            req.initiative, req.gate, visit, self._pr, branch_for(req.initiative),
             req.verdict, req.reasons, caller, self._last), id=wid)
         if res.status == "approved":
             self._last = Attestation(res.head, res.facts_head, res.gated_blobs)
         self._gates.append({"request": req.__dict__, "result": res.__dict__})
         return res
+
+    @workflow.update
+    async def start_branch(self) -> dict[str, object]:
+        """Mandate's forge opens the initiative's branch from develop before its first step."""
+        if self._branch_started:
+            return {"status": "refused", "refusal": "branch-exists"}
+        sha = await workflow.execute_activity(forge_start_branch, StartBranchInput(
+            branch_for(self._initiative), BASE_BRANCH), start_to_close_timeout=ACT)
+        self._branch_started = True
+        row: dict[str, object] = {"action": "start-branch", "at": workflow.now().isoformat(),
+                                  "branch": branch_for(self._initiative), "base_sha": sha}
+        self._actions.append(row)
+        return row
+
+    @workflow.update
+    async def open_pr(self, title: str, body_path: str, authorized_by: str) -> dict[str, object]:
+        """prd-pr-action, `authorization: explicit`: opened only with the authoriser named."""
+        if self._pr:
+            return {"status": "refused", "refusal": "pr-exists", "pr": self._pr}
+        if self._forge_queue:
+            return {"status": "refused", "refusal": "forge-pending"}
+        if not authorized_by:
+            return {"status": "refused", "refusal": "authorization-missing"}
+        out: OpenPrOutput = await workflow.execute_activity(forge_open_pr, OpenPrInput(
+            branch_for(self._initiative), BASE_BRANCH, title, body_path, authorized_by),
+            start_to_close_timeout=ACT)
+        self._pr = out.number
+        row: dict[str, object] = {"action": "open-pr", "at": workflow.now().isoformat(),
+                                  "authorized_by": authorized_by, **out.__dict__}
+        self._actions.append(row)
+        return row
+
+    @workflow.query
+    def actions(self) -> list[dict[str, object]]:
+        return self._actions
 
     @workflow.update
     def override_cap(self, req: OverrideRequest) -> OverrideResult:
@@ -393,7 +459,7 @@ class InitiativeWorkflow:
     async def staged_push(self, req: StagedPushRequest) -> dict[str, object]:
         """Staged against sign-gate rule 12, for the dismissal demo only (recorded in EVIDENCE.md)."""
         out: ForgeCommitOutput = await workflow.execute_activity(forge_staged_push, StagedPushInput(
-            BRANCH_FOR[self._initiative], req.path, req.line,
+            branch_for(self._initiative), req.path, req.line,
             f"chore(sandbox): {req.reason}\n\nStaged push after the gate approval, against "
             "sign-gate rule 12, to show the stale-review dismissal."), start_to_close_timeout=ACT)
         url = f"{TEMPORAL_UI}/{workflow.info().workflow_id}"
@@ -401,7 +467,7 @@ class InitiativeWorkflow:
             out.commit_sha, "pending", "head moved after the approval: re-review needed", url),
             start_to_close_timeout=ACT)
         reviews: ReviewsOutput = await workflow.execute_activity(
-            pr_reviews, PR_FOR[self._initiative], start_to_close_timeout=ACT)
+            pr_reviews, self._pr, start_to_close_timeout=ACT)
         row = {"push": out.__dict__, "reviews_after": [r.__dict__ for r in reviews.reviews]}
         self._forge.append({"step": "staged-push", "at": workflow.now().isoformat(), **row})
         return row

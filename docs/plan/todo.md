@@ -63,6 +63,8 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 **PoC 6: the PRD gate** (KD, 9 Dec 2026: #1873 stays open and unsigned as the evidence that its kill assumption ASM-01 fired; the gate runs on a fresh initiative. Evidence in `poc/g0/poc-6-prd-gate/EVIDENCE.md`)
 - [x] Agents read GitHub through the official `github-mcp-server` in `--read-only` mode, fronted by Mandate on `mandate-test-3`; a write is refused by the server and by the gateway
 - [x] The real loop on #1873: the Tech Lead checks ASM-01 in `mandate-sandbox-svc` (MAN-406), finds it false, and the Senior PM chooses to reshape (MAN-407); no signature on a failing head
+- [x] One desk per initiative (C1/ADR-006): a git worktree at `/desk/mandate-sandbox/<id>`, which Mandate's activities take from the initiative
+- [ ] The fresh initiative INIT-MANDATE-902 walked by the real agents to a promoted PRD (outline, write-prd, run-readiness; at readiness round 3)
 - [ ] The gate App (`mandate-test`) drops its review, with attestation and signature
 - [ ] The decider agent runs `sign-gate`
 - [ ] Dismissal on push and re-review

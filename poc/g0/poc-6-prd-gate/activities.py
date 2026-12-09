@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import json
 import os
 import time
@@ -23,7 +24,22 @@ from github_app import AppRoleType
 
 DESK_VOLUME = "mandate-sandbox-desk"
 DESK_IMAGE = "mandate-poc-desk:g0-6"
-DESK_REPO = "/desk/mandate-sandbox/mandate-sandbox-meta"
+DESK_ROOT = "/desk/mandate-sandbox"
+SHARED_DESK = f"{DESK_ROOT}/mandate-sandbox-meta"  # the clone; INIT-MANDATE-901 keeps it
+LEGACY_SHARED = {"INIT-MANDATE-901"}
+
+
+def desk_for(initiative: str) -> str:
+    """One desk per initiative (C1/ADR-006): a git worktree at /desk/mandate-sandbox/<id>."""
+    return SHARED_DESK if initiative in LEGACY_SHARED else f"{DESK_ROOT}/{initiative}"
+
+
+def desk_for_branch(branch: str) -> str:
+    return desk_for(branch.removeprefix("initiative/"))
+
+
+# The desk of the activity running in this task; each activity sets it first thing.
+_WD: contextvars.ContextVar[str] = contextvars.ContextVar("desk")
 REPO = "drivestream-lab/mandate-sandbox-meta"
 CHECK_SCRIPT = "prayog-skills/scripts/check.py"
 ATTEST_SCRIPT = "prayog-skills/scripts/attest.py"
@@ -38,13 +54,14 @@ class DeskRun:
     duration_ms: int
 
 
-async def _desk(args: list[str], *, rw: bool = False, gh_token: str = "") -> DeskRun:
+async def _desk(args: list[str], *, wd: str = "", rw: bool = False, gh_token: str = "") -> DeskRun:
     """Run one command in the desk image, as uid 502 (the desk's owner), in the meta checkout."""
+    wd = wd or _WD.get()
     env = dict(os.environ)
     cmd = ["docker", "run", "--rm", "-u", "502:502", "-e", "HOME=/tmp",
            "-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=safe.directory",
            "-e", "GIT_CONFIG_VALUE_0=*",
-           "-v", f"{DESK_VOLUME}:/desk{'' if rw else ':ro'}", "-w", DESK_REPO]
+           "-v", f"{DESK_VOLUME}:/desk{'' if rw else ':ro'}", "-w", wd]
     if gh_token:
         env["GH_TOKEN"] = gh_token  # value from this process's env, never on the command line
         cmd += ["-e", "GH_TOKEN"]
@@ -57,8 +74,8 @@ async def _desk(args: list[str], *, rw: bool = False, gh_token: str = "") -> Des
                    err.decode(), int((time.monotonic() - started) * 1000))
 
 
-async def _git(*args: str, rw: bool = False) -> str:
-    run = await _desk(["git", *args], rw=rw)
+async def _git(*args: str, wd: str = "", rw: bool = False) -> str:
+    run = await _desk(["git", *args], wd=wd, rw=rw)
     if run.exit_code != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {run.err.strip()[-400:]}")
     return run.out.strip()
@@ -91,6 +108,7 @@ class CheckOutput:
 @activity.defn
 async def run_check(inp: CheckInput) -> CheckOutput:
     """Run the pin's check.py on the desk (read-only mount), at the working tree or at a ref."""
+    _WD.set(desk_for(inp.initiative))
     args = ["python3", CHECK_SCRIPT, inp.step, inp.initiative, "--json"]
     if inp.ref:
         args += ["--ref", inp.ref]
@@ -126,6 +144,7 @@ class DeskSyncInput:
 @activity.defn
 async def desk_sync(inp: DeskSyncInput) -> str:
     """Put the desk on `branch` at the remote head, which must be `expected_sha`. Refuses a dirty desk."""
+    _WD.set(desk_for_branch(inp.branch))
     if await _git("status", "--porcelain"):
         raise RuntimeError("the desk has uncommitted changes; Mandate does not move a dirty desk")
     await _git("fetch", "-q", "origin", inp.branch, rw=True)
@@ -205,16 +224,22 @@ async def forge_commit(inp: ForgeCommitInput) -> ForgeCommitOutput:
 
     Only the step's own artifact paths may change; anything else on the desk refuses the commit.
     """
+    _WD.set(desk_for(inp.initiative))
     app = "mandate-test-2[bot]"
     head = await _git("rev-parse", "HEAD")
     branch = await _git("rev-parse", "--abbrev-ref", "HEAD")
     if branch != inp.branch:
         return ForgeCommitOutput("refused", "wrong-branch", "", head, [], app)
-    status = await _git("status", "--porcelain", "--untracked-files=all")
-    changed = sorted(line[3:] for line in status.splitlines() if line.strip())
+    # -z, unstripped: a modified tracked file is " M path"; stripping the output once cut the
+    # first path's first letter and refused the step (finding 9).
+    run = await _desk(["git", "status", "--porcelain", "-z", "--untracked-files=all"])
+    if run.exit_code != 0:
+        raise RuntimeError(f"git status failed: {run.err.strip()[-400:]}")
+    changed = sorted(e[3:] for e in run.out.split("\0") if len(e) > 3)
     if not changed:
         return ForgeCommitOutput("nothing-to-commit", "", "", head, [], app)
-    stray = [p for p in changed if p not in inp.allowed_paths]
+    stray = [p for p in changed if not any(p == a or (a.endswith("/") and p.startswith(a))
+                                           for a in inp.allowed_paths)]
     if stray:
         return ForgeCommitOutput("refused", f"paths-outside-step: {', '.join(stray)}", "", head,
                                  changed, app)
@@ -228,6 +253,69 @@ async def forge_commit(inp: ForgeCommitInput) -> ForgeCommitOutput:
 
 
 @dataclass
+class StartBranchInput:
+    branch: str
+    base: str
+
+
+@activity.defn
+async def forge_start_branch(inp: StartBranchInput) -> str:
+    """Create the initiative's branch from the base as the forge App, and put the desk on it."""
+    def create() -> str:
+        with github_app.client(AppRoleType.FORGE) as gh:
+            base = gh.get(f"/repos/{REPO}/git/ref/heads/{inp.base}")
+            base.raise_for_status()
+            sha = str(base.json()["object"]["sha"])
+            r = gh.post(f"/repos/{REPO}/git/refs", json={"ref": f"refs/heads/{inp.branch}", "sha": sha})
+            r.raise_for_status()
+            return sha
+    sha = await asyncio.to_thread(create)
+    wd = desk_for_branch(inp.branch)
+    await _git("fetch", "-q", "origin", inp.branch, wd=SHARED_DESK, rw=True)
+    await _git("worktree", "add", "-q", "-B", inp.branch, wd, "FETCH_HEAD", wd=SHARED_DESK, rw=True)
+    await _git("submodule", "update", "--init", "--reference", f"{SHARED_DESK}/prayog-skills",
+               "prayog-skills", wd=wd, rw=True)
+    return sha
+
+
+@dataclass
+class OpenPrInput:
+    branch: str
+    base: str
+    title: str
+    body_path: str
+    authorized_by: str
+
+
+@dataclass
+class OpenPrOutput:
+    number: int
+    url: str
+    head_sha: str
+
+
+@activity.defn
+async def forge_open_pr(inp: OpenPrInput) -> OpenPrOutput:
+    """prd-pr-action (authorization: explicit): open a ready pull request as the forge App."""
+    _WD.set(desk_for_branch(inp.branch))
+    run = await _desk(["cat", inp.body_path])
+    if run.exit_code != 0:
+        raise RuntimeError(f"{inp.body_path} is not on the desk")
+    body = (f"{run.out}\n\n---\nOpened by Mandate's forge (mandate-test-2) at `prd-pr-action`, "
+            f"authorised by {inp.authorized_by}.")
+
+    def open_pr() -> OpenPrOutput:
+        with github_app.client(AppRoleType.FORGE) as gh:
+            r = gh.post(f"/repos/{REPO}/pulls", json={
+                "title": inp.title, "head": inp.branch, "base": inp.base, "body": body[:65000],
+                "draft": False})
+            r.raise_for_status()
+            j = r.json()
+            return OpenPrOutput(int(j["number"]), str(j["html_url"]), str(j["head"]["sha"]))
+    return await asyncio.to_thread(open_pr)
+
+
+@dataclass
 class StagedPushInput:
     branch: str
     path: str
@@ -238,6 +326,7 @@ class StagedPushInput:
 @activity.defn
 async def forge_staged_push(inp: StagedPushInput) -> ForgeCommitOutput:
     """The dismissal demo: one forge commit after the approval, on a non-gated sandbox file."""
+    _WD.set(desk_for_branch(inp.branch))
     head = await _git("rev-parse", "HEAD")
     run = await _desk(["cat", inp.path])
     if run.exit_code != 0:
@@ -267,6 +356,7 @@ class GateDropOutput:
 @activity.defn
 async def gate_drop(inp: GateDropInput) -> GateDropOutput:
     """sign-gate rule 12 (b): commit every drop path as the next commit, as the gate App."""
+    _WD.set(desk_for_branch(inp.branch))
     listed = await _git("ls-files", "--", *inp.drop) if inp.drop else ""
     files = sorted(p for p in listed.splitlines() if p)
     if not files:
@@ -280,6 +370,7 @@ async def gate_drop(inp: GateDropInput) -> GateDropOutput:
 
 @dataclass
 class DiffInput:
+    initiative: str
     base: str
     head: str
     gated_paths: list[str]
@@ -295,6 +386,7 @@ class DiffOutput:
 @activity.defn
 async def desk_diff(inp: DiffInput) -> DiffOutput:
     """Which paths changed between two commits, and the blob ids of the gated artifacts at each."""
+    _WD.set(desk_for(inp.initiative))
     changed = sorted(p for p in (await _git("diff", "--name-only", inp.base, inp.head)).splitlines() if p)
     base: dict[str, str] = {}
     head: dict[str, str] = {}
@@ -316,6 +408,7 @@ class AttestInput:
 @activity.defn
 async def attest(inp: AttestInput) -> str:
     """sign-gate rule 12 (d): the pin's attest.py prints the attestation on the desk's head."""
+    _WD.set(desk_for(inp.initiative))
     token = await asyncio.to_thread(github_app.installation_token, AppRoleType.GATE)
     run = await _desk(["python3", ATTEST_SCRIPT, inp.gate, inp.initiative, "--pr", str(inp.pr),
                        "--facts-ref", inp.facts_ref, "--profile", "mandate"], gh_token=token)
@@ -439,5 +532,5 @@ async def pr_reviews(pr: int) -> ReviewsOutput:
     return await asyncio.to_thread(read)
 
 
-ALL_ACTIVITIES = [run_check, desk_sync, forge_commit, forge_staged_push, gate_drop, desk_diff,
+ALL_ACTIVITIES = [run_check, desk_sync, forge_commit, forge_start_branch, forge_open_pr, forge_staged_push, gate_drop, desk_diff,
                   attest, gate_pr_facts, gate_status, gate_publish, pr_reviews]

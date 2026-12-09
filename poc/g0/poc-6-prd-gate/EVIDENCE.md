@@ -76,11 +76,17 @@ step opened. Step issue MAN-405 (`a838c473`), assigned to the PM.
 | 07:53:45 | MAN-408 (`855478f0`) | The PM opened a Tech Lead check of org-level CI and external builds; the Tech Lead read 20 more files and searches (07:53:54 to 07:54:26), including org-wide `search_code` and `search_repositories` |
 | 07:53:50 | MAN-409 (`bb93f1b8`) | The PM asked the Head of Product whether to reshape now or hold; the Head of Product declined to answer because the kind is the PM's (`shape`), as its persona says |
 
+| 07:54:51 | MAN-408 done | Tech Lead: nothing in `mandate-sandbox-svc` at `develop` `f1b0e209` injects a commit or version; whether an external pipeline does is unknown (it could not read the org-level `.github` repo) |
+| 07:54:18 | MAN-409 | **Decision ownership held natively.** The Head of Product declined to answer: the question's decision line makes the shape a `product-manager` kind, and the Head of Product owns no pm kinds, so it sent the question back to the PM without recommending an option |
+| 07:58 | MAN-409 done | **KD answered as a person: "Go ahead with A"** (reshape the 901 outline now, on the Tech Lead's evidence). 901 continues by a person's decision |
+| 07:59:37 | MAN-405 | The PM could not find the 901 outline: the shared desk was on the 902 branch at that moment (design finding 8). It asked the Senior PM where the brief is (MAN-411) and did not rebuild it from the PRD |
+| 08:01:03 | MAN-405 | After the desk was put back on 901 the PM found the brief and the outline, and asked the Senior PM (MAN-414) whether on-call needs the running commit (a build change), the deployed commit, or both in stages |
+
 KD's decision (b): #1873 and INIT-MANDATE-901 stay as the evidence that the kill assumption
 fired. The walk is not taken back to the outline; #1873 stays open and unsigned. **No gate
 signature was attempted on #1873**: its head fails `check.py prd` (`assumption-open-at-gate`), so
-`sign_gate` was never called and `mandate/gate-decision` was never posted on it. MAN-405 is left
-blocked on MAN-408 and MAN-409 to finish its turn naturally.
+`sign_gate` was never called and `mandate/gate-decision` was never posted on it. 901 goes on natively
+under KD's answer; Mandate does not steer it, and #1873 stays unsigned.
 
 ### Findings
 
@@ -109,3 +115,77 @@ blocked on MAN-408 and MAN-409 to finish its turn naturally.
    `--ref H` passes. So a push after the approval that changes a gated file can never be
    honestly re-signed. Mandate re-signs after a push only when every gated artifact is
    byte-identical to the facts-head, and refuses otherwise (`gated-artifact-changed-after-drop`).
+8. **Design finding (C1/ADR-006): desks are per initiative.** The desk was one checkout
+   (`/desk/mandate-sandbox/mandate-sandbox-meta`). At 07:57:50 Mandate's forge moved it to
+   `initiative/INIT-MANDATE-902` to start the gate walk, while 901 had just been resumed by KD's
+   answer at 07:58. From 07:58 the same PM agent worked MAN-405 (901) and MAN-410 (902) on that
+   one checkout; at 07:59:37 the 901 PM reported that the outline was missing, because the 902
+   branch does not have it. Nothing was written to the wrong branch, and Mandate's forge would
+   have refused a mixed commit (`paths-outside-step`), but both walks would have stalled. Fix
+   (KD, 08:00): one git worktree per initiative at `/desk/mandate-sandbox/<id>` on
+   `initiative/<id>`, with the pin submodule initialised from the clone's copy (`--reference`).
+   The shared path went back to `initiative/INIT-MANDATE-901` at `0574ae2` (clean, files intact:
+   `docs/prd/INIT-MANDATE-901.md`, `docs/readiness/INIT-MANDATE-901/{questions,report}.md`);
+   902 moved to `/desk/mandate-sandbox/INIT-MANDATE-902`, announced by one Mandate comment on
+   MAN-410 (08:00:32). Mandate's activities now take the desk from the initiative
+   (`activities.desk_for`), and `start_branch` creates the worktree. 901 keeps the clone's path
+   because its open issues name it.
+
+## Part 2: the gate walk on a fresh initiative, INIT-MANDATE-902
+
+Brief: an unknown route on `mandate-sandbox-svc` answers FastAPI's default 404
+`{"detail": "Not Found"}`; testers want the 404 to name the method and path they asked for.
+Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
+`initiative/INIT-MANDATE-902`, workflow `initiative-INIT-MANDATE-902`.
+
+### Persona changes (declared overrides, D5)
+
+- Product Reviewer `86e04aad` (runs `run-readiness`): (1) hand off with `handoff`
+  (`personas/diff-reviewer-poc6.patch`); (2) ask each question as a child issue assigned to its
+  owner, blocking the step, then `paperclip_block` (`personas/diff-reviewer-poc6-questions.patch`),
+  the same override the PM has had since PoC 6a. Backup
+  `/paperclip/poc-backups-20261209/reviewer-86e04aad-AGENTS.md` (sha256 `b4400a82...`), now
+  `70972e84...`. Access by role: profile "Mandate: step owner (run-readiness)" `b897d7a5` with
+  `handoff` only, bound to the reviewer.
+
+### Walk so far (rounds as the agents ran them)
+
+| Issue | Agent | Step | Result | Forge (mandate-test-2) |
+|---|---|---|---|---|
+| MAN-410 | PM | write-outline (Q1 MAN-412, Q2 MAN-413 to the Senior PM) | handoff accepted 08:02:03 | `e02beeb` pushed |
+| MAN-416 | Head of Product | outline decision (advisory) | approve with comments 08:03:15 (C6 timing, adjacency to 009, echoed text) | none (decision only) |
+| MAN-418 | PM | write-prd, candidate 1 | handoff accepted 08:06:31 | `13cf1e4` pushed |
+| MAN-419 | Product Reviewer | run-readiness round 1 (Q1 to Q3: MAN-420 to MAN-422) | handover no; R5, R9, R15 material FAIL; V4, H1 critical; revise | `22cca71` pushed |
+| MAN-423 | PM | write-prd revise | handoff accepted 08:32:32 | refused (finding 9) |
+| MAN-424 | Product Reviewer | run-readiness round 2 (Q4: MAN-425) | handover no; R9 (Q4 not folded); revise | refused (finding 9) |
+| MAN-426 | PM | write-prd revise | handoff accepted 08:39:40 | refused (finding 9) |
+| MAN-427 | Product Reviewer | run-readiness round 3 | running | |
+
+### Findings from the walk
+
+9. **Mandate bug: the forge refused accepted steps.** `forge_commit` read `git status --porcelain`
+   through a helper that strips output, so a modified tracked file (` M docs/prd/...`) lost its
+   leading space and the path its first letter (`ocs/prd/...`), which is outside the step:
+   `paths-outside-step`. Round 1 passed only because its files were new (`??`). The refusal is
+   fail-closed (nothing wrong was pushed), but the round 2 commits are missing from the branch.
+   Fixed (`-z`, unstripped). Recovery is one forge commit through the workflow
+   (`forge_catchup`, update on `initiative-INIT-MANDATE-902`) for the PRD and readiness as they
+   stand after round 3; the round 2 intermediate files are not in the branch history.
+10. **Turn-contract gap: a decision-only step cannot finish.** The Head of Product posted its
+    outline decision on MAN-416 (comment 08:03:15), but `paperclip_finish` was rejected twice for
+    lacking a registered deliverable, so the run did not close formally and MAN-416 is
+    `blocked`. The agent created no file to satisfy the check (good). Native fix: the step's
+    turn contract should declare its deliverable kind; for a decision step the deliverable is
+    the decision comment (or Mandate's recorded decision), so Paperclip's finish should accept a
+    comment id or a `deliverable: none` contract. This belongs in Mandate's step definition
+    (the router declares it per step), not in the persona.
+11. **`walk.py` is scratch router logic (C4).** It watches Mandate's handoff log and opens the
+    next PM-lane issue (`write-prd` or `run-readiness`) after each accepted handoff, stopping at
+    any other next step. It stands in for Mandate's router, which should open the next step from
+    the pin's `Next:` line inside the workflow. It is G0 scratch and is deleted in G2.
+12. **One Mandate wake comment on the Product Reviewer.** Before the questions override, MAN-419's
+    Q1 ended the turn in chat as the skill says, so the Senior PM was never woken and the step
+    sat `blocked`. After the override (D5) one Mandate comment on MAN-419 (08:17:26) asked the
+    reviewer to re-ask as a child issue; from then on Q1 to Q4 went natively (MAN-420, 421,
+    422, 425). Same root as the PM's PoC 6a override: the skill's chat-only question turn has
+    no native owner wake in Paperclip.
