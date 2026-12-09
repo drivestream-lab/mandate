@@ -1,6 +1,6 @@
 # G0 learnings: what the proofs on 3190 taught us (9 Dec 2026)
 
-This is the durable record of wave G0. The scratch code and its evidence files under `poc/g0/` are deleted in G2; this file is what G1 (ADRs, PRDs, plan detail) and the build waves read. Evidence ids (MAN-nnn, PR numbers, commits) point at the probe Paperclip on 3190 and at `drivestream-lab/mandate-sandbox-meta`.
+This is the durable record of wave G0. The scratch code and its evidence files under `poc/g0/` were deleted in G2-12 (recoverable from git history before that commit); this file is what G1 (ADRs, PRDs, plan detail) and the build waves read. Evidence ids (MAN-nnn, PR numbers, commits) point at the probe Paperclip on 3190 and at `drivestream-lab/mandate-sandbox-meta`.
 
 ## 1. Headline
 
@@ -106,6 +106,17 @@ Not proved in G0, moved to G5 (KD, 9 Dec 2026): the gate App's drop, attestation
 | J2 | Paperclip has the tree natively: children (`POST /issues/:id/children`), listing a whole subtree (`descendantOf`), subtree diagnostics, and tree holds that pause, resume, cancel or restore a subtree. | Paperclip source on 3190 |
 | J3 | **Agents may nest only 2 levels** (`MAX_AGENT_TASK_HIERARCHY_DEPTH = 2`); deeper tasks are silently moved up. The board may nest to any depth. So Mandate creates the tree, and questions go through Mandate's `ask` tool. | `issue-hierarchy.ts` |
 
+### K. Found while building G2 and G3 (9 Dec 2026, on 3190)
+
+| # | Learning | Evidence |
+| --- | --- | --- |
+| K1 | **A watchdog per step, not per lane.** A step's watchdog does not fire while the step's run is live; it fires once when the step stalls at rest (one review issue per stop fingerprint); and it also fires when the issue goes done (a completion review). So Mandate sets it as it opens a step and ends it as it finishes the step, before the step is done. A lane watchdog would fire between steps. | `tests/integration/native/test_native_behaviour.py`; `task-watchdogs.ts` |
+| K2 | An ask-first call ends the agent's turn: the run yields ("waiting for approve tool action") and resumes on the person's decision. The board key may approve and decline an Action Request through the API (200); on approve Paperclip executes the call and forwards the gateway session `approved-action:<id>`, which Mandate records; a declined call never reaches Mandate. | `tests/integration/native/test_gateway.py` |
+| K3 | A handoff on a paused initiative waits in the workflow (patch `tool-call-waits-while-paused`), so the gateway caller is answered `queued` inside its 10 s timeout and the call goes on after resume. | `tests/integration/native/test_gateway.py` |
+| K4 | An asker with no `canAssignTasks` nests a question at depth 4 through `ask` and blocks its step on it; no persona needs assign rights. | `tests/integration/native/test_nested_ask.py` |
+| K5 | AI connections are company-scoped and need a person's login, so hiring converges the configured company; it does not create one. A model check is a real run (about 30 s for ten agents in parallel). | G3-03, G3-06 |
+| K6 | A tree hold can answer 500 while a run in the tree is closing; a retry a few seconds later succeeds. | native check cleanup |
+
 ## 3. Impact on the plan
 
 | Plan item | Change |
@@ -122,7 +133,7 @@ Not proved in G0, moved to G5 (KD, 9 Dec 2026): the gate App's drop, attestation
 | C3 Handoff and ask | `ask` creates questions under the asking step. `handoff` is an MCP tool and an Update; forge paths from the pin; async forge after accept; authoriser recorded at PR nodes. |
 | C4 Router | Next step from the pin, hold outcomes, desk sync before wake, a declared deliverable per step. |
 | C6 Ceiling | The gateway approval card, trust-rule guard, timers, the pin check on a person's answer. |
-| C7 Watcher | A native watchdog per lane (G4) plus Temporal timers (G5); no event stream; no stuck-step classifier. |
+| C7 Watcher | A native watchdog per step (G4; per lane until K1) plus Temporal timers (G5); no event stream; no stuck-step classifier. |
 | ADR-004 | Retitled: Mandate as an MCP server, and agent tool access. |
 | G2 | No plugin repo. The MCP interface and the read-only GitHub front instead. |
 | G5 | Takes the gate items G0 did not prove, plus timers and escalation. |

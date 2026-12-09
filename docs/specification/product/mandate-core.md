@@ -26,7 +26,7 @@ All of Mandate, as one Python service in one image with two processes (ADR-001):
 | C4 Router | `RTE` | G2 (the pin reader), G4, G5, G6 |
 | C5 Gates | `GTE` | G5 |
 | C6 Policy and ceiling | `CEL` | G5 |
-| C7 Watcher | `WCH` | G4 (the lane watchdog), G5 (timers) |
+| C7 Watcher | `WCH` | G4 (the watchdog per step), G5 (timers) |
 | C8 Ledger | `LED` | G2, G5 |
 | C9 Operator API | `OPS` | G2 (the ingress), growing to G6 |
 

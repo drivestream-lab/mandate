@@ -1,0 +1,806 @@
+apiVersion: prayog/v1
+kind: SkillWorkflow
+
+id: sdd-delivery
+contract: sdd-delivery/v3
+
+entrypoints:
+  meta-pm: write-outline
+  development: write-spec
+
+defaults:
+  # A failing step is retried at most max-attempts times (per step, per
+  # item). Author-judge loops declare their own `loop` on the node.
+  max-attempts: 3
+  on-exhausted: escalate
+
+# Nine kinds. Initiative is the walking skeleton; daily kinds skip PRD.
+kinds:
+  initiative:
+    first_of_programme: walking-skeleton
+    graph:
+      - block: step
+        skill: write-outline
+        role: product-manager
+        produces: [outline]
+        next: outline
+      - block: gate
+        id: outline
+        class: intent
+        blocking: false
+        decider: intent-decider
+        next: write-prd
+      - block: step
+        skill: write-prd
+        role: product-manager
+        produces: [prd-candidate, prd]
+        next: run-readiness
+      - block: review
+        skill: run-readiness
+        role: product-manager
+        answers: product-manager
+        produces: [readiness-report, question-log]
+        next: prd
+      - block: gate
+        id: prd
+        class: intent
+        blocking: true
+        decider: intent-decider
+        skill: sign-gate
+        merge: meta-into-integration
+        next: per-repo
+      - block: parallel
+        id: per-repo
+        of: repo
+        next: release
+        body:
+          - block: review
+            skill: ground-prd
+            role: tech-lead
+            produces: [grounding-report, grounding-questions, grounding-prd]
+            next: write-spec
+          - block: step
+            skill: write-spec
+            role: tech-lead
+            produces: [spec, work-manifest, spec-questions, adr]
+            next: write-tests
+          - block: step
+            skill: write-tests
+            role: quality-engineer
+            produces: [test-cases]
+            next: review-spec
+          - block: review
+            skill: review-spec
+            role: tech-lead
+            decision: tech-review
+            next: spec
+          - block: gate
+            id: spec
+            class: design
+            blocking: true
+            decider: design-decider
+            skill: sign-gate
+            merge: service-into-integration
+            next: wave-loop
+          - block: loop
+            id: wave-loop
+            max-attempts: 3
+            on-exhausted: escalate
+            body:
+              - block: step
+                skill: build-wave
+                role: software-engineer
+                produces: [code-change, tests]
+                next: review-code
+              - block: review
+                skill: review-code
+                role: code-reviewer
+                blocking: true
+                next: close-wave
+              - block: step
+                skill: close-wave
+                role: software-engineer
+                next: wave
+              - block: gate
+                id: wave
+                class: verification
+                blocking: true
+                decider: release-decider
+                skill: sign-gate
+                evidence: required
+                merge: service-into-integration
+      - block: gate
+        id: release
+        class: verification
+        blocking: true
+        decider: release-decider
+        skill: sign-gate
+        evidence: required
+        merge: any-into-release
+        next: closure
+      - block: gate
+        id: closure
+        class: housekeeping
+        blocking: true
+        decider: housekeeping-decider
+        skill: sign-gate
+        merge: any-into-integration
+        next: stop
+      - block: stop
+        id: stop
+        reason: initiative-complete
+  enhancement:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: ground-prd
+      - block: review
+        skill: ground-prd
+        role: tech-lead
+        produces: [grounding-report, grounding-questions, grounding-prd]
+        next: write-spec
+      - block: step
+        skill: write-spec
+        role: tech-lead
+        produces: [spec, work-manifest, spec-questions, adr]
+        next: write-tests
+      - block: step
+        skill: write-tests
+        role: quality-engineer
+        produces: [test-cases]
+        next: review-spec
+      - block: review
+        skill: review-spec
+        role: tech-lead
+        decision: tech-review
+        next: spec
+      - block: gate
+        id: spec
+        class: design
+        blocking: true
+        decider: design-decider
+        skill: sign-gate
+        merge: service-into-integration
+        next: wave-loop
+      - block: loop
+        id: wave-loop
+        max-attempts: 3
+        on-exhausted: escalate
+        body:
+          - block: step
+            skill: build-wave
+            role: software-engineer
+            produces: [code-change, tests]
+            next: review-code
+          - block: review
+            skill: review-code
+            role: code-reviewer
+            blocking: true
+            next: close-wave
+          - block: step
+            skill: close-wave
+            role: software-engineer
+            next: wave
+          - block: gate
+            id: wave
+            class: verification
+            blocking: true
+            decider: release-decider
+            skill: sign-gate
+            evidence: required
+            merge: service-into-integration
+      - block: stop
+        id: stop
+        reason: enhancement-complete
+  bug:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: write-tests
+      - block: step
+        skill: write-tests
+        role: quality-engineer
+        produces: [test-cases]
+        next: write-spec
+      - block: step
+        skill: write-spec
+        role: tech-lead
+        produces: [spec, work-manifest, spec-questions, adr]
+        next: review-spec
+      - block: review
+        skill: review-spec
+        role: tech-lead
+        decision: tech-review
+        next: spec
+      - block: gate
+        id: spec
+        class: design
+        blocking: true
+        decider: design-decider
+        skill: sign-gate
+        merge: service-into-integration
+        next: wave-loop
+      - block: loop
+        id: wave-loop
+        max-attempts: 3
+        on-exhausted: escalate
+        body:
+          - block: step
+            skill: build-wave
+            role: software-engineer
+            produces: [code-change, tests]
+            next: review-code
+          - block: review
+            skill: review-code
+            role: code-reviewer
+            blocking: true
+            next: close-wave
+          - block: step
+            skill: close-wave
+            role: software-engineer
+            next: wave
+          - block: gate
+            id: wave
+            class: verification
+            blocking: true
+            decider: release-decider
+            skill: sign-gate
+            evidence: required
+            merge: service-into-integration
+      - block: stop
+        id: stop
+        reason: bug-complete
+  chore:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: build-wave
+      - block: step
+        skill: build-wave
+        role: software-engineer
+        produces: [code-change, tests]
+        next: review-code
+      - block: review
+        skill: review-code
+        role: code-reviewer
+        blocking: true
+        next: close-wave
+      - block: step
+        skill: close-wave
+        role: software-engineer
+        next: wave
+      - block: gate
+        id: wave
+        class: verification
+        blocking: true
+        decider: release-decider
+        skill: sign-gate
+        evidence: required
+        merge: service-into-integration
+        next: stop
+      - block: stop
+        id: stop
+        reason: chore-complete
+  spike:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: spike-record
+      - block: gate
+        id: spike-record
+        class: intent
+        blocking: false
+        decider: intent-decider
+        skill: sign-gate
+        next: stop
+      - block: stop
+        id: stop
+        reason: spike-complete
+  incident-fix:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: write-tests
+      - block: step
+        skill: write-tests
+        role: quality-engineer
+        produces: [test-cases]
+        next: build-wave
+      - block: step
+        skill: build-wave
+        role: software-engineer
+        produces: [code-change, tests]
+        next: review-code
+      - block: review
+        skill: review-code
+        role: code-reviewer
+        blocking: true
+        next: close-wave
+      - block: step
+        skill: close-wave
+        role: software-engineer
+        next: wave
+      - block: gate
+        id: wave
+        class: verification
+        blocking: true
+        decider: release-decider
+        skill: sign-gate
+        evidence: required
+        merge: service-into-integration
+        next: stop
+      - block: stop
+        id: stop
+        reason: incident-fix-complete
+  rollout:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: rollout
+      - block: gate
+        id: rollout
+        class: verification
+        blocking: true
+        decider: release-decider
+        skill: sign-gate
+        evidence: required
+        merge: service-into-release
+        next: stop
+      - block: stop
+        id: stop
+        reason: rollout-complete
+  data-migration:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: write-spec
+      - block: step
+        skill: write-spec
+        role: tech-lead
+        produces: [spec, work-manifest, migration-plan]
+        next: spec
+      - block: gate
+        id: spec
+        class: design
+        blocking: true
+        decider: design-decider
+        skill: sign-gate
+        merge: service-into-integration
+        next: wave-loop
+      - block: loop
+        id: wave-loop
+        max-attempts: 3
+        on-exhausted: escalate
+        body:
+          - block: step
+            skill: build-wave
+            role: software-engineer
+            produces: [code-change, tests]
+            next: review-code
+          - block: review
+            skill: review-code
+            role: code-reviewer
+            blocking: true
+            next: close-wave
+          - block: step
+            skill: close-wave
+            role: software-engineer
+            next: wave
+          - block: gate
+            id: wave
+            class: verification
+            blocking: true
+            decider: release-decider
+            skill: sign-gate
+            evidence: required
+            merge: service-into-integration
+      - block: stop
+        id: stop
+        reason: data-migration-complete
+  deprecation:
+    graph:
+      - block: review
+        skill: triage-item
+        role: product-manager
+        next: write-spec
+      - block: step
+        skill: write-spec
+        role: tech-lead
+        produces: [spec, work-manifest, spec-questions, adr]
+        next: spec
+      - block: gate
+        id: spec
+        class: design
+        blocking: true
+        decider: design-decider
+        skill: sign-gate
+        merge: service-into-integration
+        next: wave-loop
+      - block: loop
+        id: wave-loop
+        max-attempts: 3
+        on-exhausted: escalate
+        body:
+          - block: step
+            skill: build-wave
+            role: software-engineer
+            produces: [code-change, tests]
+            next: review-code
+          - block: review
+            skill: review-code
+            role: code-reviewer
+            blocking: true
+            next: close-wave
+          - block: step
+            skill: close-wave
+            role: software-engineer
+            next: wave
+          - block: gate
+            id: wave
+            class: verification
+            blocking: true
+            decider: release-decider
+            skill: sign-gate
+            evidence: required
+            merge: service-into-integration
+      - block: stop
+        id: stop
+        reason: deprecation-complete
+
+nodes:
+  triage-item:
+    type: skill
+    lane: ops
+    profile: meta-pm
+    dispatch: manual
+    forge:
+      commit_workspace: required
+    outcomes:
+      pass: stop
+      failed: stop
+
+  spike-record:
+    type: gate
+    class: intent
+    blocking: false
+    decider: intent-decider
+    skill: sign-gate
+    outcomes:
+      pass: stop
+      skipped: stop
+
+  rollout:
+    type: gate
+    class: verification
+    blocking: true
+    decider: release-decider
+    skill: sign-gate
+    evidence: required
+    merge: service-into-release
+    outcomes:
+      pass: stop
+      failed: stop
+
+  write-outline:
+    type: skill
+    validator: outline_lint.py   # check: scripts/check.py write-outline <id>
+    handoff_from: outline   # the artifact whose manifest carries this step's handoff
+    lane: pm
+    profile: meta-pm
+    dispatch: manual
+    forge:
+      commit_workspace: required
+    produces: [outline]
+    outcomes:
+      pass: outline
+      needs-input: stop
+      failed: stop
+
+  outline:
+    type: gate
+    class: intent
+    blocking: false
+    decider: intent-decider
+    skill: sign-gate
+    outcomes:
+      pass: write-prd
+      skipped: write-prd
+
+  write-prd:
+    type: skill
+    validator: prd_lint.py   # check: scripts/check.py write-prd <id>
+    handoff_from: { pass: prd-candidate, findings: prd-candidate, promoted: prd }   # the artifact whose manifest carries this step's handoff
+    lane: pm
+    profile: meta-pm
+    dispatch: manual
+    forge:
+      commit_workspace: required
+    produces: [prd-candidate, prd]
+    outcomes:
+      pass: run-readiness
+      promoted: prd-pr-action
+      findings: write-prd
+      failed: stop
+
+  run-readiness:
+    type: skill
+    validator: readiness_lint.py   # check: scripts/check.py run-readiness <id>
+    handoff_from: readiness-report   # the artifact whose manifest carries this step's handoff
+    lane: pm
+    profile: meta-pm
+    dispatch: manual
+    forge:
+      commit_workspace: required
+    produces: [readiness-report, question-log]
+    loop: { max-rounds: 5, on-exhausted: escalate }
+    outcomes:
+      pass: write-prd
+      findings: write-prd
+      needs-input: run-readiness
+      reshape: write-outline
+      failed: stop
+
+  prd-pr-action:
+    type: external-action
+    owner: product
+    provider: github
+    authorization: explicit
+    forge:
+      action: open_pr
+      draft: false
+      revise_labels: [prd/revised]   # only when the PR already exists (an update after review), never on the first open
+      requires: [title]
+    outcomes:
+      pass: prd
+      failed: stop
+
+  prd:
+    type: gate
+    validator: prd_gate.py   # check: scripts/check.py prd <id> (with walk_check)
+    class: intent
+    blocking: true
+    decider: intent-decider
+    skill: sign-gate
+    merge: meta-into-integration
+    forge:
+      sync_board: required
+    outcomes:
+      pass: ground-prd
+      failed: stop
+
+  ground-prd:
+    type: skill
+    validator: ground_lint.py   # check: scripts/check.py ground-prd <id>
+    handoff_from: grounding-report   # the artifact whose manifest carries this step's handoff
+    lane: spec
+    profile: app
+    dispatch: manual
+    forge:
+      commit_workspace: required
+    produces: [grounding-report, grounding-questions, grounding-prd]
+    outcomes:
+      pass: write-spec
+      out: stop
+      needs-input: ground-prd
+      findings: write-prd
+      failed: stop
+
+  write-spec:
+    type: skill
+    validator: spec_lint.py   # check: scripts/check.py write-spec <id>
+    handoff_from: spec   # the artifact whose manifest carries this step's handoff
+    lane: spec
+    profile: app
+    dispatch: orchestrated
+    forge:
+      commit_workspace: required
+    produces: [spec, work-manifest, spec-questions, adr]
+    outcomes:
+      pass: write-tests
+      failed: stop
+
+  write-tests:
+    type: skill
+    validator: tests_lint.py   # check: scripts/check.py write-tests <id>
+    handoff_from: test-cases   # the artifact whose manifest carries this step's handoff
+    lane: spec
+    profile: app
+    dispatch: manual
+    forge:
+      commit_workspace: required
+    produces: [test-cases]
+    outcomes:
+      pass: review-spec
+      failed: stop
+
+  review-spec:
+    type: skill
+    validator: review_lint.py   # check: scripts/check.py review-spec <id>
+    handoff_from: spec-review   # the artifact whose manifest carries this step's handoff
+    lane: spec
+    profile: app
+    dispatch: manual
+    produces: [spec-review]
+    forge:
+      commit_workspace: optional
+    loop: { max-rounds: 5, on-exhausted: escalate }
+    outcomes:
+      pass: spec-pr-action
+      findings: write-spec
+      product: write-prd
+      failed: stop
+
+  spec-pr-action:
+    type: external-action
+    owner: engineering
+    provider: github
+    authorization: automated
+    forge:
+      action: open_pr
+      draft: false
+      revise_labels: [spec/revised]   # only when the PR already exists (an update after review), never on the first open
+      requires: [title]
+    outcomes:
+      pass: spec
+      failed: stop
+
+  spec:
+    type: gate
+    validator: spec_gate.py   # check: scripts/check.py spec <id> (with walk_check)
+    class: design
+    blocking: true
+    decider: design-decider
+    skill: sign-gate
+    merge: service-into-integration
+    forge:
+      sync_board: required
+    outcomes:
+      pass: build-wave
+      failed: stop
+
+  build-wave:
+    type: skill
+    lane: implement
+    profile: app
+    dispatch: orchestrated
+    forge:
+      commit_workspace: required
+    produces: [code-change, tests]
+    outcomes:
+      pass: review-code
+      failed: stop
+
+  review-code:
+    type: skill
+    lane: implement
+    profile: app
+    dispatch: manual
+    forge:
+      commit_workspace: optional
+    outcomes:
+      pass: close-wave
+      findings: build-wave
+      failed: stop
+
+  close-wave:
+    type: skill
+    lane: implement
+    profile: app
+    dispatch: orchestrated
+    forge:
+      commit_workspace: required
+    outcomes:
+      pass: wave-pr-action
+      failed: stop
+
+  wave-pr-action:
+    type: external-action
+    owner: engineering
+    provider: github
+    authorization: automated
+    forge:
+      sync_board: required
+      action: open_pr
+      draft: false
+      revise_labels: [wave/revised]   # only when the PR already exists (an update after review), never on the first open
+      requires: [title, head_ref, base_ref]
+    outcomes:
+      pass: wave
+      failed: stop
+
+  wave:
+    type: gate
+    class: verification
+    blocking: true
+    decider: release-decider
+    skill: sign-gate
+    evidence: required
+    merge: service-into-integration
+    forge:
+      sync_board: required
+    outcomes:
+      pass: release
+      findings: build-wave
+      failed: stop
+
+  release:
+    type: gate
+    class: verification
+    blocking: true
+    decider: release-decider
+    skill: sign-gate
+    evidence: required
+    merge: any-into-release
+    outcomes:
+      pass: closure
+      failed: stop
+
+  closure:
+    type: gate
+    class: housekeeping
+    blocking: true
+    decider: housekeeping-decider
+    skill: sign-gate
+    merge: any-into-integration
+    forge:
+      sync_board: required
+    outcomes:
+      pass: stop
+      failed: stop
+
+  sign-gate:
+    type: skill
+    lane: ops
+    profile: app
+    dispatch: manual
+    forge:
+      commit_workspace: optional
+    produces: [decision]
+    outcomes:
+      pass: check-stale
+      failed: stop
+
+  check-stale:
+    type: skill
+    lane: ops
+    profile: app
+    dispatch: manual
+    forge:
+      commit_workspace: optional
+    outcomes:
+      pass: stop
+      failed: stop
+
+  eval-skill:
+    type: skill
+    lane: ops
+    profile: app
+    dispatch: manual
+    forge:
+      commit_workspace: optional
+    outcomes:
+      pass: stop
+      failed: stop
+
+  review-learnings:
+    type: skill
+    lane: ops
+    profile: app
+    dispatch: manual
+    forge:
+      commit_workspace: optional
+    outcomes:
+      pass: stop
+      failed: stop
+
+
+  stop:
+    type: stop
+    reason: recorded

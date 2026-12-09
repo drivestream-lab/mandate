@@ -10,11 +10,11 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 
 ## Decision
 
-**A hiring manifest per pin.** Mandate keeps, per pin version, a declared and versioned file that lists for each persona: its model (D7), the pin's skills it syncs, its Paperclip rights, its tool profile on each connection (ADR-004), and its override layer. It is validated by Pydantic at load, and every hire records the manifest's hash in the ledger.
+**A hiring manifest per pin.** Mandate keeps, per pin version, a declared and versioned file that lists for each persona: its model (D7), the pin's skills it syncs, its Paperclip rights, its tool profile on each connection (ADR-004), and its override layer. The pin has roles, not personas, so each persona's job description (prose) is a file beside the manifest (`config/pins/<pin>/personas/`), ported from the persona library. It is validated by Pydantic at load, and every hire records the manifest's hash in the ledger.
 
 **Hiring is a programme workflow** (ADR-003) that:
 
-1. creates the Paperclip company for the programme and one agent per persona in the manifest;
+1. takes the programme's existing Paperclip company, named in the deployment's settings, and creates one agent per persona in the manifest, superiors first, or puts an existing one back to the manifest in place (G3, 9 Dec 2026: a company's AI connection is a person's subscription login, so Mandate does not create companies; the company is infrastructure, like the database);
 2. syncs the persona's skills from the pin;
 3. applies the override layer;
 4. grants rights by skill: personas that ask get the rights asking needs, nothing more;
@@ -37,13 +37,13 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 
 Overrides are applied through Paperclip's instruction-bundle API with a base hash, so a concurrent edit is refused. Each applied override is recorded with the persona's hash before and after. The pin itself is never edited.
 
-**Settled (KD, 9 Dec 2026).** The hiring manifest is a YAML file per pin version in the `mandate` repo (`config/pins/v3.0.0-rc.7/hiring.yaml`), loaded at start-up. It belongs to the pin version, not to a programme, and programme overrides stay out of the meta repo. Askers drop `canAssignTasks` and `interactions.canAssignTasksToAgents` once the G3 proof shows `ask` covers them.
+**Settled (KD, 9 Dec 2026).** The hiring manifest is a YAML file per pin version in the `mandate` repo (`config/pins/v3.0.0-rc.7/hiring.yaml`), loaded at start-up. It belongs to the pin version, not to a programme, and programme overrides stay out of the meta repo. No persona holds `canAssignTasks` or `interactions.canAssignTasksToAgents`: the G3 proof (9 Dec 2026, `tests/integration/native/test_nested_ask.py`) showed an asker without them nests a question at depth 4 through `ask` and blocks its step on it. Askers hold the `ask` tool instead.
 
 ## Consequences
 
 - A persona change is a manifest change in a pull request, re-applied by the hiring workflow and recorded.
 - Readiness catches a widened or missing tool before a run does.
-- Risk 2 (askers holding wide assign rights) is tested in G3: with `ask`, askers may no longer need `canAssignTasks`. Until then the ledger flags any assignment outside the pin's roles.
+- Risk 2 (askers holding wide assign rights) is closed by the G3 proof: askers ask through `ask` and hold no assign rights.
 
 ## Out of scope
 

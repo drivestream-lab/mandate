@@ -37,14 +37,14 @@ programme (the Paperclip company)
 - Paperclip's `descendantOf` listing shows a whole initiative or lane; a tree hold pauses, resumes or cancels one.
 - Mandate closes a lane at its merge and the initiative after its last lane.
 
-**Watching.** Mandate configures Paperclip's native task watchdog on each lane issue, so it watches the lane's subtree and re-wakes a step at rest. Mandate adds no stuck-step classifier. Time-based escalation is Mandate's timers (ADR-003, ADR-010).
+**Watching: a watchdog per step** (KD, 9 Dec 2026). Mandate configures Paperclip's native task watchdog on each step issue as it opens the step, and ends it as it finishes the step (on the accepted handoff), before the step goes done. The watchdog does not fire while the step's run is live; it fires once when the step stalls at rest (its run ended, the step neither finished nor blocked) and re-wakes it. A lane watchdog would watch steps that are already finished and fire between steps; and Paperclip's watchdog also reviews an issue that goes done, so a watchdog left on a finished step costs a review run. Mandate adds no stuck-step classifier. Time-based escalation is Mandate's timers (ADR-003, ADR-010).
 
 **Settled (KD, 9 Dec 2026).** One worktree per repo under the initiative's desk, `/desk/<programme>/<id>/<repo>`, because the spec lane touches the service repo. The lane facts are a block in the lane issue's description, checked in the G2 native-behaviour suite.
 
 ## Consequences
 
 - The whole trail of an initiative is one subtree; the ledger keys every entry to its initiative and lane (ADR-011).
-- The native-behaviour suite (ADR-012) proves on the pinned build that `ask` nests a question, a tree hold pauses and resumes a lane, an unassigned lane issue stays quiet, and a lane watchdog does not misfire between steps.
+- The native-behaviour suite (ADR-012) proves on the pinned build that `ask` nests a question, a tree hold pauses and resumes a lane, an unassigned lane issue stays quiet, and a step watchdog does not fire while the step's run is live, fires once when the step stalls at rest, and ends with the step.
 - The watchdog's reassign tool is refused and its fallback drops the version guard (E3); Mandate does not rely on watchdog reassignment.
 
 ## Out of scope

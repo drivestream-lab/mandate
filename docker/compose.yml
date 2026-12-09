@@ -1,0 +1,91 @@
+# make deploy: Mandate's own containers only. Postgres, Temporal and Paperclip are existing
+# services named in .env; nothing here creates or changes them. Every value comes from .env
+# (make passes .env.<ENV> with --env-file); secret files are mounted as Docker secrets.
+name: mandate-${MANDATE_ENV:?set in the env file}
+
+x-mandate: &mandate
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: mandate:${MANDATE_ENV}
+  env_file:
+    - path: ../.env.${MANDATE_ENV}
+  environment: &container-settings
+    APP_HOST: 0.0.0.0
+    APP_PORT: "8000"
+    POSTGRES_HOST: host.docker.internal
+    POSTGRES_PASSWORD_FILE: /run/secrets/postgres-app-password
+    OPERATOR_TOKEN_FILE: /run/secrets/operator-token
+    MCP_CONNECTOR_TOKEN_FILE: /run/secrets/connector-token
+    PAPERCLIP_HOST: host.docker.internal
+    PAPERCLIP_BOARD_KEY_FILE: /run/secrets/paperclip-board-key
+    GITHUB_FORGE_APP_DIR: /run/secrets/github-forge-app
+    GITHUB_GATE_APP_DIR: /run/secrets/github-gate-app
+    GITHUB_READ_APP_DIR: /run/secrets/github-read-app
+    GITHUB_HELD_APP_DIR: /run/secrets/github-held-app
+    DESK_ROOT: /desk
+    TEMPORAL_HOST: host.docker.internal
+  volumes:
+    - desks:/desk
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  secrets:
+    - operator-token
+    - postgres-app-password
+    - connector-token
+    - paperclip-board-key
+    - github-forge-app
+    - github-gate-app
+    - github-read-app
+    - github-held-app
+  restart: "no"
+
+services:
+  mandate-api:
+    <<: *mandate
+    command: ["python", "-m", "src.main"]
+    ports:
+      - "127.0.0.1:${MANDATE_API_PORT:?set in .env}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  mandate-worker:
+    <<: *mandate
+    command: ["python", "-m", "src.worker_main"]
+    depends_on:
+      mandate-api:
+        condition: service_healthy
+
+  # GitHub's read-only MCP server (D23), pinned by digest. The GitHub front in mandate-api swaps a
+  # read App installation token into each request; the server is never published to the host.
+  github-mcp-server:
+    image: ghcr.io/github/github-mcp-server@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6
+    command: ["http", "--read-only", "--toolsets=repos,pull_requests,issues,actions"]
+    restart: "no"
+
+volumes:
+  # The desks; Paperclip's agents mount it too from G3 (ADR-006).
+  desks:
+    name: mandate-${MANDATE_ENV}-desks
+
+secrets:
+  operator-token:
+    file: ${MANDATE_SECRETS_DIR:?set in .env}/operator-token
+  postgres-app-password:
+    file: ${MANDATE_SECRETS_DIR}/postgres-app-password
+  connector-token:
+    file: ${MANDATE_SECRETS_DIR}/connector-token
+  paperclip-board-key:
+    file: ${PAPERCLIP_BOARD_KEY_FILE:?set in the env file}
+  # Each App's directory (id, installation id, private key); only Mandate's containers mount them.
+  github-forge-app:
+    file: ${GITHUB_FORGE_APP_DIR:?set in the env file}
+  github-gate-app:
+    file: ${GITHUB_GATE_APP_DIR:?set in the env file}
+  github-read-app:
+    file: ${GITHUB_READ_APP_DIR:?set in the env file}
+  github-held-app:
+    file: ${GITHUB_HELD_APP_DIR:?set in the env file}

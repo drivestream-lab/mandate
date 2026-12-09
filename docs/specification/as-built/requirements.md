@@ -6,20 +6,20 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 
 | Requirement | Wave | Status | Evidence (PR, test, run) |
 | --- | --- | --- | --- |
-| HIR-01 | G3 | not started | |
-| HIR-02 | G3 | not started | |
-| HIR-03 | G3 | not started | |
-| HIR-04 | G3 | not started | |
-| HIR-05 | G3 | not started | |
-| HIR-06 | G3 | not started | |
+| HIR-01 | G3 | implemented | G3-01, G3-03: tests/unit/test_hiring_manifest.py, tests/unit/test_agent_rules.py; tests/integration/hiring/test_hiring.py (run on 3190, 9 Dec 2026: ten agents put back to the manifest, a second hire changes nothing, a missing persona created) |
+| HIR-02 | G3 | implemented | G3-02: tests/unit/test_persona_overrides.py; tests/integration/hiring/test_persona_overrides.py (run on 3190, 9 Dec 2026: applied to the product-manager with a base hash, a stale base hash refused) |
+| HIR-03 | G3 | implemented | G3-04: tests/unit/test_tool_access_rules.py; tests/integration/hiring/test_tool_access.py (run on 3190, 9 Dec 2026: every agent's effective tools are exactly its role's; an explicit policy per Mandate tool) |
+| HIR-04 | G3 | implemented | G2-10, G3-04: tests/integration/test_github_front.py; tests/integration/hiring/test_tool_access.py (the GitHub connection holds read tools only, and a block policy refuses every write) |
+| HIR-05 | G3 | implemented | G3-05: tests/unit/test_profile_rules.py; tests/integration/hiring/test_profile_checks.py (run on 3190, 9 Dec 2026: a foreign profile bound to the coordinator found in its effective profile, unbound and recorded) |
+| HIR-06 | G3 | implemented | G3-06: tests/unit/test_app_check_rules.py; tests/integration/hiring/test_readiness.py (run on 3190 with agent runs, 9 Dec 2026: a model-check run succeeded for each of the ten agents; the four Apps installed on both sandbox repos with their roles' permissions; a passed check is kept in the ledger). G3-08: tests/verify/hiring/test_hiring_scenario.py (black box through the ingress, judged by the API and Paperclip; passed on 3190, 9 Dec 2026) |
 | INT-01 | G4 | not started | |
 | INT-02 | G4 | not started | |
 | HND-01 | G4 | not started | |
 | HND-02 | G4 | not started | |
 | HND-03 | G4 | not started | |
 | HND-04 | G4 | not started | |
-| HND-05 | G4 | not started | |
-| RTE-01 | G2 | not started | |
+| HND-05 | G4 | implemented | G3-07 (part): tests/unit/test_ask_question.py; tests/integration/native/test_nested_ask.py (run on 3190 with an agent run, 9 Dec 2026: the product-manager, with no assign rights, asked the head-of-product at depth 4 and blocked its step; question-asked recorded). G4 adds the owner by decision kind and the recorded answer |
+| RTE-01 | G2 | unit-tested | G2-07: tests/unit/test_pin_reader.py |
 | RTE-02 | G4 | not started | |
 | RTE-03 | G4 | not started | |
 | RTE-04 | G6 | not started | |
@@ -30,15 +30,26 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | GTE-04 | G5 | not started | |
 | GTE-05 | G5 | not started | |
 | CEL-01 | G5 | not started | |
-| CEL-02 | G5 | not started | |
+| CEL-02 | G5 | unit-tested | G3-05 (part): a trust rule on a ceiling tool fails readiness (tests/unit/test_profile_rules.py); the ceiling tools come in G5 |
 | CEL-03 | G5 | not started | |
 | CEL-04 | G5 | not started | |
 | CEL-05 | G5 | not started | |
 | WCH-01 | G4 | not started | |
 | WCH-02 | G5 | not started | |
-| LED-01 | G2 | not started | |
+| LED-01 | G2 | live-verified | G2-02: tests/unit/test_ledger_chain.py (property tests); tests/integration/test_ledger_database.py (make verify, 9 Dec 2026) |
 | LED-02 | G5 | not started | |
-| LED-03 | G2 | not started | |
-| OPS-01 | G2 | not started | |
-| OPS-02 | G2 | not started | |
+| LED-03 | G2 | live-verified | G2-02: tests/unit/test_ledger_chain.py; tests/integration/test_ledger_database.py and test_initiative_workflow.py (make verify, 9 Dec 2026) |
+| OPS-01 | G2 | live-verified | G2-13: tests/unit/test_operator_ingress.py; tests/verify/test_operator_ingress_scenario.py (make verify, 9 Dec 2026) |
+| OPS-02 | G2 | live-verified | G2-13: tests/verify/test_operator_ingress_scenario.py (the workflow position and its ledger entries, make verify, 9 Dec 2026) |
 | OPS-03 | G4 | not started | |
+
+## Native-behaviour checks (G2-11, ADR-012)
+
+Run on the pinned build on 3190 (9 Dec 2026), with agent runs where a check needs one:
+
+- The gateway timeout: a handoff on a paused initiative is answered `queued` inside the gateway's tool timeout and goes on after resume (`tests/integration/native/test_gateway.py`).
+- Ask-first: an Action Request per call; approved, Paperclip executes the call and Mandate records `approved-action:<id>`; declined, nothing runs. The board key may approve and decline through the API (same test).
+- Effective profiles include every profile bound to the agent (`test_native_behaviour.py`; G3-05 checks them per role).
+- A question nested at depth 4 through `ask` by an asker without assign rights (`test_nested_ask.py`).
+- A tree hold pauses and resumes a lane; an unassigned lane issue stays quiet (`test_native_behaviour.py`).
+- A step watchdog does not fire while the step's run is live, fires once when the step stalls at rest, and ends with the step (`test_native_behaviour.py`; the design moved from a lane watchdog to a watchdog per step, ADR-006).

@@ -23,7 +23,7 @@ Mandate is the trust layer between a team of agents working natively in Papercli
 | Conductor | A workflow per initiative; tool calls as Updates inside the gateway timeout; gate visits as child workflows; durable timers | ADR-003 | D1 |
 | Agent access | Two MCP connections (Mandate, GitHub read-only); a policy per tool; profiles per role; no plugin, no event stream | ADR-004 | D3, D23, D24 |
 | Identities | Apps by role: forge `mandate-test-2`, gate `mandate-test`, read `mandate-test-3`, held `mandate-test-4`; secrets as files | ADR-005 | D21 |
-| Work layout | Desks per initiative; one issue tree per initiative; a watchdog per lane; merges into `develop` and `main` are the only gates | ADR-006 | D26 |
+| Work layout | Desks per initiative; one issue tree per initiative; a watchdog per step; merges into `develop` and `main` are the only gates | ADR-006 | D26 |
 | Publishing | `handoff` and `ask`; forge paths from the pin; authorisation at `open_pr` nodes; person-authorised actions | ADR-007 | D5, D25 |
 | Gates | Drop, then sign, with the gate App; re-sign only on byte-identical artifacts | ADR-008 | D20 to D22 |
 | Hiring | A hiring manifest per pin; effective-profile checks after every change; the persona override layer | ADR-009 | D5, D7 |
@@ -61,7 +61,7 @@ Mandate is the trust layer between a team of agents working natively in Papercli
 | C4 | Router | Opens the next step under its lane for the persona the pin's `Next:` line names, with its declared deliverable kind, or starts a gate visit; handles accepted, refused, held and sent-back outcomes; updates the lane facts; syncs the desk before a wake; opens and closes lanes and closes the initiative | `workflows/`, `engine/routing/` | ADR-003, ADR-006 | G4 |
 | C5 | Gates | A child workflow per gate visit: the holder's `sign_gate`, the gate App's drop, attestation, labels, `mandate/gate-decision`, merge; dismissal and re-review on push | `workflows/`, `business_services/gates/` | ADR-008 | G5 |
 | C6 | Policy and ceiling | Typed policy; ceiling tools under gateway approval with the approval id required; trust-rule guard; waits bounded by timers; the pin check on a person's answer; person-authorised actions | `engine/policy/`, `business_services/ceiling/` | ADR-010 | G5 |
-| C7 | Watcher | Paperclip's native task watchdog on each lane issue (G4); durable timers per step that escalate to the owner, then to the ceiling person (G5) | `workflows/`, `infra_services/paperclip_service.py` | ADR-006, ADR-003, ADR-010 | G4, G5 |
+| C7 | Watcher | Paperclip's native task watchdog on each open step issue (G4); durable timers per step that escalate to the owner, then to the ceiling person (G5) | `workflows/`, `infra_services/paperclip_service.py` | ADR-006, ADR-003, ADR-010 | G4, G5 |
 | C8 | Ledger | Append-only, hash-chained, every entry keyed to programme, initiative and lane, with actor, authoriser or approver, approval id and version stamp | `database/postgres/`, `business_services/ledger/`, `engine/ledger/` | ADR-011 | G2 |
 | C9 | Operator API | The ingress through which the operator and the black-box verify scenarios trigger and observe Mandate: authenticated with the operator token; `GET /health`; initiative and lane position read from Temporal queries and the ledger; triggers to hire a programme and to start, pause, resume and stop an initiative, which grow as the waves deliver them | `api/v1/`, `business_services/operator/` | ADR-002, ADR-012 | G2, growing to G6 |
 
@@ -110,7 +110,7 @@ Every seam has contract tests against the real system (ADR-012). Field-level sch
 
 ### Intake (C2, G4)
 
-The start trigger on the operator ingress (C9), carrying the lead's brief, starts an intake: the initiative id, the branch, the desk, the initiative workflow, the root issue, the `pm-lane` issue with its watchdog, and the first step (`write-outline`) under the lane, assigned to the product manager.
+The start trigger on the operator ingress (C9), carrying the lead's brief, starts an intake: the initiative id, the branch, the desk, the initiative workflow, the root issue, the `pm-lane` issue, and the first step (`write-outline`) under the lane, assigned to the product manager, with its watchdog.
 
 ### A step and its handoff (C3, C4, G4)
 
@@ -130,7 +130,7 @@ An owner reaches a cap or needs an override; it calls a ceiling tool (for exampl
 
 ### A stale step (C7, G4 and G5)
 
-The lane watchdog re-wakes a step at rest. A step's timer escalates to its owner and then to the ceiling person, as a child issue or an approval.
+A step's watchdog re-wakes it once when it stalls at rest, and ends as the step finishes. A step's timer escalates to its owner and then to the ceiling person, as a child issue or an approval.
 
 ### Recovery
 
@@ -190,7 +190,7 @@ Scope is W1 and W2 (greenfield waves G2 to G6). Requirement text and acceptance 
 
 ## 9. Test strategy
 
-ADR-012: nothing faked. `make test` runs `tests/unit/` only: pure rules, properties and simulation with an injected clock. `make verify` runs, against the stack `make deploy` brought up, `tests/integration/` (each seam live: the pinned Paperclip with the native-behaviour checks, the GitHub sandbox repos with the Apps, Temporal and Postgres) and then `tests/verify/`: black-box scenarios, the end-to-end ones by real agents on Haiku 5.5, that trigger Mandate only through the operator ingress (C9, CTR-09) and judge only by the API's answers, the Paperclip issue tree and agent runs, GitHub pull requests and checks, and the ledger as the API shows it. They never import `src/`. The verifier runs them as a black box from G2 and watches Paperclip while they run. Every test carries its requirement marker (`@pytest.mark.req("<id>")`) with a product PRD requirement id, such as `GTE-03`.
+ADR-012: nothing faked. `make test` runs `tests/unit/` only: pure rules, properties and simulation with an injected clock. `make verify` runs, against the verify deployment `make deploy` started on the existing infrastructure (EOQ-09), `tests/integration/` (each seam live: the pinned Paperclip with the native-behaviour checks, the GitHub sandbox repos with the Apps, Temporal and Postgres) and then `tests/verify/`: black-box scenarios, the end-to-end ones by real agents on Haiku 5.5, that trigger Mandate only through the operator ingress (C9, CTR-09) and judge only by the API's answers, the Paperclip issue tree and agent runs, GitHub pull requests and checks, and the ledger as the API shows it. They never import `src/`. The verifier runs them as a black box from G2 and watches Paperclip while they run. Every test carries its requirement marker (`@pytest.mark.req("<id>")`) with a product PRD requirement id, such as `GTE-03`.
 
 ## 10. Impact per repo
 
@@ -215,7 +215,7 @@ The questions raised in G1 were settled by KD on 9 Dec 2026; each answer is writ
 | EOQ-06 | Capped loops: owner agent or person | The owner agent decides; `accept` and `extend` need the ceiling person's approval through `override_cap` | ADR-010 |
 | EOQ-07 | The required check on programme repos in G5 | The pin's `mandate` ruleset on the sandbox repos only; Mandate's own repos stay without branch rules until after the lane walks | ADR-008 |
 | EOQ-08 | How Mandate sees pushes and reviews on gate pull requests | A durable timer per open gate visit; webhooks later | ADR-008 |
-| EOQ-09 | Where the verify scenarios run | An ephemeral pinned stack from `make deploy`; 3190 for KD's live walks | ADR-012 |
+| EOQ-09 | Where the verify scenarios run | On the existing infrastructure, named in `.env.verify` (KD, 9 Dec 2026): lab-postgres database `mandate_verify_<label>`, Temporal namespace `mandate`, Paperclip 3190 company "Mandate Sandbox"; `make deploy` starts only Mandate's containers; KD's walks use `.env.walk` and `mandate_walk_<label>` | ADR-012 |
 | EOQ-10 | The ledger checkpoint repo | Deferred to the audit export wave; W2 keeps the hash chain only | ADR-011 |
 
 Also settled: lane facts are a block in the lane issue's description (ADR-006); Temporal holds an initiative's working state with no mirror table (ADR-003); the gate App commits the drop (ADR-008); askers drop assign rights if the G3 proof holds (ADR-009).

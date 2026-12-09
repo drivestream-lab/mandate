@@ -8,7 +8,7 @@ package-mode = false
 [tool.poetry.dependencies]
 python = ">=3.12,<4.0"
 fastapi = "^0.115.12"
-uvicorn = {extras = ["standard"], version = "^0.28.0"}
+uvicorn = {extras = ["standard"], version = ">=0.31.1,<1.0"}
 pydantic = "^2.11.0"
 pydantic-settings = "^2.9.1"
 python-dotenv = "^1.1.0"
@@ -20,18 +20,19 @@ asyncpg = "^0.29.0"
 alembic = "^1.15.2"
 greenlet = "^3.1.1"
 psycopg2-binary = "^2.9.10"
-python-jose = {extras = ["cryptography"], version = "^3.3.0"}
+pyjwt = {extras = ["crypto"], version = "^2.8"}
 opentelemetry-sdk = "^1.42.0"
 opentelemetry-exporter-otlp-proto-http = "^1.42.0"
 opentelemetry-instrumentation-fastapi = "^0.63b0"
 opentelemetry-instrumentation-httpx = "^0.63b0"
 opentelemetry-instrumentation-sqlalchemy = "^0.63b0"
 temporalio = "^1.8.0"
+pyyaml = "^6.0.2"
+mcp = "^1.20"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.5"
 pytest-asyncio = "^0.26.0"
-pyyaml = "^6.0.2"
 black = "^25.1.0"
 ruff = "^0.11.6"
 pyright = "^1.1.402"
@@ -39,7 +40,6 @@ import-linter = "^2.3"
 pre-commit = "^4.5.0"
 hypothesis = "^6.100"
 vulture = "^2.16"
-pyjwt = {extras = ["crypto"], version = "^2.8"}
 
 [build-system]
 requires = ["poetry-core"]
@@ -64,9 +64,9 @@ target-version = "py312"
 "scripts/*.py" = ["E402"]
 
 [tool.vulture]
-# make deadcode (KD chose vulture for dead code). Everything is scanned. Greenfield: the old
-# whitelists were deleted with the old code; add one here when a finding must stay.
-paths = ["src", "tests", "scripts"]
+# make deadcode (KD chose vulture for dead code). Everything is scanned. A finding that must stay
+# (a field of a format Mandate reads) goes in vulture_whitelist.py.
+paths = ["src", "tests", "scripts", "vulture_whitelist.py"]
 ignore_names = [
   "model_config", "pytestmark", "pytest_*",
   # Alembic reads these from every revision file.
@@ -83,7 +83,7 @@ min_confidence = 60
 pythonVersion = "3.12"
 pythonPlatform = "Linux"
 typeCheckingMode = "strict"
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
 venvPath = "."
 venv = ".venv"
 reportMissingImports = true

@@ -141,7 +141,7 @@ Each requirement is a "shall" statement and its acceptance. Prefixes follow the 
 
 | Id | Requirement | Acceptance | Wave |
 | --- | --- | --- | --- |
-| WCH-01 | Mandate shall configure Paperclip's native task watchdog on each lane issue and add no stuck-step classifier of its own | A step left at rest is re-woken by Paperclip, and the watchdog does not fire between steps | G4 |
+| WCH-01 | Mandate shall configure Paperclip's native task watchdog on each step issue while the step is open, ending it as the step finishes, and add no stuck-step classifier of its own | A step left at rest is re-woken once by Paperclip; the watchdog does not fire while the step's run is live, and a finished step's watchdog is ended | G4 |
 | WCH-02 | Mandate shall give each open step and each wait a timer from policy that escalates first to the persona that owns it, then to the ceiling person, and never accepts, approves or skips anything or lets an agent answer for a person | A stale step escalates to its owner and then to the ceiling person, with each escalation in the ledger | G5 |
 
 ### LED: ledger (C8)

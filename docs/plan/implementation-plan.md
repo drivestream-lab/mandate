@@ -46,19 +46,19 @@ Mandate built to completion (every capability up to phase 3) as one initiative, 
 | D23 | **Agents read GitHub through GitHub's official `github-mcp-server --read-only`**, run by Mandate behind the Mandate connector with `mandate-test-3`'s installation token. Writes are refused by the server and by the gateway. Paperclip's managed GitHub connection is ruled out: it puts `GH_TOKEN` into agent processes. |
 | D24 | **The org ceiling is a gateway approval.** A ceiling tool uses `require_approval`; the person approves on the Action Request card and Paperclip executes the call. Mandate records the approval id, refuses to run a ceiling tool under a standing trust rule ("remember this action"), and bounds the wait with its own timer (cards have no expiry). |
 | D25 | **Mandate checks a person's instruction against the pin** before relaying it into a step, and sends a conflict back with the rule quoted. A forge action the pin has no step for (such as un-promoting a PRD) runs only as a declared, person-authorised action with the authoriser recorded. |
-| D26 | **One issue tree per initiative, built natively in Paperclip** (KD, 9 Dec 2026): programme (the company), then the initiative's root issue, then one lane issue per lane (`pm-lane`, `spec-lane`, and so on), then the step and gate-visit issues, then questions and confirmations under their step. Mandate creates and closes the initiative and lane issues (as the board, which may nest to any depth) and opens every step under its lane; agents never create or close them. The initiative and lane issues are not assigned to an agent; the lane issue names its owner persona and holds the lane's facts (desk, branch, current step, PR and gate links). Agents may nest only 2 levels (`MAX_AGENT_TASK_HIERARCHY_DEPTH`), so **questions and confirmations go through Mandate's `ask` tool**, which creates them under the asking step. Paperclip's `descendantOf` listing shows a whole initiative or lane, and tree holds pause, resume or cancel one. |
+| D26 | **One issue tree per initiative, built natively in Paperclip** (KD, 9 Dec 2026): programme (the company), then the initiative's root issue, then one lane issue per lane (`pm-lane`, `spec-lane`, and so on), then the step and gate-visit issues, then questions and confirmations under their step. Mandate creates and closes the initiative and lane issues (as the board, which may nest to any depth) and opens every step under its lane, with a native watchdog on the step for as long as the step is open; agents never create or close them. The initiative and lane issues are not assigned to an agent; the lane issue names its owner persona and holds the lane's facts (desk, branch, current step, PR and gate links). Agents may nest only 2 levels (`MAX_AGENT_TASK_HIERARCHY_DEPTH`), so **questions and confirmations go through Mandate's `ask` tool**, which creates them under the asking step. Paperclip's `descendantOf` listing shows a whole initiative or lane, and tree holds pause, resume or cancel one. |
 
 ## 4. What Mandate is made of
 
 | # | Component | Job |
 | --- | --- | --- |
-| C1 | Hiring | It creates the Paperclip company and agents from the pin's personas plus overrides (D5) and syncs skills from the pin. Rights are granted by skill (askers get `canAssignTasks` and `interactions.canAssignTasksToAgents`). It registers the Mandate connector and binds a tool profile per role (D3, D23), then checks every agent's **effective** profile, not the access preview, after each catalog refresh and install, with new tool entries quarantined. It runs a model check (D7) and checks the Apps are installed on the programme repos. Readiness means all of this has been verified. |
+| C1 | Hiring | In the programme's existing Paperclip company (named in settings; its AI connection is a person's login), it creates or puts back one agent per persona of the pin's hiring manifest plus overrides (D5) and syncs skills from the pin. No agent holds the right to assign tasks: askers get the `ask` tool instead (proved in G3-07). It registers the Mandate connector and binds a tool profile per role (D3, D23), then checks every agent's **effective** profile, not the access preview, after each catalog refresh and install, with new tool entries quarantined. It runs a model check (D7) and checks the Apps are installed on the programme repos. Readiness means all of this has been verified. |
 | C2 | Intake | A brief becomes an initiative: the id, the branch, a desk (one git worktree per initiative at `/desk/<programme>/<id>` on `initiative/<id>`), the initiative workflow, the initiative's root issue, its `pm-lane` issue and the first step under that lane (D26). |
 | C3 | Handoff and ask | `ask` (`step`, `owner`, `question`, `options`): Mandate creates the question or confirmation as a child of the asking step, assigned to the owner, and records who asked whom; the agent then blocks on it. `handoff`: the agent's tool call (`initiative`, `step`, `handoff path`) becomes a Temporal Update. The workflow: (1) runs `check.py` on the desk, returning `accepted` or a typed refusal with findings in the same turn; (2) reads the manifest handoff from the desk; (3) applies the pin's forge policy, with the step's paths taken from the pin, never from a table in Mandate; (4) commits `handoff.forge.includable` with the forge App, after the answer; (5) re-checks at H; (6) opens the PR at `open_pr` nodes once the pin's authoriser has authorised, with the title from the handoff, the body composed from the live artifact, the changes, the checks and the authoriser; (7) writes the ledger. |
-| C4 | Router | It opens the next step issue under its lane for the persona the pin names (the `Next:` line), with the step's declared deliverable (D5), or starts a gate visit under the lane. It handles every outcome: accepted, refused, held on a named condition, or sent back by the pin's own rule. It updates the lane issue's facts and syncs the desk before it wakes an agent. It opens the next lane when a gate merges, and closes a lane at its merge and the initiative after its last lane. |
+| C4 | Router | It opens the next step issue under its lane for the persona the pin names (the `Next:` line), with the step's declared deliverable (D5) and its watchdog (C7), or starts a gate visit under the lane; it ends a step's watchdog as it finishes the step. It handles every outcome: accepted, refused, held on a named condition, or sent back by the pin's own rule. It updates the lane issue's facts and syncs the desk before it wakes an agent. It opens the next lane when a gate merges, and closes a lane at its merge and the initiative after its last lane. |
 | C5 | Gates | A child workflow per gate visit: the decider agent's `sign_gate` tool, the gate App's drop, attestation and signature, dismissal and re-review on push (re-signed only when every gated artifact is byte-identical to the facts head), and merge into develop. |
 | C6 | Policy and ceiling | Caps, overrides and budget go to a person (D20) through ask-first tools (D24). The workflow waits on the approval, bounded by a timer. A person's answer is checked against the pin before it is relayed (D25). |
-| C7 | Watcher | Paperclip's native task watchdog re-wakes a step at rest; Mandate configures one on each lane issue (it watches the subtree) and adds no stuck-step classifier. Durable timers per step escalate a waiting or stale step to its owner, then to the ceiling, which the watchdog cannot do. |
+| C7 | Watcher | Paperclip's native task watchdog re-wakes a step at rest; Mandate configures one on each step issue as the step opens and ends it as the step finishes (a lane watchdog would fire between steps, and a watchdog on a done issue reviews it), and adds no stuck-step classifier. Durable timers per step escalate a waiting or stale step to its owner, then to the ceiling, which the watchdog cannot do. |
 | C8 | Ledger | Append-only in Postgres, every entry keyed to its initiative and lane (D26): checks, commits, PRs, decisions, who answered or authorised (agent or person), approval ids, attestations, escalations. |
 | C9 | Operator surface | A minimal API. People otherwise work in Paperclip and GitHub. |
 
@@ -74,7 +74,7 @@ Revised 9 Dec 2026 (KD): building Mandate uses two human accounts. There are no 
 - **No ruleset while building** (KD, 9 Dec 2026). `develop` and `main` have no branch rules; the verify step is the control. Branch rules are discussed again after the PM lane and spec lane walks. The PR's `ci` job runs `make setup` and the pre-commit hooks.
 - **Model per task** as the task needs; one PR per phase into `develop`, with one commit per task. Each wave closes with a PR from `develop` into `main`.
 - **Inner loop:** fix, unit tests, deploy to the probe Paperclip (127.0.0.1:3190), and KD verifies live. The full verify scenarios run before the PR.
-- **Tests** (KD, 9 Dec 2026; ADR-012). `tests/unit/` holds pure rules, properties and simulation with an injected clock, run by `make test` on every commit. `tests/integration/` checks each seam live against the pinned Paperclip (with the native-behaviour checks), the GitHub sandbox repos with the Apps, Temporal and Postgres. `tests/verify/` holds the black-box scenarios: they drive the deployed Mandate only through its operator API ingress (start an intake, pause, resume or stop an initiative, read health and position) and judge only by what is observable: the API's answers, the Paperclip issue tree and agent runs, GitHub pull requests and checks, and the ledger as the API shows it. They never import `src/`. `make verify` runs `tests/integration/` and then `tests/verify/` against the stack `make deploy` brought up, reading the ingress URL and the operator token from settings (a file under `~/.mandate/secrets/<env>/`). The ingress is built in G2 so every phase's scenarios can trigger through it.
+- **Tests** (KD, 9 Dec 2026; ADR-012). `tests/unit/` holds pure rules, properties and simulation with an injected clock, run by `make test` on every commit. `tests/integration/` checks each seam live against the pinned Paperclip (with the native-behaviour checks), the GitHub sandbox repos with the Apps, Temporal and Postgres. `tests/verify/` holds the black-box scenarios: they drive the deployed Mandate only through its operator API ingress (start an intake, pause, resume or stop an initiative, read health and position) and judge only by what is observable: the API's answers, the Paperclip issue tree and agent runs, GitHub pull requests and checks, and the ledger as the API shows it. They never import `src/`. `make verify` runs `tests/integration/` and then `tests/verify/` against the verify deployment `make deploy` started on the existing infrastructure named in `.env.verify` (KD, 9 Dec 2026; ADR-012), reading the ingress URL and the operator token from settings (a file under the env file's `MANDATE_SECRETS_DIR`). The ingress is built in G2 so every phase's scenarios can trigger through it.
 - **Proofs first:** an open design question is settled by a proof of concept on 3190 before code, and design notes go to KD before the builder starts.
 - Tested against the real Paperclip and real GitHub sandbox repos; nothing is faked.
 - Branches: `feature/INIT-MANDATE-001-g<n>-<task-slug>` (or `chore/` for housekeeping).
@@ -93,8 +93,8 @@ Progress is tracked phase by phase in `docs/plan/todo.md` (Phase 0 is G-1, Phase
 | (debt) | **G-1** | Clear the decks |
 | (proofs) | **G0** | Open questions settled on 3190 |
 | (documents) | **G1** | New ADRs, PRDs, this plan's detail |
-| W1 Walking skeleton | **G2, G3** | Foundation, MCP interface, conductor skeleton; hiring |
-| W2 Intake to merged PRD and spec | **G4, G5, G6** | Intake, handoff, ask and routing (with a watchdog per lane); gates and ceiling (with timers and escalation); the spec lane and KD's live walk. The separate watcher wave was removed after G0 (KD, 9 Dec 2026): the native watchdog made it small. |
+| W1 Walking skeleton | **G2, G3** | Foundation, MCP interface, conductor skeleton; hiring. Built on one branch, verified once and merged as one PR (KD, 9 Dec 2026): G2's native checks use G3's connections |
+| W2 Intake to merged PRD and spec | **G4, G5, G6** | Intake, handoff, ask and routing (with a watchdog per step); gates and ceiling (with timers and escalation); the spec lane and KD's live walk. The separate watcher wave was removed after G0 (KD, 9 Dec 2026): the native watchdog made it small. |
 | W3 Spec to released waves | G7 | Planned when G6 closes: the rc.7 implement lane (build waves, code review, close-wave) with task fan-out under the initiative's tree and child workflows |
 | W4 Triage, bugs, enhancements, repos | G8 | Planned later; triage entry and cross-repo rules may move earlier when the pin requires it |
 | W5 Policy and control tower | G9 | Planned later; the control tower reads Temporal queries and the ledger |
@@ -153,9 +153,9 @@ Task detail is in the WorkManifest (section 14), added in G1-03. Each requiremen
 
 | Wave | Scope | Exit |
 | --- | --- | --- |
-| G2 Foundation | The new `src/` skeleton (service, config, auth, database and ledger), and the operator API ingress that every later verify scenario triggers through. Ported after review: the GitHub App clients, the desk (a worktree per initiative), the pin tree and the `check.py` runner. New: the native Paperclip client (issue tree, tree holds, connector and tool-profile APIs), Mandate's MCP interface, the read-only GitHub front (D23), the Temporal worker and the initiative workflow skeleton, and the native-behaviour check suite (D6), which also proves D26 on the pinned build (a nested question through `ask`, a tree hold on a lane, an unassigned lane issue stays quiet, a lane watchdog does not misfire between steps). | Unit tests pass, and contract tests run against real GitHub, Paperclip and Temporal. |
-| G3 Hiring | C1 complete. | A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the ephemeral stack (`make verify`); KD sees it on 3190 (ADR-012). |
-| G4 Intake, handoff, ask and routing | C2, C3 (`handoff` and `ask`), C4, and C7's watchdog per lane. | Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree. |
+| G2 Foundation | The new `src/` skeleton (service, config, auth, database and ledger), and the operator API ingress that every later verify scenario triggers through. Ported after review: the GitHub App clients, the desk (a worktree per initiative), the pin tree and the `check.py` runner. New: the native Paperclip client (issue tree, tree holds, connector and tool-profile APIs), Mandate's MCP interface, the read-only GitHub front (D23), the Temporal worker and the initiative workflow skeleton, and the native-behaviour check suite (D6), which also proves D26 on the pinned build (a nested question through `ask`, a tree hold on a lane, an unassigned lane issue stays quiet, a step watchdog does not fire while the step's run is live, fires once at rest and ends with the step). | Unit tests pass, and contract tests run against real GitHub, Paperclip and Temporal. |
+| G3 Hiring | C1 complete. | A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the verify deployment (`make verify`); KD sees it on 3190 (ADR-012). |
+| G4 Intake, handoff, ask and routing | C2, C3 (`handoff` and `ask`), C4, and C7's watchdog per step. | Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree. |
 | G5 Gates and ceiling | C5, C6 and C7's durable timers and escalation, including what G0 did not prove: the gate App's drop, attestation and signature, `sign_gate`, dismissal and re-review, merge, and the ceiling's reject branch. | Verify scenarios: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling. |
 | G6 Spec lane and W2 acceptance | The spec lane on sandbox-svc (its first walk), and the operator API completed for both lanes (C9). | KD's live walk: outline, then PRD merged, then spec merged. |
 
@@ -176,7 +176,7 @@ Task detail is in the WorkManifest (section 14), added in G1-03. Each requiremen
 ## 13. Risks
 
 1. Paperclip behaviour changes between builds. Mitigation: D6.
-2. Agents that ask questions hold wide assign rights. Mitigation: questions go through Mandate's `ask` tool (D26), so G3 tests whether askers can drop `canAssignTasks`; until then the ledger records assignments and flags any outside the pin's roles.
+2. Agents that ask questions hold wide assign rights. Closed in G3-07: questions go through Mandate's `ask` tool (D26), and the proof on the pinned build showed askers need no `canAssignTasks`, so none holds it.
 3. The readiness loop dominates time and cost (about 10 minutes a round; 902 took 4 rounds and 8 questions). Mitigation: a budget per initiative and caps at the ceiling.
 4. A rebuild delays W2. Mitigation: the proofs are done, and kept modules are ported, not rewritten.
 5. A desk written by two steps or two initiatives. Mitigation: a desk per initiative (C2), one writer per desk through the initiative workflow, and the desk is never reset while a step issue is open.
@@ -263,11 +263,11 @@ work:
     verify_command: make test && make deploy && make verify
   - id: G2-03
     kind: task
-    title: "The local stack, make deploy and make verify"
+    title: "Deploying Mandate, make deploy and make verify"
     depends_on: [G2-01]
-    adr: [ADR-012]
-    files: [docker/, Makefile, tests/integration/, tests/verify/, tests/README.md, README.md]
-    exit: "make deploy brings up Mandate, Postgres, Temporal, a pinned Paperclip and the github-mcp-server sidecar from secrets under ~/.mandate/secrets/<env>/; make verify runs tests/integration/ and then tests/verify/ against that stack, reading the ingress URL and the operator token from settings; make test runs tests/unit/ only; make deploy-down removes the stack"
+    adr: [ADR-011, ADR-012]
+    files: [docker/, Makefile, .env.verify.example, .env.walk.example, scripts/provision_mandate_secrets.sh, scripts/provision_postgres.sh, scripts/purge_mandate_data.sh, scripts/check_database_revision.py, tests/integration/, tests/verify/, tests/README.md, README.md]
+    exit: "make deploy ENV=verify|walk builds and starts only Mandate's containers (API, worker, github-mcp-server sidecar) against the existing infrastructure named in .env.<ENV> (lab-postgres database mandate_verify_<label> or mandate_walk_<label>, Temporal namespace mandate, Paperclip 3190 company Mandate Sandbox, the mandate-test Apps), and stops when the database is behind head or a secret file is missing; settings refuse a database without one of the two prefixes; make verify runs tests/integration/ and then tests/verify/ against the verify deployment, reading the ingress URL from settings; make test runs tests/unit/ only; make deploy-down removes only Mandate's containers; the one-time provisioning and the purge are person-run scripts that take the env file and refuse any other database"
     verify_command: make deploy && make verify && make deploy-down
   - id: G2-04
     kind: task
@@ -335,7 +335,7 @@ work:
     depends_on: [G2-04, G2-09]
     adr: [ADR-012, ADR-006]
     files: [tests/integration/native/]
-    exit: "On the pinned build: the gateway timeout; an ask-first call executed on approve with its id; effective profiles; a nested question through ask; a tree hold pauses and resumes a lane; an unassigned lane issue stays quiet; a lane watchdog does not misfire between steps"
+    exit: "On the pinned build: the gateway timeout; an ask-first call executed on approve with its id; effective profiles; a nested question through ask; a tree hold pauses and resumes a lane; an unassigned lane issue stays quiet; a step watchdog does not fire while the step's run is live, fires once when the step stalls at rest, and ends with the step"
     verify_command: make deploy && make verify
   - id: G2-12
     kind: task
@@ -359,7 +359,7 @@ work:
     depends_on: [G2]
     tasks: [G3-01, G3-02, G3-03, G3-04, G3-05, G3-06, G3-07, G3-08]
     verify_command: make deploy && make verify
-    exit: "A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the ephemeral stack; KD sees it on 3190"
+    exit: "A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the verify deployment; KD sees it on 3190"
   - id: G3-01
     kind: task
     title: "The hiring manifest per pin"
@@ -483,12 +483,12 @@ work:
     verify_command: make test && make deploy && make verify
   - id: G4-06
     kind: task
-    title: "A watchdog per lane"
+    title: "A watchdog per step"
     depends_on: [G4-01]
     adr: [ADR-006]
     requirements: [WCH-01]
     files: [src/business_services/intake/, tests/integration/]
-    exit: "A task watchdog configured on each lane issue re-wakes a step at rest"
+    exit: "A task watchdog set on each step issue as the router opens it, and ended as the step finishes, before it goes done; it does not fire while the step's run is live and re-wakes a step stalled at rest once"
     verify_command: make deploy && make verify
   - id: G4-07
     kind: task

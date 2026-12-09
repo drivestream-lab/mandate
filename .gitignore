@@ -12,3 +12,5 @@
 __pycache__/
 logs/
 .env
+.env.verify
+.env.walk
