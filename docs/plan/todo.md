@@ -100,9 +100,9 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [x] ADR-012 Testing with real agents (confirmable journey briefs)
 
 **G1-02 PRDs**
-- [ ] Rewrite the engineering PRD to the components C1 to C9
-- [ ] Update the product PRD where intent changed (agent org, ceiling, autonomy, the issue tree)
-- [ ] Update `mandate-core.md`, and remove the last old ADR numbers and old-swarm passages from all three
+- [x] Rewrite the engineering PRD to the components C1 to C9
+- [x] Update the product PRD where intent changed (agent org, ceiling, autonomy, the issue tree)
+- [x] Update `mandate-core.md`, and remove the last old ADR numbers and old-swarm passages from all three
 
 **G1-03 Plan detail**
 - [ ] Task-level WorkManifest for G2 to G6 in the plan, and Phases 3 to 7 of this file brought in line
