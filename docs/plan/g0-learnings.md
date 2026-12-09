@@ -62,7 +62,7 @@ Not proved in G0, moved to G5 (KD, 9 Dec 2026): the gate App's drop, attestation
 | --- | --- | --- |
 | E1 | **Paperclip's task watchdog re-wakes natively** when a subtree is at rest, and it judges against the evidence. Mandate configures a watchdog on each step it opens and needs no stuck-step classifier. | 6a-3, MAN-402 |
 | E2 | The watchdog fires on rest, not time, and cannot assign a person. Mandate still owns durable timers per step and escalation to a person. | 6a-3 |
-| E3 | The watchdog's reassign tool was refused and its fallback PATCH dropped the version guard (not compare-and-set). Report upstream. | 6a finding 13 |
+| E3 | The watchdog's reassign tool was refused and its fallback PATCH dropped the version guard (not compare-and-set). Mandate does not rely on it (the upstream report was dropped, KD 9 Dec 2026). | 6a finding 13 |
 | E4 | Mandate must sync the desk **before** waking an agent: the PM ran a moment before the revert reached its desk and reported a stale state. | MAN-433 |
 
 ### F. Personas and the turn contract (D5 overrides)

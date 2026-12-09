@@ -17,10 +17,10 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 | 0 | G-1 Clear the decks | Done |
 | 1 | G0 Proofs on rc.7 | Done (#98) |
 | 2 | G1 Documents | Done (#99) |
-| 2b | G1b Simplify the PRDs | In review (#100) |
-| 3 | G2 Foundation | Not started |
-| 4 | G3 Hiring | Not started |
-| 5 | G4 Intake, handoff, ask and routing | Not started |
+| 2b | G1b Simplify the PRDs | Done (#100) |
+| 3 | G2 Foundation | Done (#101) |
+| 4 | G3 Hiring | Done (#101) |
+| 5 | G4 Intake, handoff, ask and routing | In progress |
 | 6 | G5 Gates and ceiling | Not started |
 | 7 | G6 Spec lane and W2 acceptance | Not started |
 | 8 | G7 to G13 (W3 to W9) | Planned later |
@@ -108,9 +108,9 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 **G1-03 Plan detail**
 - [x] Task-level WorkManifest for G2 to G6 in the plan, and Phases 3 to 7 of this file brought in line
 
-**Upstream reports** (plan section 12; optional, for KD to send)
-- [ ] Paperclip: the watchdog's reassign and unguarded PATCH; the access preview, catalog refresh and hidden drafts; the approve-execution docs; the decision-only finish
-- [ ] prayog-skills: no path for a new candidate after promote
+**Upstream reports** (plan section 12): Dropped (KD, 9 Dec 2026): Mandate covers each gap itself (overrides, effective-profile checks, person-authorised actions)
+- ~~Paperclip: the watchdog's reassign and unguarded PATCH; the access preview, catalog refresh and hidden drafts; the approve-execution docs; the decision-only finish~~
+- ~~prayog-skills: no path for a new candidate after promote~~
 
 - [x] **Exit:** KD signs off (#99; KD accepted every recommendation, 9 Dec 2026)
 
@@ -124,7 +124,7 @@ KD, 9 Dec 2026: the product PRD predated the greenfield. Renumber from scratch, 
 - [x] G1b-04 Re-point the ADRs, the WorkManifest, this tracker, as-built (reset, all not started), `CLAUDE.md`, the builder role and the requirement coverage check to the new ids
 - [x] G1b-05 This section and its row in the phase table
 - [x] G1b-06 Tests layout and black-box verify through the API ingress (KD, 9 Dec 2026): `tests/unit/`, `tests/integration/`, `tests/verify/`; `make verify` runs integration then verify; no `make journeys`; the operator ingress moves to G2 (G2-13, OPS-01 to OPS-03)
-- [ ] **Exit:** KD signs off
+- [x] **Exit:** KD signs off (#100; KD signed off, 9 Dec 2026)
 
 ## Phase 3: G2 Foundation
 
@@ -145,7 +145,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 - [x] G2-11 The native-behaviour suite (with G3: the gateway timeout and `queued`, ask-first approve and decline, the nested `ask`, and the watchdog per step)
 - [x] G2-12 Clean up the G0 scratch (`poc/` deleted in the branch; outside work done by the lead on KD's instruction, 9 Dec 2026: the scratch MCP service on 8061 stopped, `mandate-poc-github-mcp` removed, the G0 connections "Mandate" and "Mandate GitHub (read-only)" on 3190 deleted, MAN-402, 405 and 416 cancelled and the MAN-402 watchdog removed, sandbox-meta PRs #1873 and #1874 closed by the forge App with the `initiative/INIT-MANDATE-901` and `-902` branches deleted, the probe's desk clone back on `develop`; the Temporal namespaces `mandate-wave` and `mandate-poc` deleted and `mandate` created; G3 registers fresh connections)
 - [x] G2-13 The operator API ingress (OPS-01, OPS-02, OPS-03)
-- [ ] **Exit:** Unit tests pass; the integration tests and the native-behaviour checks run against real GitHub, Paperclip and Temporal; a verify scenario reads health and starts and reads the initiative workflow skeleton through the operator ingress
+- [x] **Exit:** Unit tests pass; the integration tests and the native-behaviour checks run against real GitHub, Paperclip and Temporal; a verify scenario reads health and starts and reads the initiative workflow skeleton through the operator ingress (#101, merged 9 Dec 2026)
 
 ## Phase 4: G3 Hiring (C1)
 
@@ -161,7 +161,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [x] G3-06 Model check, App installation check and readiness (HIR-06)
 - [x] G3-07 Askers without assign rights (proved: no persona holds canAssignTasks; askers hold a minimal `ask`)
 - [x] G3-08 Verify scenario: a fresh programme hired and ready (HIR-06)
-- [ ] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the ephemeral stack; KD sees it on 3190
+- [x] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the ephemeral stack; KD sees it on 3190 (#101; KD confirmed on 3190, 9 Dec 2026)
 
 ## Phase 5: G4 Intake, handoff, ask and routing (C2, C3, C4, C7 watchdog)
 

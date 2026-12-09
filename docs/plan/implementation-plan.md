@@ -161,17 +161,19 @@ Task detail is in the WorkManifest (section 14), added in G1-03. Each requiremen
 
 ## 12. Upstream
 
-| Change | Repo | When |
+The upstream reports were dropped (KD, 9 Dec 2026): Mandate fills each gap itself, as a declared override, an effective-profile check or a person-authorised action, and sends nothing upstream. The table stays as the record of the gaps.
+
+| Gap | Repo | How Mandate covers it |
 | --- | --- | --- |
-| Addressed interaction cards are cancelled by the ownership gate (the addressee never runs) | Paperclip | Report when convenient; Mandate uses child issues instead |
-| The persona turn contract ("no tool call after the body") conflicts with Paperclip's native finish | prayog-skills | Optional; Mandate's override layer (D5) covers it |
+| Addressed interaction cards are cancelled by the ownership gate (the addressee never runs) | Paperclip | Mandate uses child issues instead |
+| The persona turn contract ("no tool call after the body") conflicts with Paperclip's native finish | prayog-skills | Mandate's override layer (D5) |
 | The runtime rejects `claude-opus-5-5` | Paperclip runtime or account | KD checks access; Haiku until then |
-| The watchdog's reassign tool is refused, and its fallback PATCH drops the version guard | Paperclip | Report |
-| The access preview reports `allowed` for an agent with no tool; a catalog refresh puts new tools into existing profiles unreviewed; failed connects leave undeletable hidden drafts | Paperclip | Report; Mandate checks effective profiles (C1) |
-| The docs say the agent retries an approved call; the build executes it on approve | Paperclip | Report (docs) |
-| A plugin cannot fetch a private address; the events socket refuses a board key | Paperclip | Report when convenient; not needed (D3) |
-| A decision-only step cannot finish (`paperclip_finish` wants a deliverable) | Paperclip | Report; Mandate declares a deliverable kind per step (D5) |
-| No path for a new candidate after promote; `check.py write-prd` resolves to the live PRD | prayog-skills | Report; Mandate's person-authorised un-promote (D25) covers it |
+| The watchdog's reassign tool is refused, and its fallback PATCH drops the version guard | Paperclip | Mandate does not rely on watchdog reassignment |
+| The access preview reports `allowed` for an agent with no tool; a catalog refresh puts new tools into existing profiles unreviewed; failed connects leave undeletable hidden drafts | Paperclip | Mandate checks effective profiles (C1) |
+| The docs say the agent retries an approved call; the build executes it on approve | Paperclip | Mandate records the approval id on the executed call (D24) |
+| A plugin cannot fetch a private address; the events socket refuses a board key | Paperclip | Not needed (D3) |
+| A decision-only step cannot finish (`paperclip_finish` wants a deliverable) | Paperclip | Mandate declares a deliverable kind per step (D5) |
+| No path for a new candidate after promote; `check.py write-prd` resolves to the live PRD | prayog-skills | Mandate's person-authorised un-promote (D25) |
 
 ## 13. Risks
 

@@ -198,7 +198,7 @@ ADR-012: nothing faked. `make test` runs `tests/unit/` only: pure rules, propert
 | --- | --- |
 | `mandate` | The service (ADR-001), its Compose stack (Postgres, Temporal, the `github-mcp-server` sidecar, a pinned Paperclip for the verify scenarios), the hiring manifest and policy files, the specification, plan and vision |
 | `mandate-sandbox-meta`, `mandate-sandbox-svc` | The sandbox programme: the PM lane in G4 and G5, the spec lane in G6 |
-| prayog-skills, launchpad | No change; pinned at rc.7. Gaps are Mandate's declared overrides and upstream reports (plan section 12) |
+| prayog-skills, launchpad | No change; pinned at rc.7. Gaps are Mandate's declared overrides (plan section 12) |
 | Paperclip fork | No code change; a pinned build per environment |
 
 ## 11. Engineering decisions (KD, 9 Dec 2026)
