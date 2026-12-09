@@ -14,7 +14,7 @@ The PM lane walked natively on rc.7, with real persona agents on Haiku, from a b
 - **Agents read GitHub safely.** The official `github-mcp-server --read-only`, fronted by Mandate under `mandate-test-3`; writes are refused by the server and by the gateway.
 - **The method holds people and agents honest.** Two kill assumptions fired on real code evidence (901 and 902); the owners held the line, no PR opened on a failing PRD, and no gate signed a failing head.
 
-Not proved in G0, moved to G5 (KD, 9 Dec 2026): the gate App's drop, attestation and signature, the decider's `sign-gate`, dismissal and re-review, and merge.
+Not proved in G0, moved to G5 (KD, 9 Dec 2026): the gate App's drop, attestation and signature, the decider's `sign_gate`, dismissal and re-review, and merge.
 
 ## 2. Learnings
 
@@ -117,11 +117,12 @@ Not proved in G0, moved to G5 (KD, 9 Dec 2026): the gate App's drop, attestation
 | New D24 | The ceiling is gateway approval; no trust rules on ceiling tools; deadlines are Temporal timers (D1 to D3). |
 | New D25 | Mandate checks a person's instruction against the pin before relaying it; person-authorised forge actions are declared and recorded (D5, D6). |
 | New D26 | One issue tree per initiative: programme, initiative, lanes (`pm-lane`, `spec-lane`), steps and gate visits, questions; Mandate builds it, and questions go through `ask` (J1 to J3). |
-| C1 Hiring | Tool profiles per role, effective-profile checks after every refresh and install, a desk per initiative, a watchdog per step. |
+| C1 Hiring | Tool profiles per role, effective-profile checks after every refresh and install. |
+| C2 Intake | A desk (worktree) per initiative, the initiative root issue and its `pm-lane`. |
 | C3 Handoff and ask | `ask` creates questions under the asking step. `handoff` is an MCP tool and an Update; forge paths from the pin; async forge after accept; authoriser recorded at PR nodes. |
 | C4 Router | Next step from the pin, hold outcomes, desk sync before wake, a declared deliverable per step. |
 | C6 Ceiling | The gateway approval card, trust-rule guard, timers, the pin check on a person's answer. |
-| C7 Watcher | The native watchdog plus Temporal timers; no event stream; no stuck-step classifier. |
+| C7 Watcher | A native watchdog per lane (G4) plus Temporal timers (G5); no event stream; no stuck-step classifier. |
 | ADR-004 | Retitled: Mandate as an MCP server, and agent tool access. |
 | G2 | No plugin repo. The MCP interface and the read-only GitHub front instead. |
 | G5 | Takes the gate items G0 did not prove, plus timers and escalation. |
