@@ -32,7 +32,7 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 - [x] G-1-03 Delete the old code, journeys and policy (#92)
 - [x] G-1-04 Delete the old ADR set (#92)
 - [x] G-1-05 Delete the old plans and design notes (#92, #93)
-- [x] G-1-06 Retire the w2 runtime: containers, workflows, schedule, `mandate_wave` database
+- [x] G-1-06 Retire the w2 runtime: the `w2-mandate-api` and `w2-mandate-worker` containers, the `mandate-wave` namespace's workflows and schedule, and the w2 work-item tables (the whole `mandate_wave` database was dropped)
 - [x] G-1-07 Purge 3190: rc.6 agents terminated, personas restored, old issues cancelled, desk cleaned
 - [x] G-1-08 Fold `mandate-meta` into `mandate`, delete `mandate-verify`, `mandate-control-tower` and `mandate-meta`, uninstall the build Apps and `mandate-lab`, remove the runner and the old lab databases, switch to the local build flow (#93, #94)
 - [x] Process decisions recorded: same-worktree verify, no branch rules while building (#94); ADR numbering and Temporal layering (#95)
@@ -99,6 +99,7 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 **Repos and skeleton**
 - [ ] Create the `mandate-paperclip-plugin` repo with the same Makefile contract, pre-commit and `ci`
 - [ ] `src/` skeleton per ADR-001: `main.py`, `worker_main.py`, `app.py`, `configs/`, `logging/`, `di/`, `exceptions/`, `models/`
+- [ ] Auth: the plugin-to-Mandate signed calls, GitHub webhook signatures and the operator API
 - [ ] import-linter contracts for every layer, including `workflows/` and `activities/`
 
 **Data**
