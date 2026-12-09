@@ -8,7 +8,7 @@ This is the working checklist for the greenfield build, phase by phase. The plan
 - The verifier's black-box verify and monitor loop start in G2, when `make deploy` and `make verify` first run something. Phases before G2 (G-1, G0, G1) close on `make check`, `make test` and KD's review, with no verifier step.
 - An item done outside a commit (lab work, a KD walk) is ticked in the next commit, with the date.
 - A phase closes when every item is ticked and its exit is met. KD confirms each exit.
-- Items for Phase 3 onwards are a draft until G1-03 adds the task-level manifest. Edit them in place then; do not keep stale items.
+- Items for Phases 3 to 7 mirror the WorkManifest tasks (plan section 14, added in G1-03); a task's scope is its listed files. Edit both together; do not keep stale items.
 
 Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 
@@ -105,7 +105,7 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [x] Update `mandate-core.md`, and remove the last old ADR numbers and old-swarm passages from all three
 
 **G1-03 Plan detail**
-- [ ] Task-level WorkManifest for G2 to G6 in the plan, and Phases 3 to 7 of this file brought in line
+- [x] Task-level WorkManifest for G2 to G6 in the plan, and Phases 3 to 7 of this file brought in line
 
 **Upstream reports** (plan section 12; optional, for KD to send)
 - [ ] Paperclip: the watchdog's reassign and unguarded PATCH; the access preview, catalog refresh and hidden drafts; the approve-execution docs; the decision-only finish
@@ -113,79 +113,74 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 
 - [ ] **Exit:** KD signs off
 
-## Phase 3: G2 Foundation (draft until G1-03)
+## Phase 3: G2 Foundation
 
-**Skeleton**
-- [ ] `src/` skeleton per ADR-001: `main.py`, `worker_main.py`, `app.py`, `configs/`, `logging/`, `di/`, `exceptions/`, `models/`
-- [ ] Auth: the connector's bearer token for Mandate's MCP interface, GitHub webhook signatures, the operator API
-- [ ] import-linter contracts for every layer, including `workflows/` and `activities/`
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make check && make test && make deploy && make verify`.
 
-**Data**
-- [ ] `PostgresService`, migration scripts, ledger schema keyed to initiative and lane, `LedgerRepository` (insert and select only), outbox
+- [ ] G2-01 The src/ skeleton and the layer contracts
+- [ ] G2-02 Database, roles and the ledger (REQ-55)
+- [ ] G2-03 The local stack, make deploy and make verify
+- [ ] G2-04 PaperclipService, the native REST client
+- [ ] G2-05 GitHub App clients per role, ported
+- [ ] G2-06 DeskService and CheckRunnerService, ported
+- [ ] G2-07 The pin reader, ported (REQ-24)
+- [ ] G2-08 The Temporal worker and the initiative workflow skeleton
+- [ ] G2-09 Mandate's MCP interface
+- [ ] G2-10 The read-only GitHub front
+- [ ] G2-11 The native-behaviour suite
+- [ ] G2-12 Clean up the G0 scratch
+- [ ] **Exit:** Unit tests pass, and contract tests and the native-behaviour suite run against real GitHub, Paperclip and Temporal
 
-**Outward clients (`infra_services/`)**
-- [ ] `PaperclipService`, a new native REST client: issues and the issue tree (children, `descendantOf`, tree holds), comments, watchdogs, connectors and tool profiles, approvals
-- [ ] `GitHubAppService` per App role, ported from the tag
-- [ ] `DeskService` (a git worktree per initiative, porcelain read with `-z`) and `CheckRunnerService`, ported from the tag
-- [ ] `TemporalClientService`
+## Phase 4: G3 Hiring (C1)
 
-**Pure rules (`engine/`)**
-- [ ] Pin reader (`workflow.yaml`, manifest `handoff`, forge policy and each step's paths), ported from the tag
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
 
-**Conductor**
-- [ ] Temporal worker and the initiative workflow skeleton (input in `@workflow.init`, tool calls as Updates)
+- [ ] G3-01 The hiring manifest per pin
+- [ ] G3-02 The persona override layer
+- [ ] G3-03 Company, agents, skills and rights (REQ-01, REQ-05)
+- [ ] G3-04 Connections, tool profiles and policies (REQ-08, REQ-128)
+- [ ] G3-05 Effective-profile checks and drift
+- [ ] G3-06 Model check, App installation check and readiness (REQ-02)
+- [ ] G3-07 Askers without assign rights
+- [ ] G3-08 Journey: a fresh programme hired and ready
+- [ ] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey
 
-**Interfaces**
-- [ ] Mandate's MCP interface (streamable HTTP) with the tools `handoff` and `ask`, each with a gateway policy
-- [ ] The read-only GitHub front: `github-mcp-server --read-only` with `mandate-test-3`, forwarding every `mcp-*` header
-- [ ] API: health and the operator endpoints
+## Phase 5: G4 Intake, handoff, ask and routing (C2, C3, C4, C7 watchdog)
 
-**Verification**
-- [ ] `make deploy` and `make verify` run for real (local stack: Paperclip pinned, Postgres, Temporal)
-- [ ] Native-behaviour check suite for the pinned Paperclip build (D6), including D26: `ask` creates a nested question; a tree hold pauses and resumes a lane; an unassigned lane issue stays quiet; a lane watchdog does not misfire between steps
-- [ ] Contract tests against real GitHub, Paperclip and Temporal
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
 
-**Clean-up**
-- [ ] Delete `poc/` (G0 scratch code), stop the scratch MCP service and the `mandate-poc-github-mcp` container
+- [ ] G4-01 Intake (REQ-13, REQ-124)
+- [ ] G4-02 The ask tool (REQ-125)
+- [ ] G4-03 The handoff, end to end (REQ-21, REQ-23, REQ-25)
+- [ ] G4-04 Authorisation and the pull request at open_pr nodes
+- [ ] G4-05 The router (REQ-22)
+- [ ] G4-06 A watchdog per lane
+- [ ] G4-07 Journey: brief to PRD pull request (REQ-10, REQ-11, REQ-12, REQ-27, REQ-29, REQ-32, REQ-44, REQ-123)
+- [ ] **Exit:** Journey: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree
 
-- [ ] **Exit:** unit and contract tests pass
+## Phase 6: G5 Gates and ceiling (C5, C6, C7 timers)
 
-## Phase 4: G3 Hiring (C1) (draft)
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
 
-- [ ] Create the Paperclip company and agents from the pin's personas plus overrides
-- [ ] Persona-override layer per pin (D5): `ask` for questions and confirmations, the handoff call, a declared deliverable kind per step
-- [ ] Skill sync from the pin
-- [ ] Rights by skill; test whether askers can drop `canAssignTasks` now that questions go through `ask`
-- [ ] Register the Mandate connector and bind a tool profile per role (D3, D23)
-- [ ] Check every agent's effective tool profile after each catalog refresh and install, with new entries quarantined
-- [ ] Model check per persona by a test-open (D7)
-- [ ] App installation check on the programme repos
-- [ ] **Exit:** a fresh programme on 3190 is hired and ready, checked by a journey
+- [ ] G5-01 The gate-visit child workflow and sign_gate (REQ-09, REQ-40)
+- [ ] G5-02 Drop, then sign, and merge (REQ-39, REQ-42, REQ-63)
+- [ ] G5-03 Dismissal and re-review on push
+- [ ] G5-04 Policy and the ceiling (REQ-126)
+- [ ] G5-05 The pin check on a person's answer, and person-authorised actions (REQ-127)
+- [ ] G5-06 Durable timers and escalation (REQ-43, REQ-88, REQ-89)
+- [ ] G5-07 The required check on the sandbox repos
+- [ ] G5-08 Journeys: PRD merged, override approved and rejected, stale step escalated (REQ-30, REQ-54, REQ-86, REQ-121)
+- [ ] **Exit:** Journeys: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling
 
-## Phase 5: G4 Intake, handoff, ask and routing (C2, C3, C4, C7 watchdog) (draft)
+## Phase 7: G6 Spec lane and W2 acceptance (C9)
 
-- [ ] Intake: a brief becomes an initiative: the desk, the branch, the workflow, the initiative root issue, `pm-lane` and the first step (D26)
-- [ ] Handoff: check in the same turn, forge commit after the answer with paths from the pin, re-check, the PR at `open_pr` nodes with the authoriser recorded, ledger
-- [ ] Ask: questions and confirmations under the asking step, assigned to the owner, recorded in the ledger
-- [ ] Router: the next step under its lane, gate visits, held and sent-back outcomes, lane facts updated and the desk synced before a wake, lanes opened and closed
-- [ ] A task watchdog on each lane issue, configured from the pin
-- [ ] **Exit:** journey from brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
 
-## Phase 6: G5 Gates and ceiling (C5, C6, C7 timers) (draft)
-
-- [ ] Gate child workflow: `sign_gate`, the gate App's drop, attestation and signature, dismissal and re-review (re-signed only when gated artifacts are byte-identical), merge
-- [ ] Ceiling: ask-first tools with gateway approval (D24); the approval id recorded; a ceiling tool refused under a standing trust rule; approve and reject branches
-- [ ] The pin check on a person's answer before it is relayed (D25), and person-authorised forge actions such as un-promote
-- [ ] Durable timers per step: escalate a stale step to its owner, then to the ceiling
-- [ ] **Exit:** journeys: the PRD merged into sandbox-meta `develop`; KD approves and rejects an override in Paperclip; a stale step escalates
-
-## Phase 7: G6 Spec lane and W2 acceptance (draft)
-
-- [ ] The spec lane on `mandate-sandbox-svc` (its first walk; PoC 7 was dropped)
-- [ ] Operator surface: the minimal API (C9)
-- [ ] KD's live walk: outline, then PRD merged, then spec merged, all under one initiative tree
-- [ ] Discuss branch rules for `develop` and `main` (deferred by KD until the PM and spec lane walks are complete)
-- [ ] **Exit:** KD accepts W2
+- [ ] G6-01 The spec lane on mandate-sandbox-svc
+- [ ] G6-02 The operator API (REQ-26)
+- [ ] G6-03 KD's live walk
+- [ ] G6-04 Branch rules for develop and main
+- [ ] **Exit:** KD's live walk: outline, then PRD merged, then spec merged, all under one initiative tree
 
 ## Phase 8: Later waves (planned when G6 closes)
 
