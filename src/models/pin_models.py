@@ -245,3 +245,13 @@ class LaneRoute(_Pinned):
     start: str
     nodes: tuple[str, ...]
     exits: tuple[str, ...]
+
+
+class PinLock(_Pinned):
+    """config/pins/<tag>/pin.lock: the pin's tag and commit, and the sha256 of each file Mandate
+    vendored from it byte-exact."""
+
+    tag: str = Field(min_length=1)
+    commit: str = Field(min_length=40, max_length=40)
+    source: str = Field(min_length=1)
+    files: dict[str, str] = Field(min_length=1)

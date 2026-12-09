@@ -15,6 +15,7 @@ from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.business_services.operator.operator_service import OperatorService
 from src.business_services.operator.trigger_record_service import TriggerRecordService
+from src.business_services.pin.pin_service import PinService
 from src.configs.app_settings import AppSettings
 from src.configs.base_settings import BaseSettings
 from src.configs.desk_settings import DeskSettings
@@ -63,6 +64,7 @@ INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = (
 """Opened in this order at start and closed in reverse; keep in step with InfraModule."""
 
 BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (
+    PinService,
     HealthService,
     LedgerService,
     TriggerRecordService,
@@ -71,7 +73,8 @@ BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (
     GitHubFrontService,
     OperatorService,
 )
-"""Started after the infra services; keep in step with BusinessServicesModule."""
+"""Started after the infra services, the pin first (a pin that does not load stops the start);
+keep in step with BusinessServicesModule."""
 
 _container: Injector | None = None
 

@@ -23,7 +23,7 @@ from src.models.pin_models import (
     ForgeRequirementType,
     Pin,
 )
-from tests._helpers.pin_content import PIN_COMMIT, PIN_TAG, pin_file
+from tests._helpers.pin_content import PIN_COMMIT, PIN_TAG, artifact_file, pin_file
 
 _INITIATIVE = "INIT-SANDBOX-001"
 
@@ -161,10 +161,10 @@ def test_a_directory_artifact_never_matches_a_path_that_climbs_out(parts: list[s
 
 
 def test_the_manifest_handoff_is_read_from_the_artifact() -> None:
-    outline = read_handoff(pin_file("outline-manifest.md"))
+    outline = read_handoff(artifact_file("outline-manifest.md"))
     assert (outline.stage, outline.outcome, outline.next) == ("write-outline", "pass", "outline")
     assert outline.forge is None
-    promoted = read_handoff(pin_file("promoted-prd-manifest.md"))
+    promoted = read_handoff(artifact_file("promoted-prd-manifest.md"))
     assert promoted.next == "prd-pr-action"
     assert promoted.forge is not None
     assert promoted.forge.title == "prd: INIT-FX-010"
@@ -173,7 +173,7 @@ def test_the_manifest_handoff_is_read_from_the_artifact() -> None:
 
 
 def test_a_baton_naming_what_the_pin_owns_is_refused() -> None:
-    text = pin_file("promoted-prd-manifest.md").replace(
+    text = artifact_file("promoted-prd-manifest.md").replace(
         '"title": "prd: INIT-FX-010",', '"title": "prd: INIT-FX-010", "draft": true,'
     )
     with pytest.raises(ManifestRefusedError, match="draft"):
@@ -181,7 +181,7 @@ def test_a_baton_naming_what_the_pin_owns_is_refused() -> None:
 
 
 def test_a_baton_with_an_unfilled_placeholder_is_refused() -> None:
-    text = pin_file("promoted-prd-manifest.md").replace('"prd: INIT-FX-010"', '"prd: {id}"')
+    text = artifact_file("promoted-prd-manifest.md").replace('"prd: INIT-FX-010"', '"prd: {id}"')
     with pytest.raises(ManifestRefusedError, match="placeholder"):
         read_handoff(text)
 

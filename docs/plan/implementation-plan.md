@@ -62,6 +62,8 @@ Mandate built to completion (every capability up to phase 3) as one initiative, 
 | C8 | Ledger | Append-only in Postgres, every entry keyed to its initiative and lane (D26): checks, commits, PRs, decisions, who answered or authorised (agent or person), approval ids, attestations, escalations. |
 | C9 | Operator surface | A minimal API. People otherwise work in Paperclip and GitHub. |
 
+The pin is read at runtime (KD, 9 Dec 2026): `workflow.yaml` and `delivery-contract.yaml` are vendored byte-exact into `config/pins/<pin>/` with a `pin.lock` of their sha256; at start-up Mandate loads them, checks the hiring manifest against them and refuses to start on any mismatch (ADR-009). Every component takes roles, skills, lanes, steps, outcomes, forge policy and gates from that pin.
+
 ## 5. How it is built
 
 Revised 9 Dec 2026 (KD): building Mandate uses two human accounts. There are no build Apps, no external runner and no challenger. Verification is local, as in the abhilekh project.
@@ -436,7 +438,7 @@ work:
     kind: wave
     title: "Intake, handoff, ask and routing"
     depends_on: [G3]
-    tasks: [G4-01, G4-02, G4-03, G4-04, G4-05, G4-06, G4-07]
+    tasks: [G4-05a, G4-01, G4-02, G4-03, G4-04, G4-05, G4-06, G4-07]
     verify_command: make deploy && make verify
     exit: "Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree"
   - id: G4-01
@@ -474,6 +476,14 @@ work:
     files: [src/api/mcp/, src/business_services/handoff/, tests/integration/]
     exit: "A proof on 3190 that the authorise tool carries the authoriser through the gateway first (EOQ-03); then the authoriser's call opens the PR with the forge App, title from the handoff, body composed from the artifact, changes, checks and authoriser"
     verify_command: make deploy && make verify
+  - id: G4-05a
+    kind: task
+    title: "The pin at runtime"
+    adr: [ADR-009, ADR-002]
+    requirements: [RTE-01]
+    files: [config/pins/v3.0.0-rc.7/, src/engine/pin/, src/business_services/pin/, src/di/, src/business_services/health/, tests/unit/, tests/integration/]
+    exit: "workflow.yaml and delivery-contract.yaml vendored byte-exact with pin.lock; loaded at start with the hiring manifest checked against them; a tampered, unknown or ill-fitting pin stops the start; /health reports the pin; one copy of the pin in the repo"
+    verify_command: make test && make deploy && make verify
   - id: G4-05
     kind: task
     title: "The router"

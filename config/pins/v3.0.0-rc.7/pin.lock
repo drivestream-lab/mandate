@@ -1,0 +1,10 @@
+# The pin's two files, vendored byte-exact from prayog-skills at the pinned commit (KD, 9 Dec 2026).
+# Mandate reads its roles, skills, lanes, steps, outcomes, forge policy and gates from them at start
+# (RTE-01, ER-14) and refuses to start when a file's sha256 differs from this lock (ER-09).
+# A new pin is a new directory with its own lock, vendored from the tag's commit.
+tag: v3.0.0-rc.7
+commit: 7a1dd092ed75bf2535e961219ac2644601017855
+source: drivestream-lab/prayog-skills
+files:
+  workflow.yaml: 2c5580f1311ca409421999a1afc88950ba3780571914ac1c8ba1b2de6d528eb6
+  delivery-contract.yaml: e5a7767ac896fd4b8e7badcf8d879e483cbbaffea5c8cbc01f0267bb5fd40c3d
