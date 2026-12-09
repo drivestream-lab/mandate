@@ -164,6 +164,12 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
 | MAN-431 | Senior PM | prd-pr-action authorisation (`authorization: explicit`) | **hold** 08:57:44: readiness condition 4 (ASM-01 confirmed by the Platform engineer) not met | none |
 | MAN-432 | Tech Lead (owner of mandate-sandbox-svc) | check ASM-01 with GitHub reads | **not confirmed** 08:58:38: no repo code makes the unknown-route 404 (framework default); a `StarletteHTTPException` handler or catch-all route would also touch other errors and 405s; `AuthMiddleware` answers 401 before routing for any non-public path; `GET /health` independent. Confidence medium | none |
 | MAN-433 | PM | write-prd revise: the PRD's kill rule sends the shape back to the PM (Q7, MAN-434, Senior PM: A) | KD answered 09:06 and corrected at 09:15 (evidence `none`, stage `spike`, option A: Mandate reverts the promote, `a2b7c11`); before that,: route (b), a new candidate with A folded in; ASM-01 restated, due at the spec gate, owner Tech Lead. The PM drafted `docs/prd/INIT-MANDATE-902/2.md` (09:10) and did **not** hand off: blocked on the handoff path and on ASM-01's evidence value | none |
+| (Mandate) | forge | revert of the promote, authorised by KD (MAN-433, 09:15) | `a2b7c11` | pushed |
+| MAN-433 | PM | candidate 2 (ASM-01 evidence `none`, stage `spike`), handoff accepted 09:18:43 | refused (finding 13), then `05cb6ad` | |
+| MAN-435 | Product Reviewer | run-readiness round 4 (Q8 promote question, MAN-436, to the Senior PM; confirmed by the person) | handover yes; action `promote`, n = 2; handoff accepted 09:37:08 | `a1f7a1a` pushed |
+| MAN-437 | PM | write-prd promote | handoff accepted 09:39:43; `check.py prd INIT-MANDATE-902` **PASS** at the head `4c470e2` (drop `docs/readiness/INIT-MANDATE-902/`) | `4c470e2` pushed |
+| MAN-438 | Senior PM | prd-pr-action authorisation (`authorization: explicit`) | **authorise** 09:40:37 (comment `ae543f54`): promoted, `check.py write-prd` passes, the Q8 conditions hold, ASM-01 is a build gate (spike), not a PR gate | none |
+| (Mandate) | forge | prd-pr-action: `open_pr` (pin: `draft: false`, `requires: [title]`, title and `body-from` from the PRD's `handoff.forge`) | PR [#1874](https://github.com/drivestream-lab/mandate-sandbox-meta/pull/1874) opened 09:41:15 by `mandate-test-2[bot]` into `develop`, head `4c470e2`, authoriser recorded in the workflow's `actions` and the PR body; `mandate/gate-decision` absent (no gate yet), so the PR is blocked | |
 
 ### Findings from the walk
 
@@ -197,7 +203,10 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
     the outline with the candidates (`write-prd` step 6, `drop-at: promote`); Mandate's
     `FORGE_STEPS` allowed only `docs/prd/...`, so the promote commit was refused
     (`paths-outside-step`, fail-closed). Fixed from the pin (the skill beats Mandate's table) and
-    re-queued through `forge_catchup`. G2's router should derive a step's paths from the pin.
+    re-queued through `forge_catchup`. It recurred for candidate 2 (MAN-433): the PM records
+    answers in `docs/readiness/{id}/questions.md` (run-readiness: "the PM answers in
+    `questions.md`"; write-prd's `includable` names it), which Mandate's table also missed;
+    fixed the same way, then `05cb6ad`. G2's router should derive a step's paths from the pin.
 14. **The kill assumption fired again, natively, and the owners held the line.** check.py prd
     failed on the promoted PRD (`assumption-open-at-gate`: ASM-01 due by the prd gate). The
     Senior PM held prd-pr-action on readiness's own condition, and the owner of the service
