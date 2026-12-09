@@ -52,8 +52,8 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] KD has seen it
 
 *6a-2: a gateway approval as the org ceiling*
-- [ ] A second Mandate tool with a `require_approval` policy; the agent's call waits on an Action Request
-- [ ] KD approves in Paperclip, and Mandate receives the approved call with its `approvedActionRequestId`
+- [x] A second Mandate tool with a `require_approval` policy; the agent's call waits on an Action Request (MAN-401)
+- [x] KD approves in Paperclip, and Mandate receives the approved call with its action request id (Paperclip runs it on approval; no agent retry)
 - [ ] KD has seen it
 
 *6a-3: the native task watchdog*

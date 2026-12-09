@@ -5,6 +5,7 @@
 3. PATCH /tool-connections/:id  (headerPolicy: forward the caller's company, agent, issue, run)
 Usage: .venv/bin/python register_connector.py connect | finish <connectionId> <entryId,...>
        | forward-context <connectionId>
+       | ask-first <connectionId> <entryId,...> <askFirstEntryId,...>
 """
 
 from __future__ import annotations
@@ -31,11 +32,13 @@ def connect() -> None:
     show(out)
 
 
-def finish(connection_id: str, entry_ids: list[str]) -> None:
+def finish(connection_id: str, entry_ids: list[str], ask_first: list[str] | None = None) -> None:
+    """Enable entries for the PM. Ask-first entries get a native `require_approval` policy."""
     with client() as c:
         out = call(c, "POST", f"/companies/{COMPANY}/tools/apps/{connection_id}/finish", {
             "enabledCatalogEntryIds": entry_ids,
-            "askFirstCatalogEntryIds": [],
+            "askFirstCatalogEntryIds": ask_first or [],
+            "preserveExistingAccess": ask_first is not None,
             "access": {"agentIds": [PM_AGENT]},
         })
     show(out)
@@ -50,7 +53,7 @@ def forward_context(connection_id: str) -> None:
         assert isinstance(conn, dict)
         config = dict(conn["config"])
         config["headerPolicy"] = {"metadata": {"forward": [
-            "company_id", "agent_id", "issue_id", "run_id", "correlation_id"]}}
+            "company_id", "agent_id", "issue_id", "run_id", "correlation_id", "gateway_session_id"]}}
         out = call(c, "PATCH", f"/tool-connections/{connection_id}", {"config": config})
     assert isinstance(out, dict)
     show(out.get("config"))
@@ -59,6 +62,8 @@ def forward_context(connection_id: str) -> None:
 if __name__ == "__main__":
     if sys.argv[1] == "connect":
         connect()
+    elif sys.argv[1] == "ask-first":
+        finish(sys.argv[2], sys.argv[3].split(","), sys.argv[4].split(","))
     elif sys.argv[1] == "forward-context":
         forward_context(sys.argv[2])
     else:

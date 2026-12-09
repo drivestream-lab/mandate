@@ -23,15 +23,27 @@ Paperclip plugin:
    (`check-failed`, `handoff-path-mismatch`, `unknown-step`, `wrong-initiative`) with findings.
 5. The answer reaches the agent in the same turn, as the tool result.
 
+## 6a-2: a gateway approval as the org ceiling
+
+A second tool, `override_cap(initiative, step, reason)`, is enabled for the PM as ask-first
+(`register_connector.py ask-first`), which makes Paperclip create a native `require_approval`
+policy for it. The agent's call opens an Action Request with an "Approve tool action" card on its
+step issue. Once a person approves, Paperclip runs the call (execute-on-approve) and forwards the
+session `approved-action:<actionRequestId>`; the Update `override_cap` records the override with
+that id and refuses a call without one. `access_probe.py` checks whether an agent with no install
+can call Mandate's tools; `open_override_step.py` opens the staged cap-override step.
+
 ## Files
 
 | File | Role |
 | --- | --- |
 | `handoff_service.py` | The MCP server, the bearer guard and the Temporal worker, in one host process |
 | `initiative_workflow.py` | `InitiativeWorkflow` (Update `handoff`, query `handoffs`, signal `close`) and the `run_check` activity |
-| `register_connector.py` | Native connector setup: `connect`, `finish`, `forward-context` |
+| `register_connector.py` | Native connector setup: `connect`, `finish`, `ask-first`, `forward-context` |
 | `apply_persona.py` | Applies a declared persona override (D5) through the instructions API, as a revision |
 | `open_step.py` | Opens the write-outline step issue for the PM |
+| `open_override_step.py` | Opens the staged cap-override step (6a-2) |
+| `access_probe.py` | Asks an agent whether Mandate's tools are in its run (6a-2) |
 | `watch_step.py` | Prints the step issue's status changes |
 | `paperclip_api.py` | Tiny REST helper; reads the board key from its file |
 | `Dockerfile.desk` | Desk runner image (`mandate-poc-desk:g0`): python and git |

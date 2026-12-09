@@ -32,7 +32,14 @@ from temporalio.client import Client, WithStartWorkflowOperation
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.worker import Worker
 
-from initiative_workflow import HandoffRequest, HandoffResult, InitiativeWorkflow, run_check
+from initiative_workflow import (
+    HandoffRequest,
+    HandoffResult,
+    InitiativeWorkflow,
+    OverrideRequest,
+    OverrideResult,
+    run_check,
+)
 
 TEMPORAL_ADDRESS = "127.0.0.1:7233"
 NAMESPACE = "mandate-poc"
@@ -106,7 +113,45 @@ async def handoff(initiative: str, step: str, handoff_path: str, ctx: Context) -
     elapsed_ms = int((time.monotonic() - started) * 1000)
     out = asdict(result) | {"workflow_id": handle.id, "run_id": handle.result_run_id,
                             "tool_elapsed_ms": elapsed_ms}
-    _event("tool_result", **out)
+    _event("tool_result", tool="handoff", **out)
+    return out
+
+
+APPROVED_SESSION_PREFIX = "approved-action:"
+
+
+@mcp.tool(
+    name="override_cap",
+    description=(
+        "Ask for an override when a loop has reached its round cap (or another policy cap) and "
+        "you believe one more round is right. Give the initiative id, the step and your reason. "
+        "A person must approve this call in Paperclip before it runs; Mandate records the "
+        "approved override and answers status=override_recorded."
+    ),
+)
+async def override_cap(initiative: str, step: str, reason: str, ctx: Context) -> dict[str, object]:
+    caller: dict[str, str] = {}
+    request = ctx.request_context.request
+    if isinstance(request, Request):
+        caller = {k: v for k, v in request.headers.items() if k.startswith(CONTEXT_HEADER_PREFIXES)}
+    session = caller.get("x-paperclip-gateway-session-id", "")
+    approved = session[len(APPROVED_SESSION_PREFIX):] if session.startswith(
+        APPROVED_SESSION_PREFIX) else ""
+    _event("tool_call", tool="override_cap", initiative=initiative, step=step, reason=reason,
+           approved_action_request_id=approved, caller=caller)
+    assert _client is not None
+    start_op = WithStartWorkflowOperation(
+        InitiativeWorkflow.run, initiative, id=workflow_id(initiative), task_queue=TASK_QUEUE,
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+    )
+    result: OverrideResult = await _client.execute_update_with_start_workflow(
+        InitiativeWorkflow.override_cap,
+        OverrideRequest(initiative, step, reason, approved, caller),
+        start_workflow_operation=start_op,
+    )
+    handle = await start_op.workflow_handle()
+    out = asdict(result) | {"workflow_id": handle.id, "run_id": handle.result_run_id}
+    _event("tool_result", tool="override_cap", **out)
     return out
 
 

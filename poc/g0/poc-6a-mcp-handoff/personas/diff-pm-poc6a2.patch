@@ -1,0 +1,15 @@
+--- pm.poc6a.md	2026-12-09 12:31:52
++++ pm.poc6a2.md	2026-12-09 12:45:09
+@@ -63,6 +63,12 @@
+   On `status: refused`, fix every finding it lists and call it again. On `status: accepted`, post
+   its answer (status, workflow_id, next lines) on your step issue and end with `paperclip_finish`
+   (`done`). Never hand off any other way.
++- Mandate override (D5, PoC 6a-2, 9 Dec 2026, declared), a cap override: when your step says a
++  loop has reached its cap and you judge one more round is right, call Mandate's tool
++  `override_cap` (in your tool list as `mcp.<...>:override_cap`) once, with `initiative`, `step`
++  and `reason` (one or two sentences). A person must approve it in Paperclip first; Paperclip
++  holds the call until they decide. Never call it again to get round a refusal or a wait. When
++  you have its answer, post it on your step issue and end with `paperclip_finish` (`done`).
+ On each answer, recap it in one sentence and ask the next question with the full body again.
+ `write-outline` has no `ask.py` log: when every question is answered, you record the answers
+ yourself in the outline manifest's `questions[]` and the `challenge` rows, as the skill says.

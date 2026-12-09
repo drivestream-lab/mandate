@@ -129,3 +129,102 @@ The diffs are in `personas/diff-pm-poc6a.patch` and `personas/diff-spm-poc6a.pat
 - Bearer key `~/.mandate/secrets/poc/handoff-mcp.token` (mode 600, never printed).
 - The scratch service runs on the host, `127.0.0.1:8061` (reached from the container as
   `host.docker.internal:8061`).
+
+---
+
+# PoC 6a-2 evidence: a gateway approval as the org ceiling
+
+Live run on 3190, 9 Dec 2026, UTC. Result: **pass.** The PM called Mandate's second tool,
+`override_cap`; Paperclip's gateway held it on a native `require_approval` policy and put an
+"Approve tool action" card on the step issue; KD approved it in the Paperclip UI; Paperclip then
+executed the call; Mandate received it with the approval id and recorded it in the initiative
+workflow; the PM was woken, read Mandate's answer and finished.
+
+## Where to look
+
+| What | Where |
+| --- | --- |
+| Step issue | MAN-401 (`a4d6ce27-2b09-494c-9392-e29f6bcf5509`), http://127.0.0.1:3190/MAN/issues/MAN-401 (staged scenario: a readiness loop at its 5-round cap) |
+| Approval card | interaction `221f2f27-726f-4573-8313-96c9e276003f`, `request_confirmation`, "Approve override_cap?", resolver `human_only`, `continuationPolicy: wake_assignee`, no expiry |
+| Action request | `eedc5922-781f-4115-be2b-8583490ad67e`, status `executed`, `resolved_by_user_id` `JD2X8dEwXDB6Vdm0I3ymUYZ9YKFviH45` ("Probe Admin", KD's board login), resolved 07:15:56.593 |
+| Gateway invocation | `bb4ed76e-f3b6-4b1e-99f7-861ce727111e`: policy `require_approval` (policy `5a814ccd-d9bf-44e7-b50d-04e2989da175`), then `approved`, `succeeded` |
+| Policy | "Ask first 06a367f5 override_cap", created by the connection's own `finish` (`askFirstCatalogEntryIds`), selector `catalogEntryId 6ab1557d-8248-44e2-bd4b-cab5923d3714` |
+| Workflow | `initiative-INIT-POC-062`, run `01a259a8-ae0f-74fd-9298-0879e49756c6`: http://127.0.0.1:8233/namespaces/mandate-poc/workflows/initiative-INIT-POC-062 (query `overrides`) |
+| Access check | MAN-400 (Senior PM), see the findings |
+
+## Timeline (UTC)
+
+| Time | Event |
+| --- | --- |
+| 07:14:37 to 07:15:00 | MAN-400: the Senior PM's access check (finding 8 below) |
+| 07:15:09 | PM persona: one declared line for `override_cap` (diff `personas/diff-pm-poc6a2.patch`) |
+| 07:15:20 | MAN-401 opened for the PM; run `b080b968` (assignment) |
+| 07:15:28.812 | PM calls `override_cap(INIT-POC-062, write-prd, <its reason>)`. Gateway decision `require_approval`; action request `eedc5922` and card `221f2f27` created. Nothing reaches Mandate |
+| 07:15:31 | Run `b080b968` ends normally; MAN-401 goes `in_review` while the card waits |
+| 07:15:51 | KD (user `JD2X8dEw...`) opens the issue (`issue.read_marked`) |
+| 07:15:56.487 | KD accepts the card (`issue.thread_interaction_accepted`, actor type `user`) |
+| 07:15:56.532 | The gateway executes the approved call itself (session `approved-action:eedc5922...`) |
+| 07:15:56.564 | Mandate's Update `override_cap` records `override_recorded` with the approval id |
+| 07:15:56.593 | Action request `executed`, invocation `succeeded` |
+| 07:15:56.657 | PM woken (run `29f1f9de`, automation); it posts Mandate's answer (approval id, recorded time, workflow run id) at 07:16:07 and finishes; MAN-401 `done` at 07:16:13 |
+
+The card was resolved by a person's session (activity actor type `user`), not by a key: the board
+key used for setup belongs to a different user ("Mandate provisioner", `NVCFiCsP...`), and the
+approve API was not called.
+
+## What Mandate received
+
+Headers forwarded by the gateway on the executed call (no authorization header shown):
+
+```json
+{"x-paperclip-gateway-session-id": "approved-action:eedc5922-781f-4115-be2b-8583490ad67e",
+ "x-paperclip-agent-id": "ea6d118b-e4f2-53a0-90ec-2551c6eadf8a",
+ "x-paperclip-issue-id": "a4d6ce27-2b09-494c-9392-e29f6bcf5509",
+ "x-paperclip-run-id": "b080b968-ced7-4b56-adf7-ee8691ef0e71",
+ "mcp-name": "override_cap"}
+```
+
+The workflow's `overrides` query:
+
+```json
+{"status": "override_recorded", "refusal": "", "initiative": "INIT-POC-062", "step": "write-prd",
+ "approved_action_request_id": "eedc5922-781f-4115-be2b-8583490ad67e",
+ "recorded_at": "2026-12-09T07:15:56.564443+00:00"}
+```
+
+The run id in the headers is the run that asked (`b080b968`), not the run that was woken: Paperclip
+restores the original identity for the approved execution. The Update refuses a call that carries
+no `approved-action:` session (`approval-missing`), so an override never lands without a person's
+approval, even if the policy were removed.
+
+## Findings (6a-2)
+
+8. **The Senior PM cannot call Mandate's tools.** The access preview
+   (`test-agents/:agentId/access`) said `allowed`, but the effective profile
+   (`/tools/profiles/effective/agents/:agentId`) has no Mandate tool for it, and in a live run
+   (MAN-400) the Senior PM reported neither `:handoff` nor `:override_cap` in its tool list and made
+   no gateway call. The preview shows what policy would decide, not what a run is given; runs get
+   tools only from installs. Readiness (G3) should check the effective profile, not the preview.
+9. **Execute-on-approve, not agent retry.** `MCP-ACCESS-GOVERNANCE.md` and `MCP-DEMO-SCRIPT.md` say
+   the agent retries the call with `approvedActionRequestId`. On this build the signed action
+   carries `executionOnApprove: true` and the gateway runs the call itself the moment the card is
+   accepted (`tool-gateway.ts`, approved-action session; `doc/idle-approved-tool-recovery.md`).
+   The agent never retried; it was woken (`wake_assignee`) after the call had run and read the
+   result. Mandate gets the approval id from the forwarded `gateway_session_id` header.
+10. **"Remember this action" would widen the approval.** The card offers a scope "This agent may use
+    this action with different arguments on this connection" (`rememberActionScope`). Ticking it
+    creates a standing trust rule, so later overrides would pass with no person. For ceiling
+    tools KD must leave it unticked; G5 should check that no trust rule exists on a ceiling tool,
+    or block it with a policy.
+11. The card has no expiry (`expires_at` empty) under the wizard-made policy. A ceiling with a
+    deadline needs Mandate's own timer (Temporal) or a policy that sets one.
+12. Paperclip shows the tool to the approver as `...:override-cap` (underscore turned into a
+    hyphen); the agent's own tool name keeps the underscore.
+
+## Lab changes (6a-2)
+
+- Connection "Mandate": new catalog entry `override_cap` (`6ab1557d`), enabled for the PM as
+  ask-first; the policy `5a814ccd`; header forwarding now includes `gateway_session_id`.
+- PM persona: one more declared line (revision at 07:15:09; diff in `personas/`).
+- Issues MAN-400 (Senior PM access check) and MAN-401 (cap override), both `done`.
+- Workflow `initiative-INIT-POC-062` (open, waits on signal `close`).

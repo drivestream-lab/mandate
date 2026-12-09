@@ -60,6 +60,25 @@ class HandoffResult:
     judged_at: str
 
 
+@dataclass
+class OverrideRequest:
+    initiative: str
+    step: str
+    reason: str
+    approved_action_request_id: str
+    caller: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class OverrideResult:
+    status: str  # override_recorded | refused
+    refusal: str
+    initiative: str
+    step: str
+    approved_action_request_id: str
+    recorded_at: str
+
+
 @activity.defn
 async def run_check(inp: CheckInput) -> CheckOutput:
     """Run the pin's check.py for the step on the desk working tree (read-only mount)."""
@@ -100,6 +119,7 @@ class InitiativeWorkflow:
         # init, so an update-with-start sees the initiative before run() begins
         self._initiative = initiative
         self._handoffs: list[dict[str, object]] = []
+        self._overrides: list[dict[str, object]] = []
         self._closed = False
 
     @workflow.run
@@ -149,6 +169,29 @@ class InitiativeWorkflow:
                 "accepted", "", req.initiative, req.step, check.findings,
                 check.next_lines, check.handoff_path, check.duration_ms, now)
         return self._record(req, result)
+
+    @workflow.update
+    def override_cap(self, req: OverrideRequest) -> OverrideResult:
+        """A cap override reaches Mandate only after a person approved it in Paperclip.
+
+        The gateway executes an approved call itself, with the session `approved-action:<id>`;
+        Mandate records that approval id. A call without one never passed the approval, so it is
+        refused (fail closed).
+        """
+        now = workflow.now().isoformat()
+        if req.initiative != self._initiative:
+            result = OverrideResult("refused", "wrong-initiative", req.initiative, req.step, "", now)
+        elif not req.approved_action_request_id:
+            result = OverrideResult("refused", "approval-missing", req.initiative, req.step, "", now)
+        else:
+            result = OverrideResult("override_recorded", "", req.initiative, req.step,
+                                    req.approved_action_request_id, now)
+        self._overrides.append({"request": req.__dict__, "result": result.__dict__})
+        return result
+
+    @workflow.query
+    def overrides(self) -> list[dict[str, object]]:
+        return self._overrides
 
     def _record(self, req: HandoffRequest, result: HandoffResult) -> HandoffResult:
         self._handoffs.append({"request": req.__dict__, "result": result.__dict__})
