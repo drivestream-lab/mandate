@@ -131,7 +131,7 @@ KD, 9 Dec 2026: the product PRD predated the greenfield. Renumber from scratch, 
 Tasks, files, exits and verify commands: plan section 14. Phase verify: `make check && make test && make deploy && make verify`.
 
 - [x] G2-01 The src/ skeleton and the layer contracts
-- [ ] G2-02 Database, roles and the ledger (LED-01, LED-03)
+- [x] G2-02 Database, roles and the ledger (LED-01, LED-03)
 - [ ] G2-03 The local stack, make deploy and make verify
 - [ ] G2-04 PaperclipService, the native REST client
 - [ ] G2-05 GitHub App clients per role, ported

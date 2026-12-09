@@ -25,3 +25,11 @@ def write_operator_token(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
     token_file.write_text("unit-test-operator-token\n", encoding="utf-8")
     monkeypatch.setenv("OPERATOR_TOKEN_FILE", str(token_file))
     return token_file
+
+
+def write_database_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Throwaway Postgres settings: enough to build the container, never to connect."""
+    password_file = directory / "postgres-app-password"
+    password_file.write_text("unit-test-password\n", encoding="utf-8")
+    monkeypatch.setenv("POSTGRES_HOST", "127.0.0.1")
+    monkeypatch.setenv("POSTGRES_PASSWORD_FILE", str(password_file))

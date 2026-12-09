@@ -45,3 +45,17 @@ _.roles
 _.SKILL
 _.sync_board
 _.validator
+
+# Named by string or read by a tool vulture does not scan.
+_.create_app  # uvicorn's factory target "src.app:create_app"
+_.migration_url  # postgres_migrations/env.py
+_.metadata  # SQLAlchemy's declarative metadata
+# ORM columns and the ledger record's format.
+_.RewritePermitSchema
+_.transaction_id
+_.marked_at
+_.paperclip_build
+_.mandate_release
+_.hiring_manifest_hash
+_.policy_version
+_.entries_checked

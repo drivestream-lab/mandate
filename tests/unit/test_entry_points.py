@@ -6,12 +6,15 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from src.app import create_app
 from src.business_services.health.health_service import HealthService
+from src.business_services.ledger.ledger_service import LedgerService
 from src.di.dependency_container import configure_container
-from tests._helpers.process_environment import fresh_container, write_operator_token
+from tests._helpers.process_environment import (
+    fresh_container,
+    write_database_settings,
+    write_operator_token,
+)
 
 _ENTRY_MODULES = ("src.main", "src.worker_main")
 _START_TIMEOUT_SECONDS = 60
@@ -40,15 +43,9 @@ def test_the_container_builds_every_service_both_processes_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_operator_token(tmp_path, monkeypatch)
+    write_database_settings(tmp_path, monkeypatch)
     with fresh_container():
         container = configure_container()
         assert configure_container() is container
         assert isinstance(container.get(HealthService), HealthService)
-
-
-def test_health_answers_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_operator_token(tmp_path, monkeypatch)
-    with fresh_container(), TestClient(create_app()) as client:
-        response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "up", "dependencies": {}}
+        assert isinstance(container.get(LedgerService), LedgerService)

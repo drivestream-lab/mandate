@@ -9,20 +9,24 @@ from injector import Injector
 
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.health.health_service import HealthService
+from src.business_services.ledger.ledger_service import LedgerService
 from src.configs.app_settings import AppSettings
 from src.configs.base_settings import BaseSettings
 from src.configs.operator_settings import OperatorSettings
+from src.configs.postgres_settings import PostgresSettings
 from src.di.modules.business_services_module import BusinessServicesModule
 from src.di.modules.infra_module import InfraModule
+from src.di.modules.repository_module import RepositoryModule
 from src.infra_services.base_infra_service import BaseInfraService
+from src.infra_services.postgres_service import PostgresService
 
-SETTINGS_TYPES: tuple[type[BaseSettings], ...] = (AppSettings, OperatorSettings)
+SETTINGS_TYPES: tuple[type[BaseSettings], ...] = (AppSettings, OperatorSettings, PostgresSettings)
 """Every settings class; each is loaded at start, so each secret file is checked at start."""
 
-INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = ()
+INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = (PostgresService,)
 """Opened in this order at start and closed in reverse; keep in step with InfraModule."""
 
-BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (HealthService,)
+BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (HealthService, LedgerService)
 """Started after the infra services; keep in step with BusinessServicesModule."""
 
 _container: Injector | None = None
@@ -43,7 +47,9 @@ def configure_container() -> Injector:
     global _container
     if _container is None:
         load_settings()
-        _container = Injector([InfraModule(), BusinessServicesModule()], auto_bind=False)
+        _container = Injector(
+            [InfraModule(), RepositoryModule(), BusinessServicesModule()], auto_bind=False
+        )
     return _container
 
 
