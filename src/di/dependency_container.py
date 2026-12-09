@@ -13,17 +13,24 @@ from src.business_services.ledger.ledger_service import LedgerService
 from src.configs.app_settings import AppSettings
 from src.configs.base_settings import BaseSettings
 from src.configs.operator_settings import OperatorSettings
+from src.configs.paperclip_settings import PaperclipSettings
 from src.configs.postgres_settings import PostgresSettings
 from src.di.modules.business_services_module import BusinessServicesModule
 from src.di.modules.infra_module import InfraModule
 from src.di.modules.repository_module import RepositoryModule
 from src.infra_services.base_infra_service import BaseInfraService
+from src.infra_services.paperclip_service import PaperclipService
 from src.infra_services.postgres_service import PostgresService
 
-SETTINGS_TYPES: tuple[type[BaseSettings], ...] = (AppSettings, OperatorSettings, PostgresSettings)
+SETTINGS_TYPES: tuple[type[BaseSettings], ...] = (
+    AppSettings,
+    OperatorSettings,
+    PostgresSettings,
+    PaperclipSettings,
+)
 """Every settings class; each is loaded at start, so each secret file is checked at start."""
 
-INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = (PostgresService,)
+INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = (PostgresService, PaperclipService)
 """Opened in this order at start and closed in reverse; keep in step with InfraModule."""
 
 BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (HealthService, LedgerService)

@@ -9,10 +9,12 @@ import pytest
 
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
+from src.infra_services.paperclip_service import PaperclipService
 from src.di.dependency_container import configure_container
 from tests._helpers.process_environment import (
     fresh_container,
     write_database_settings,
+    write_paperclip_settings,
     write_operator_token,
 )
 
@@ -44,8 +46,10 @@ def test_the_container_builds_every_service_both_processes_start(
 ) -> None:
     write_operator_token(tmp_path, monkeypatch)
     write_database_settings(tmp_path, monkeypatch)
+    write_paperclip_settings(tmp_path, monkeypatch)
     with fresh_container():
         container = configure_container()
         assert configure_container() is container
         assert isinstance(container.get(HealthService), HealthService)
         assert isinstance(container.get(LedgerService), LedgerService)
+        assert isinstance(container.get(PaperclipService), PaperclipService)

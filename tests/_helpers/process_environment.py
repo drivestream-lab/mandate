@@ -34,3 +34,12 @@ def write_database_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("POSTGRES_HOST", "127.0.0.1")
     monkeypatch.setenv("POSTGRES_DB", "mandate_verify_unit")
     monkeypatch.setenv("POSTGRES_PASSWORD_FILE", str(password_file))
+
+
+def write_paperclip_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Throwaway Paperclip settings: enough to build the container, never to connect."""
+    key_file = directory / "paperclip-board-key"
+    key_file.write_text("unit-test-board-key\n", encoding="utf-8")
+    monkeypatch.setenv("PAPERCLIP_HOST", "127.0.0.1")
+    monkeypatch.setenv("PAPERCLIP_COMPANY_ID", "unit-test-company")
+    monkeypatch.setenv("PAPERCLIP_BOARD_KEY_FILE", str(key_file))

@@ -1,0 +1,198 @@
+"""Paperclip's REST shapes, as Mandate reads them from the pinned build (ADR-002, ADR-006).
+
+Each model names only the fields Mandate uses and ignores the rest, so a field Paperclip adds does
+not break the client; a field Mandate needs that is missing does. Paperclip speaks camelCase.
+"""
+
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+
+class PaperclipModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore")
+
+
+class IssueStatusType(StrEnum):
+    BACKLOG = "backlog"
+    TODO = "todo"
+    IN_PROGRESS = "in_progress"
+    IN_REVIEW = "in_review"
+    DONE = "done"
+    BLOCKED = "blocked"
+    CANCELLED = "cancelled"
+
+
+class TreeControlModeType(StrEnum):
+    PAUSE = "pause"
+    RESUME = "resume"
+    CANCEL = "cancel"
+    RESTORE = "restore"
+
+
+class ServerHealth(PaperclipModel):
+    status: str
+    commit: str
+
+
+class Company(PaperclipModel):
+    id: str
+    name: str
+    issue_prefix: str
+    status: str
+
+
+class Agent(PaperclipModel):
+    id: str
+    company_id: str
+    name: str
+    role: str
+    status: str
+    title: str | None = None
+    reports_to: str | None = None
+
+
+class Issue(PaperclipModel):
+    id: str
+    company_id: str
+    identifier: str
+    title: str
+    description: str | None = None
+    status: IssueStatusType
+    parent_id: str | None = None
+    assignee_agent_id: str | None = None
+    created_at: datetime
+
+
+class IssueDraft(PaperclipModel):
+    """What Mandate sends to open an issue; a child issue leaves parent_id unset."""
+
+    title: str = Field(min_length=1)
+    description: str | None = None
+    status: IssueStatusType = IssueStatusType.TODO
+    assignee_agent_id: str | None = None
+
+
+class Comment(PaperclipModel):
+    id: str
+    issue_id: str
+    body: str
+    author_type: str
+    author_agent_id: str | None = None
+    author_user_id: str | None = None
+    created_at: datetime
+
+
+class Watchdog(PaperclipModel):
+    id: str
+    issue_id: str
+    watchdog_agent_id: str
+    status: str
+    instructions: str | None = None
+    trigger_count: int
+
+
+class TreeHoldStatusType(StrEnum):
+    ACTIVE = "active"
+    RELEASED = "released"
+
+
+class TreeHold(PaperclipModel):
+    id: str
+    root_issue_id: str
+    mode: TreeControlModeType
+    status: TreeHoldStatusType
+    reason: str | None = None
+
+
+class TreeHoldResult(PaperclipModel):
+    hold: TreeHold
+
+
+class InstructionsFileSummary(PaperclipModel):
+    path: str
+    content_hash: str
+    is_entry_file: bool
+
+
+class InstructionsBundle(PaperclipModel):
+    agent_id: str
+    mode: str
+    entry_file: str
+    files: list[InstructionsFileSummary]
+
+
+class InstructionsFile(PaperclipModel):
+    path: str
+    content: str
+    content_hash: str
+
+
+class ToolInstall(PaperclipModel):
+    id: str
+    connection_id: str
+
+
+class ToolConnection(PaperclipModel):
+    id: str
+    company_id: str
+    name: str
+    status: str
+    enabled: bool
+    transport: str | None = None
+
+
+class ToolProfileEntry(PaperclipModel):
+    id: str
+    selector_type: str
+    effect: str
+    connection_id: str | None = None
+    catalog_entry_id: str | None = None
+    tool_name: str | None = None
+
+
+class ToolProfileBinding(PaperclipModel):
+    id: str
+    target_type: str
+    target_id: str
+    priority: int
+
+
+class ToolProfile(PaperclipModel):
+    id: str
+    company_id: str
+    name: str
+    status: str
+    default_action: str
+    entries: list[ToolProfileEntry]
+    bindings: list[ToolProfileBinding]
+
+
+class TrustRule(PaperclipModel):
+    id: str
+    company_id: str
+
+
+class ApprovalStatusType(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    REVISION_REQUESTED = "revision_requested"
+
+
+class Approval(PaperclipModel):
+    id: str
+    company_id: str
+    type: str
+    status: ApprovalStatusType
+    decided_at: datetime | None = None
+    decided_by_user_id: str | None = None
+
+
+class ActionRequest(PaperclipModel):
+    id: str
+    company_id: str
+    status: str
