@@ -148,3 +148,15 @@ class LoadedManifest(BaseModel):
     manifest: HiringManifest
     texts: dict[str, str] = Field(description="Each named file's content, by its relative path")
     manifest_hash: str = Field(min_length=64, max_length=64)
+
+
+class OverrideResult(BaseModel):
+    """An override applied to one agent's entry file, with the hashes before and after (HIR-02)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    persona: str
+    agent_id: str
+    hash_before: str
+    hash_after: str
+    changed: bool

@@ -41,7 +41,7 @@ from src.models.paperclip_models import (
 _PAGE_SIZE: Final = 100
 
 type QueryParams = Mapping[str, str | int]
-type JsonBody = Mapping[str, str | int | bool | None]
+type JsonBody = Mapping[str, JsonValue]
 
 
 class PaperclipError(RuntimeError):

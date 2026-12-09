@@ -5,6 +5,7 @@ from injector import Binder, Module, singleton
 from src.business_services.github_front.github_front_service import GitHubFrontService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.business_services.hiring.hiring_manifest_service import HiringManifestService
+from src.business_services.hiring.persona_override_service import PersonaOverrideService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
@@ -22,3 +23,4 @@ class BusinessServicesModule(Module):
         binder.bind(GitHubFrontService, scope=singleton)
         binder.bind(OperatorService, scope=singleton)
         binder.bind(HiringManifestService, scope=singleton)
+        binder.bind(PersonaOverrideService, scope=singleton)

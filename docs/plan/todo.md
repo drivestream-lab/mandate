@@ -150,7 +150,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify`.
 
 - [x] G3-01 The hiring manifest per pin (HIR-01; the persona texts are ported from `pre-greenfield-r6b` into `config/pins/v3.0.0-rc.7/personas/`, prose only: the manifest replaces their frontmatter)
-- [ ] G3-02 The persona override layer (HIR-02)
+- [x] G3-02 The persona override layer (HIR-02)
 - [ ] G3-03 Company, agents, skills and rights, started by the hire trigger (HIR-01, OPS-03)
 - [ ] G3-04 Connections, tool profiles and policies (HIR-03, HIR-04)
 - [ ] G3-05 Effective-profile checks and drift (HIR-05, CEL-02)

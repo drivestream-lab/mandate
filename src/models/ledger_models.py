@@ -13,6 +13,7 @@ class LedgerEntryType(StrEnum):
     """What an entry records. Each later component adds the acts it records."""
 
     OPERATOR_TRIGGER = "operator-trigger"
+    PERSONA_OVERRIDE_APPLIED = "persona-override-applied"
 
 
 class VersionStamp(BaseModel):
