@@ -39,8 +39,6 @@ are human-only at `initiative-closure-signoff-app` / `initiative-closure-signoff
 
 Engineering work is tracked on **[Engineering board](https://github.com/orgs/drivestream-lab/projects)** (org Project).
 
-- SSOT: `mandate-meta/config/governance-*.yaml` → `project_board` (read-only meta clone)
-- Resolve binding: `launchpad board-bind --client <id>`
 - After spec merge: `/create-board-tickets INIT-<id>` (forge; validates plan §9)
 - Pass-1: `/pre-implement` → `/loop-spec` → `wave-pr-action` → `wave-acceptance`
   (smoke under `tests/verify` / `verify_command`, or P15 N/A; signal with label
@@ -61,7 +59,7 @@ Start here: [`docs/specification/README.md`](docs/specification/README.md)
 | Layer | Entry point | Purpose |
 |-------|-------------|---------|
 | **Product specs** | [`docs/specification/product/`](docs/specification/product/) | What this service does |
-| **As-built** | [`docs/specification/as-built/implementation-status.md`](docs/specification/as-built/implementation-status.md) | Live vs deferred; verification matrix |
+| **As-built** | [`docs/specification/as-built/requirements.md`](docs/specification/as-built/requirements.md) | Live vs deferred; verification matrix |
 | **ADRs** | `docs/specification/adr/` (removed in G-1; rewritten in G1) | Architecture decisions |
 
 Active work: board issue **Spec path** → product initiative spec (from PRD handoff).

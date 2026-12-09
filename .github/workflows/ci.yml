@@ -1,0 +1,29 @@
+# Fast checks for pull requests into develop and main.
+# Keep the job name "ci": the branch ruleset requires it.
+
+name: ci
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up project environment
+        run: make setup
+
+      - name: Verify fast checks
+        run: .venv/bin/pre-commit run --all-files --hook-stage pre-commit

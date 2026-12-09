@@ -1,6 +1,6 @@
 # Mandate core: product specification
 
-> This is the `mandate` repo's slice of INIT-MANDATE-001. Programme-level intent lives in `mandate-meta/prd/INIT-MANDATE-001.md` (product PRD, requirement text) and `mandate-meta/prd/INIT-MANDATE-001-engineering.md` (engineering-ready PRD). Where this file and those disagree, raise it; do not pick one silently. Decisions are in `../adr/`; status per requirement is in `../as-built/requirements.md`.
+> This is the `mandate` repo's slice of INIT-MANDATE-001. Programme-level intent lives in `INIT-MANDATE-001.md` (product PRD, requirement text) and `INIT-MANDATE-001-engineering.md` (engineering-ready PRD), both in this folder. Where this file and those disagree, raise it; do not pick one silently. Decisions are in `../adr/`; status per requirement is in `../as-built/requirements.md`.
 
 ## What this repo builds
 
@@ -8,7 +8,7 @@ Mandate core: the API and plugin backend, the generic runner and building blocks
 
 ## Current wave: W1, walking skeleton and project layout
 
-W1 builds the full project layout with one gate running through it: the PRD merge into `develop` on `mandate-sandbox-meta`, signed at L0 blind-first on its pull request with the deciding role's call sealed in the ledger, Mandate's required check `mandate/gate-decision` allowing the merge only on a matching signoff, then one wave on `mandate-sandbox-svc` with run-signed evidence and the exact commit merged, the ledger recording each decision. Tasks are in `mandate-meta/Implementation-Plan-INIT-MANDATE-001.md` section 9.
+W1 builds the full project layout with one gate running through it: the PRD merge into `develop` on `mandate-sandbox-meta`, signed at L0 blind-first on its pull request with the deciding role's call sealed in the ledger, Mandate's required check `mandate/gate-decision` allowing the merge only on a matching signoff, then one wave on `mandate-sandbox-svc` with run-signed evidence and the exact commit merged, the ledger recording each decision. Tasks are in `docs/plan/implementation-plan.md` section 9.
 
 | Id | Requirement | Journeys |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ What Mandate stores, at the level a builder needs to agree on before the spec. T
 | Sealed call | Deciding role's option, reasons and cited evidence, hashed into the ledger before the human decision opens | Revealed after the choice |
 | Evidence bundle | References and hashes of report, manifest, test-set digest, attestation; retention clock | Content expires at 30 days or at the gate's next promotion; hashes stay |
 | Ledger entry | Sequence, previous hash, own hash, type (decision, sealed call, promotion, demotion, emergency merge, policy change, escalation outcome), payload, version stamp | Append-only; separate from working state |
-| Checkpoint | Chain head hash, policy hash, signature, commit in `mandate-meta` | Daily |
+| Checkpoint | Chain head hash, policy hash, signature, commit in the checkpoint repo (home settled in G1) | Daily |
 | Policy revision | Typed values, author, reason, effective from | Every decision cites one |
 | Timer | What fires, when, for which work item | Fired by the sweep |
 | Outbox message | Action leaving Mandate, idempotency key, status | Written in the same transaction as the state change |
