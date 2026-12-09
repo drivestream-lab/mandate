@@ -4,7 +4,8 @@ This is the working checklist for the greenfield build, phase by phase. The plan
 
 **How to use it**
 - Each phase is built on one branch, one local commit per task. Tick an item in the commit that delivers it.
-- Verification runs once per phase, not per task: nikd10x verifies the whole phase in the builder's clean worktree, then one PR per phase. Add the PR number to the phase's status row and exit line.
+- Verification runs once per phase, not per task: the builder shows all unit tests passing and gives nikd10x the head sha; nikd10x runs `make deploy` and `make verify` as a black box in the builder's clean worktree, monitors the run in Paperclip and reports the first real error to the builder, until verify passes. Then one PR per phase, merged by the other user before the next phase starts. Add the PR number to the phase's status row and exit line.
+- The verifier's black-box verify and monitor loop start in G2, when `make deploy` and `make verify` first run something. Phases before G2 (G-1, G0, G1) close on `make check`, `make test` and KD's review, with no verifier step.
 - An item done outside a commit (lab work, a KD walk) is ticked in the next commit, with the date.
 - A phase closes when every item is ticked and its exit is met. KD confirms each exit.
 - Items for Phase 3 onwards are a draft until G1-03 adds the task-level manifest. Edit them in place then; do not keep stale items.

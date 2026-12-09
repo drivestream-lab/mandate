@@ -20,11 +20,13 @@ The code tree is greenfield per the re-plan in `docs/plan/implementation-plan.md
 
 Until Mandate governs its own development (programme two), Mandate is built by Claude Code with human accounts (KD, 9 Dec 2026). There are no build Apps, no external runner and no challenger. The flow replaces the prayog wave workflow described in `AGENTS.md`:
 
-1. **Builder (`0xbeefdead`).** Builds a whole phase (one phase of `docs/plan/todo.md`) on one branch in its own local worktree, task by task, with one local commit per task. `make check` and `make test` run on every commit through pre-commit. It does not push.
-2. **Verifier (`nikd10x`), once per phase, not per task** (KD, 9 Dec 2026). When the builder has committed the phase's last task and handed over, works in the builder's own worktree path (no clone). It first confirms the tree is clean (`git status` empty) and HEAD is the sha it was given, then runs `make check`, `make test`, `make deploy` and `make verify`. It also checks the phase's exit and each ticked item. It edits nothing. It reports issues back to the builder.
-3. **Fix rounds.** The builder fixes and commits locally until verify passes.
-4. **Pull request, one per phase.** Only after verify passes the builder pushes and opens the phase's PR into `develop`. The other user (not the author) merges it. Nothing merges into `main` until KD says so.
+1. **Builder (`0xbeefdead`).** Builds a whole phase (one phase of `docs/plan/todo.md`) by following the plan, on one branch in its own local worktree, task by task, with one local commit per task. `make check` and `make test` run on every commit through pre-commit. It shows all unit tests passing (the test count in the commit or the hand-over), then tells the verifier the head sha. It does not push yet.
+2. **Verifier (`nikd10x`), once per phase, not per task** (KD, 9 Dec 2026). Works in the builder's own worktree path (no clone), after confirming the tree is clean (`git status` empty) and HEAD is the sha it was given. It runs `make deploy` and then `make verify` as a **black box**: it judges only by what the deployed system does, not by reading the code. It edits nothing.
+3. **Monitor loop.** While verify runs, the verifier posts progress on whether the work is running in Paperclip (the journey's step issues and agent runs) until it is done or an error occurs. On an error it sends the builder an error report: the first real error, where it was seen (issue, run or log) and the exit criterion involved. The builder fixes and commits locally, and the loop repeats until verify passes.
+4. **Pull request, one per phase.** Only after verify passes the builder pushes and opens the phase's PR into `develop`. The other user (not the author) merges it **before** the next phase's work starts. Nothing merges into `main` until KD says so.
 5. **No ruleset while building** (KD, 9 Dec 2026): `develop` and `main` have no branch rules; the verify step is the control. Branch rules are discussed again after the PM lane and spec lane walks. The PR's `ci` job runs `make setup` plus the pre-commit hooks. Verification is local, as in the abhilekh project.
+
+The verifier's black-box verify and monitor loop start in G2, when `make deploy` and `make verify` first run something. Phases before G2 (G-1, G0, G1) close on `make check`, `make test` and KD's review, with no verifier step.
 
 | `AGENTS.md` (prayog v2) says | Here, instead |
 | --- | --- |
@@ -42,10 +44,9 @@ The prayog content skills (`/spec-draft`, `/loop-spec` and the like) are not use
 - **Branch:** one per phase, `feature/INIT-MANDATE-001-g<n>-<phase-slug>` from `origin/develop`, in its own worktree. Use `fix/` or `chore/` for fixes and housekeeping.
 - **Commit per task:** each WorkManifest task is one local commit (fix-round commits on top). If a task needs more than its scope, stop and say so; do not widen it.
 - **Same commit:** code, tests, the spec if behaviour changes, and the task's rows in `docs/specification/as-built/requirements.md`.
-- **Checks, run locally by the builder on every commit and again by the verifier at the end of the phase in the same clean worktree** (the PR's `ci` job runs `make setup` and the pre-commit hooks):
-  - `make check` (Black, Ruff, pyright strict, import-linter)
-  - `make test` (unit, properties, simulation)
-  - `make deploy` and `make verify`, and `make journeys` for every end-to-end flow the task touches (live, against the local ephemeral stack); they run nothing until G2
+- **Checks** (the PR's `ci` job runs `make setup` and the pre-commit hooks):
+  - by the builder on every commit: `make check` (Black, Ruff, pyright strict, import-linter) and `make test` (unit, properties, simulation)
+  - by the verifier at the end of the phase, as a black box in the same clean worktree: `make deploy`, then `make verify`, and `make journeys` for every end-to-end flow the phase touches (live, against the local ephemeral stack); they run nothing until G2
 - **PR body:** initiative `INIT-MANDATE-001`, the phase and its task ids, spec paths, verify command, and the verifier's result.
 - **Tracker:** tick each task's item in `docs/plan/todo.md` in the task's commit; the phase PR adds its number to the phase.
 
