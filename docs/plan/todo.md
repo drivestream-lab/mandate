@@ -43,12 +43,21 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 
 Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 
-**PoC 6a: the Mandate plugin and a Temporal Update**
-- [ ] Scratch plugin built against the installed Paperclip plugin SDK, installed and enabled on 3190
-- [ ] Agent tool `mandate:handoff` (`initiative`, `step`, `handoff path`) visible to the PM agent
-- [ ] One event subscription (issue status change) forwarded to the scratch service
-- [ ] Scratch Temporal initiative workflow, with the handoff handled as an Update returning accepted or a typed refusal
-- [ ] One write-outline step on 3190: the agent calls the tool, the Update runs `check.py`, and the refusal or acceptance reaches the agent
+**PoC 6a: MCP-first, no plugin and no event stream** (KD, 9 Dec 2026: a plugin's `ctx.http.fetch` cannot reach a private Mandate, and the live events socket refuses a board key; both recorded as findings in `poc/g0/poc-6a-mcp-handoff/EVIDENCE.md`)
+
+*6a-1: the handoff as an MCP tool and a Temporal Update*
+- [x] Scratch MCP server with the tool `handoff` (`initiative`, `step`, `handoff path`), registered through the native connector flow with access for the PM only
+- [x] Scratch Temporal initiative workflow, with the handoff handled as an Update that runs `check.py` and returns accepted or a typed refusal
+- [x] One write-outline step on 3190 (MAN-395): the agent calls the tool and the answer reaches it in the same turn; tool timeout measured
+- [ ] KD has seen it
+
+*6a-2: a gateway approval as the org ceiling*
+- [ ] A second Mandate tool with a `require_approval` policy; the agent's call waits on an Action Request
+- [ ] KD approves in Paperclip, and Mandate receives the approved call with its `approvedActionRequestId`
+- [ ] KD has seen it
+
+*6a-3: the native task watchdog*
+- [ ] A task watchdog on a step's issue tree catches a stalled step, with no Mandate code
 - [ ] KD has seen it
 
 **PoC 6: the PRD gate on mandate-sandbox-meta #1873**

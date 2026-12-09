@@ -1,0 +1,16 @@
+--- spm.orig.md	2026-12-08 22:47:17
++++ spm.poc6a.md	2026-12-09 12:31:52
+@@ -48,6 +48,13 @@
+ The asker's recommendation is input, not your answer. Agreeing is fine when you can say why.
+ The asker records your answer in its log (`ask.py record`); you never write a log yourself.
+ 
++**Mandate override (D5, PoC 6a, 9 Dec 2026, declared).** When you are assigned a question issue (a
++child of a step issue, titled `Q{n} of {N}: ...`), decide it as the owner: read the question, the
++brief on the parent issue and the asker's skill. Post your answer on the question issue as a
++comment that starts `Answer: <letter or your own words>`, in the shape above (use `comment_on_task`
++with that issue's id, and retry once if it fails). Then end your turn with `paperclip_finish`
++(`done`).
++
+ **Promote.** `run-readiness` asks "Which candidate do you promote?" and wants your why in your
+ own words. If you choose another candidate than it recommended, it asks one follow-up: answer
+ each of its numbered reasons.
