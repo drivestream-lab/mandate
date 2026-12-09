@@ -9,6 +9,7 @@ from src.business_services.hiring.persona_override_service import PersonaOverrid
 from src.business_services.hiring.hiring_service import HiringService
 from src.business_services.hiring.programme_hire_service import ProgrammeHireService
 from src.business_services.hiring.programme_service import ProgrammeService
+from src.business_services.hiring.tool_access_service import ToolAccessService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
@@ -30,3 +31,4 @@ class BusinessServicesModule(Module):
         binder.bind(HiringService, scope=singleton)
         binder.bind(ProgrammeHireService, scope=singleton)
         binder.bind(ProgrammeService, scope=singleton)
+        binder.bind(ToolAccessService, scope=singleton)

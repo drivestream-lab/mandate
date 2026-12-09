@@ -13,9 +13,10 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, ApplicationError
 
-from src.models.hiring_models import HireReport
+from src.models.hiring_models import HireReport, ToolAccessReport
 from src.models.workflow_models import (
     ActivityNameType,
+    HireStepRequest,
     HireStepResult,
     ProgrammeInput,
     ProgrammeReadiness,
@@ -30,6 +31,8 @@ PROGRAMME_PATCHES: tuple[str, ...] = ()
 _RECORD_TIMEOUT = timedelta(seconds=30)
 _HIRE_TIMEOUT = timedelta(minutes=10)
 _RETRY = RetryPolicy(maximum_attempts=3)
+_STEPS = ("agents", "tool-access")
+"""The hire's steps, in order; the readiness names the one that failed."""
 
 
 @workflow.defn(name="ProgrammeWorkflow")
@@ -55,6 +58,7 @@ class ProgrammeWorkflow:
             self._hires += 1
 
     async def _hire(self) -> ReadinessStateType:
+        """The hire's steps in order; the first that fails ends the hire not ready, with its cause."""
         try:
             report = await workflow.execute_activity(
                 ActivityNameType.HIRE_AGENTS.value,
@@ -63,19 +67,36 @@ class ProgrammeWorkflow:
                 start_to_close_timeout=_HIRE_TIMEOUT,
                 retry_policy=_RETRY,
             )
-        except ActivityError as error:
-            self._steps.append(HireStepResult(step="agents", passed=False, detail=_cause(error)))
-            return ReadinessStateType.NOT_READY
-        self._manifest_hash = report.manifest_hash
-        created = sum(1 for a in report.agents if a.created)
-        self._steps.append(
-            HireStepResult(
-                step="agents",
-                passed=True,
-                detail=f"{len(report.agents)} agents hired ({created} created)",
+            self._manifest_hash = report.manifest_hash
+            created = sum(1 for a in report.agents if a.created)
+            self._passed("agents", f"{len(report.agents)} agents hired ({created} created)")
+            request = HireStepRequest(
+                programme=self._input,
+                manifest_hash=report.manifest_hash,
+                agent_ids={a.persona: a.agent_id for a in report.agents},
             )
-        )
+            tools = await workflow.execute_activity(
+                ActivityNameType.SET_TOOL_ACCESS.value,
+                request,
+                result_type=ToolAccessReport,
+                start_to_close_timeout=_HIRE_TIMEOUT,
+                retry_policy=_RETRY,
+            )
+            self._passed(
+                "tool-access", f"{len(tools.connections)} connections, {len(tools.changes)} changes"
+            )
+        except ActivityError as error:
+            self._steps.append(
+                HireStepResult(step=self._next_step(), passed=False, detail=_cause(error))
+            )
+            return ReadinessStateType.NOT_READY
         return ReadinessStateType.NOT_READY
+
+    def _passed(self, step: str, detail: str) -> None:
+        self._steps.append(HireStepResult(step=step, passed=True, detail=detail))
+
+    def _next_step(self) -> str:
+        return _STEPS[len(self._steps)] if len(self._steps) < len(_STEPS) else "hire"
 
     @workflow.update
     async def hire(self, trigger: ProgrammeTrigger) -> ProgrammeReadiness:

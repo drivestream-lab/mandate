@@ -24,6 +24,16 @@ class McpSettings(BaseSettings):
         default="http://github-mcp-server:8082/",
         description="GitHub's read-only github-mcp-server, fronted at /github/mcp",
     )
+    gateway_base_url: str | None = Field(
+        default=None,
+        description="How Paperclip's gateway reaches this deployment, e.g. "
+        "http://host.docker.internal:8070; the hire registers <it>/mcp and <it>/github/mcp",
+    )
+    connection_label: str = Field(
+        default="verify",
+        min_length=1,
+        description="Names this deployment's connections on the gateway, e.g. Mandate (verify)",
+    )
     answer_margin_seconds: float = Field(
         default=2.0, ge=0, description="Answer this long before the gateway gives up"
     )

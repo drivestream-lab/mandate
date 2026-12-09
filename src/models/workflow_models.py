@@ -15,6 +15,7 @@ class ActivityNameType(StrEnum):
     RUN_STEP_CHECK = "run_step_check"
     RECORD_PROGRAMME_TRIGGER = "record_programme_trigger"
     HIRE_AGENTS = "hire_agents"
+    SET_TOOL_ACCESS = "set_tool_access"
 
 
 class WorkflowStateType(StrEnum):
@@ -136,3 +137,12 @@ class ProgrammeReadiness(WorkflowModel):
     hires: int = Field(description="How many hires have run")
     manifest_hash: str | None = None
     steps: list[HireStepResult] = Field(default_factory=list[HireStepResult])
+
+
+class HireStepRequest(WorkflowModel):
+    """A hire step after the agents: the programme, the manifest hash the hire started on and the
+    agent id per persona."""
+
+    programme: ProgrammeInput
+    manifest_hash: str = Field(min_length=64, max_length=64)
+    agent_ids: dict[str, str]

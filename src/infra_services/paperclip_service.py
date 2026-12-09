@@ -21,7 +21,10 @@ from src.models.paperclip_models import (
     AgentRun,
     AgentSkills,
     AiConnection,
+    CatalogEntry,
     CompanySkill,
+    ConnectResult,
+    EffectiveTools,
     InteractionPermissions,
     Approval,
     Comment,
@@ -34,6 +37,7 @@ from src.models.paperclip_models import (
     ServerHealth,
     ToolConnection,
     ToolInstall,
+    ToolPolicy,
     ToolProfile,
     TreeControlModeType,
     TreeHold,
@@ -308,6 +312,100 @@ class PaperclipService(BaseInfraService):
             ToolProfile,
             f"/companies/{self.company_id}/tools/profiles/effective/agents/{agent_id}",
             "profiles",
+        )
+
+    async def effective_tools(self, agent_id: str) -> EffectiveTools:
+        return await self._get(
+            EffectiveTools,
+            f"/companies/{self.company_id}/tools/profiles/effective/agents/{agent_id}",
+        )
+
+    async def connect_app(self, link: str, name: str, bearer_token: str) -> ConnectResult:
+        """Register a remote MCP server by its link, with its bearer token kept by Paperclip."""
+        return await self._send(
+            ConnectResult,
+            "POST",
+            f"/companies/{self.company_id}/tools/apps/connect",
+            {
+                "link": link,
+                "name": name,
+                "authMode": "bearer",
+                "credentialValues": {"credentials.authorization": bearer_token},
+            },
+        )
+
+    async def finish_app(self, connection_id: str, enabled_entry_ids: list[str]) -> None:
+        """Finish the connection with its tools enabled and no agent given access yet."""
+        await self._request(
+            "POST",
+            f"/companies/{self.company_id}/tools/apps/{connection_id}/finish",
+            body={
+                "enabledCatalogEntryIds": list[JsonValue](enabled_entry_ids),
+                "askFirstCatalogEntryIds": [],
+                "access": {"agentIds": []},
+            },
+        )
+
+    async def connection(self, connection_id: str) -> ToolConnection:
+        return await self._get(ToolConnection, f"/tool-connections/{connection_id}")
+
+    async def update_connection_config(
+        self, connection_id: str, config: dict[str, JsonValue]
+    ) -> None:
+        await self._request("PATCH", f"/tool-connections/{connection_id}", body={"config": config})
+
+    async def connection_catalog(self, connection_id: str) -> list[CatalogEntry]:
+        return await self._get_listed(
+            CatalogEntry, f"/tool-connections/{connection_id}/catalog", "catalog"
+        )
+
+    async def refresh_catalog(self, connection_id: str) -> None:
+        await self._request("POST", f"/tool-connections/{connection_id}/catalog/refresh", body={})
+
+    async def put_agent_installs(self, connection_id: str, agent_ids: list[str]) -> None:
+        """The connection installed for exactly these agents."""
+        installs: list[JsonValue] = [
+            {"targetType": "agent", "targetId": agent_id} for agent_id in sorted(agent_ids)
+        ]
+        await self._request(
+            "PUT", f"/tool-connections/{connection_id}/installs", body={"installs": installs}
+        )
+
+    async def tool_policies(self) -> list[ToolPolicy]:
+        return await self._get_listed(
+            ToolPolicy, f"/companies/{self.company_id}/tools/policies", "policies"
+        )
+
+    async def create_policy(self, body: JsonBody) -> ToolPolicy:
+        return await self._send(
+            ToolPolicy, "POST", f"/companies/{self.company_id}/tools/policies", body
+        )
+
+    async def update_policy(self, policy_id: str, body: JsonBody) -> None:
+        await self._request(
+            "PATCH", f"/companies/{self.company_id}/tools/policies/{policy_id}", body=body
+        )
+
+    async def create_profile(self, body: JsonBody) -> ToolProfile:
+        return await self._send(
+            ToolProfile, "POST", f"/companies/{self.company_id}/tools/profiles", body
+        )
+
+    async def update_profile(self, profile_id: str, body: JsonBody) -> None:
+        await self._request("PATCH", f"/tool-profiles/{profile_id}", body=body)
+
+    async def bind_profile(self, profile_id: str, agent_id: str) -> None:
+        await self._request(
+            "POST",
+            f"/companies/{self.company_id}/tools/profiles/{profile_id}/bind",
+            body={"targetType": "agent", "targetId": agent_id, "priority": 100},
+        )
+
+    async def unbind_profile(self, profile_id: str, target_type: str, target_id: str) -> None:
+        await self._request(
+            "POST",
+            f"/companies/{self.company_id}/tools/profiles/{profile_id}/unbind",
+            body={"targetType": target_type, "targetId": target_id},
         )
 
     async def trust_rules(self) -> list[TrustRule]:

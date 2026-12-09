@@ -8,15 +8,30 @@ from injector import inject
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.hiring.hiring_manifest_service import HiringManifestService
 from src.business_services.hiring.hiring_service import HiringService
+from src.business_services.hiring.tool_access_service import ToolAccessService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.configs.app_settings import AppSettings
 from src.engine.hiring.agent_rules import SkillsMissingError
 from src.engine.hiring.manifest_rules import ManifestRefusedError
 from src.engine.ledger.idempotency_key import idempotency_key
 from src.infra_services.paperclip_service import PaperclipError
-from src.models.hiring_models import HireReport
+from src.models.hiring_models import HireReport, LoadedManifest, ToolAccessReport
 from src.models.ledger_models import LedgerEntryDraft, LedgerEntryType, VersionStamp
-from src.models.workflow_models import ProgrammeInput, ProgrammeTriggerRecord, RecordedTrigger
+from src.engine.hiring.tool_access_rules import ToolMissingError
+from src.models.workflow_models import (
+    HireStepRequest,
+    ProgrammeInput,
+    ProgrammeTriggerRecord,
+    RecordedTrigger,
+)
+
+_HIRE_ERRORS = (
+    ManifestRefusedError,
+    SkillsMissingError,
+    ToolMissingError,
+    PaperclipError,
+    LookupError,
+)
 
 
 class HireFailedError(RuntimeError):
@@ -29,11 +44,13 @@ class ProgrammeHireService(BaseBusinessService):
         self,
         manifests: HiringManifestService,
         hiring: HiringService,
+        tools: ToolAccessService,
         ledger: LedgerService,
     ) -> None:
         super().__init__()
         self._manifests = manifests
         self._hiring = hiring
+        self._tools = tools
         self._ledger = ledger
         self._release = AppSettings.get_instance().release
 
@@ -55,11 +72,23 @@ class ProgrammeHireService(BaseBusinessService):
         )
         return RecordedTrigger(entry=await self._ledger.record(draft))
 
+    def _manifest(self, programme: ProgrammeInput, manifest_hash: str | None) -> LoadedManifest:
+        loaded = self._manifests.load()
+        if loaded.manifest.pin != programme.pin:
+            raise HireFailedError(f"the manifest is for {loaded.manifest.pin}")
+        if manifest_hash is not None and loaded.manifest_hash != manifest_hash:
+            raise HireFailedError("the manifest changed during the hire: hire again")
+        return loaded
+
     async def hire_agents(self, programme: ProgrammeInput) -> HireReport:
         try:
-            loaded = self._manifests.load()
-            if loaded.manifest.pin != programme.pin:
-                raise HireFailedError(f"the manifest is for {loaded.manifest.pin}")
-            return await self._hiring.hire_agents(loaded)
-        except (ManifestRefusedError, SkillsMissingError, PaperclipError, LookupError) as error:
+            return await self._hiring.hire_agents(self._manifest(programme, None))
+        except _HIRE_ERRORS as error:
+            raise HireFailedError(f"{type(error).__name__}: {error}") from error
+
+    async def set_tool_access(self, request: HireStepRequest) -> ToolAccessReport:
+        try:
+            loaded = self._manifest(request.programme, request.manifest_hash)
+            return await self._tools.register(loaded, request.agent_ids)
+        except _HIRE_ERRORS as error:
             raise HireFailedError(f"{type(error).__name__}: {error}") from error

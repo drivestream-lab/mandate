@@ -193,6 +193,8 @@ class InstructionsFile(PaperclipModel):
 class ToolInstall(PaperclipModel):
     id: str
     connection_id: str
+    target_type: str
+    target_id: str
 
 
 class ToolConnection(PaperclipModel):
@@ -202,6 +204,46 @@ class ToolConnection(PaperclipModel):
     status: str
     enabled: bool
     transport: str | None = None
+    config: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+
+
+class CatalogEntry(PaperclipModel):
+    id: str
+    tool_name: str
+    status: str
+    is_read_only: bool
+    is_write: bool
+    is_destructive: bool
+    risk_level: str
+
+
+class ConnectResult(PaperclipModel):
+    connection_id: str
+    catalog: list[CatalogEntry]
+
+
+class ToolPolicy(PaperclipModel):
+    id: str
+    name: str
+    policy_type: str
+    enabled: bool
+    priority: int
+    selectors: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    conditions: dict[str, JsonValue] | None = None
+
+
+class AllowedTool(PaperclipModel):
+    id: str
+    connection_id: str
+    tool_name: str
+
+
+class EffectiveTools(PaperclipModel):
+    """An agent's effective tool access: what its runs actually get (never the access preview)."""
+
+    agent_id: str
+    profiles: list["ToolProfile"]
+    allowed_tools: list[AllowedTool]
 
 
 class ToolProfileEntry(PaperclipModel):
@@ -223,6 +265,7 @@ class ToolProfileBinding(PaperclipModel):
 class ToolProfile(PaperclipModel):
     id: str
     company_id: str
+    profile_key: str
     name: str
     status: str
     default_action: str

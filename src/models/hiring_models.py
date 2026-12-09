@@ -199,3 +199,12 @@ class HireReport(BaseModel):
     company_id: str
     manifest_hash: str
     agents: tuple[HiredAgent, ...]
+
+
+class ToolAccessReport(BaseModel):
+    """Mandate's connections after the hire, and what it had to set or put back (HIR-03)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    connections: dict[ConnectionKeyType, str] = Field(description="Connection id by key")
+    changes: tuple[str, ...]

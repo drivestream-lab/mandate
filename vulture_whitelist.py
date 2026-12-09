@@ -38,6 +38,7 @@ _.accepted_risks
 _.acpx_agent
 _.acpx_permission_mode
 _.adapter_type
+_.allowed_tools
 _.answers
 _.api_version
 _.ask
@@ -66,6 +67,7 @@ _.dispatch
 _.drop
 _.drop_at
 _.effect
+_.effective_tools
 _.enabled
 _.entries_checked
 _.error_code
@@ -79,6 +81,7 @@ _.hires
 _.hiring_manifest_hash
 _.identifier
 _.is_entry_file
+_.is_read_only
 _.issue_prefix
 _.issue_runs
 _.judge
@@ -108,6 +111,7 @@ _.profile
 _.provider
 _.reason
 _.reports_to
+_.risk_level
 _.role
 _.roles
 _.root_issue_id
