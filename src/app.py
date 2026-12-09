@@ -13,6 +13,7 @@ from src.api.mcp.connector_guard import ConnectorGuard
 from src.api.mcp.mcp_server import build_mcp_server
 from src.api.v1.operator_router import router as operator_router
 from src.business_services.github_front.github_front_service import GitHubFrontService
+from src.business_services.handoff.ask_service import AskService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.configs.mcp_settings import McpSettings
 from src.di.dependency_container import (
@@ -59,7 +60,9 @@ def create_app() -> FastAPI:
     setup_logging()
     configure_container()
     mcp_settings = McpSettings.get_instance()
-    mcp_server = build_mcp_server(provide_service(HandoffService), mcp_settings)
+    mcp_server = build_mcp_server(
+        provide_service(HandoffService), provide_service(AskService), mcp_settings
+    )
     mcp_app = mcp_server.streamable_http_app()
     mcp_app.router.routes.insert(0, github_front_route(provide_service(GitHubFrontService)))
     app = FastAPI(title="Mandate", lifespan=_lifespan(mcp_server), docs_url=None, redoc_url=None)

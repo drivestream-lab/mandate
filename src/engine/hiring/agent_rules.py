@@ -84,7 +84,7 @@ def wanted_agent(
             "stance": spec.stance.value,
         },
         skill_keys=tuple(sorted(skill_keys[skill] for skill in spec.skills)),
-        can_assign_tasks=spec.asks,
+        can_assign_tasks=False,
     )
 
 

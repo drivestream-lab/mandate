@@ -86,7 +86,7 @@ def test_a_matching_agent_has_no_changes_and_drift_is_named(manifest: HiringMani
         manifest, "prog", "product-manager", "sup", {"write-outline": "k1", "write-prd": "k2"}
     )
     assert wanted.skill_keys == ("k1", "k2")
-    assert wanted.can_assign_tasks is True
+    assert wanted.can_assign_tasks is False
     assert list(agent_changes(_live(manifest), wanted)) == []
     drifted = _live(
         manifest,

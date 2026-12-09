@@ -40,9 +40,9 @@ async def test_the_programme_is_hired_from_the_manifest() -> None:
             assert agent.adapter_config["model"] == spec.model
             superior = spec.reports_to
             assert agent.reports_to == (None if superior is None else by_persona[superior].agent_id)
-            assert agent.permissions.can_assign_tasks is spec.asks
+            assert not agent.permissions.can_assign_tasks, "askers ask through ask (G3-07)"
             interactions = await paperclip.interaction_permissions(agent.id)
-            assert interactions.effective.can_assign_tasks_to_agents is spec.asks
+            assert not interactions.effective.can_assign_tasks_to_agents
             skills = (await paperclip.agent_skills(agent.id)).desired_skills
             assert sorted(k.rsplit("/", 1)[1] for k in skills) == sorted(spec.skills)
             held = await paperclip.instructions_file(agent.id, ENTRY_FILE)

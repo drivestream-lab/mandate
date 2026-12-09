@@ -50,7 +50,7 @@ def test_the_rc7_manifest_loads_and_fits_its_pin(loaded: LoadedManifest, pin: Pi
     personas = loaded.manifest.personas
     assert len(personas) == 10
     assert personas["product-manager"].skills == ("write-outline", "write-prd")
-    assert personas["product-manager"].tools.mandate == ("handoff",)
+    assert personas["product-manager"].tools.mandate == ("handoff", "ask")
     assert personas["delivery-coordinator"].reports_to is None
     assert {p.model for p in personas.values()} == {"claude-haiku-5-5"}
     assert {ConnectionKeyType.MANDATE.value, ConnectionKeyType.GITHUB_READ.value} == {
@@ -92,6 +92,8 @@ def _edited(edit: str, value: object) -> str:
         ("delivery-coordinator.reports_to", "engineer", "cycle"),
         ("engineer.tools", {"mandate": ["merge_everything"]}, "not a Mandate tool"),
         ("engineer.unknown_key", True, "Extra inputs"),
+        ("engineer.tools", {"mandate": ["handoff"]}, "holds the ask tool"),
+        ("architect.tools", {"mandate": ["ask"]}, "holds the ask tool"),
     ],
 )
 def test_a_persona_that_does_not_hold_together_is_refused(

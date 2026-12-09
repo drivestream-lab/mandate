@@ -18,7 +18,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | HND-02 | G4 | not started | |
 | HND-03 | G4 | not started | |
 | HND-04 | G4 | not started | |
-| HND-05 | G4 | not started | |
+| HND-05 | G4 | implemented | G3-07 (part): tests/unit/test_ask_question.py; tests/integration/native/test_nested_ask.py (run on 3190 with an agent run, 9 Dec 2026: the product-manager, with no assign rights, asked the head-of-product at depth 4 and blocked its step; question-asked recorded). G4 adds the owner by decision kind and the recorded answer |
 | RTE-01 | G2 | unit-tested | G2-07: tests/unit/test_pin_reader.py |
 | RTE-02 | G4 | not started | |
 | RTE-03 | G4 | not started | |

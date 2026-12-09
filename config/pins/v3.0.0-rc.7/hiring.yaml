@@ -17,7 +17,8 @@ runtime:
   acpx_permission_mode: approve-all
 team_practice: personas/team-practice.md
 shared_overrides: [overrides/shared.md]
-# Superiors first. `asks`: the persona's skills ask questions or confirmations of an owner.
+# Superiors first. `asks`: the persona's skills ask questions or confirmations of an owner, through
+# Mandate's `ask` tool; no persona holds the right to assign tasks (G3-07 proof, 9 Dec 2026).
 personas:
   delivery-coordinator:
     title: Delivery Coordinator
@@ -63,7 +64,7 @@ personas:
     budget_monthly_cents: 2000
     skills: [write-outline, write-prd]
     asks: true
-    tools: {mandate: [handoff], github_reads: true}
+    tools: {mandate: [handoff, ask], github_reads: true}
     persona_file: personas/product-manager.md
   product-reviewer:
     title: Product Reviewer
@@ -75,7 +76,7 @@ personas:
     budget_monthly_cents: 2000
     skills: [run-readiness]
     asks: true
-    tools: {mandate: [handoff]}
+    tools: {mandate: [handoff, ask]}
     persona_file: personas/product-reviewer.md
   architect:
     title: Architect
@@ -112,7 +113,7 @@ personas:
     budget_monthly_cents: 2000
     skills: [ground-prd, write-spec]
     asks: true
-    tools: {mandate: [handoff], github_reads: true}
+    tools: {mandate: [handoff, ask], github_reads: true}
     persona_file: personas/engineer.md
   quality-engineer:
     title: Quality Engineer
@@ -136,5 +137,5 @@ personas:
     budget_monthly_cents: 2000
     skills: [review-spec]
     asks: true
-    tools: {mandate: [handoff], github_reads: true}
+    tools: {mandate: [handoff, ask], github_reads: true}
     persona_file: personas/spec-reviewer.md

@@ -108,6 +108,8 @@ class HiringManifest(BaseModel):
                 causes.append(f"{name} reports to {persona.reports_to}, who is not hired")
             if persona.model not in self.models:
                 causes.append(f"{name} names model {persona.model}, not one of {self.models}")
+            if persona.asks != ("ask" in persona.tools.mandate):
+                causes.append(f"{name} asks, so it holds the ask tool, and only then")
             if len(set(persona.skills)) != len(persona.skills):
                 causes.append(f"{name} lists a skill twice")
         tops = [name for name, persona in self.personas.items() if persona.reports_to is None]

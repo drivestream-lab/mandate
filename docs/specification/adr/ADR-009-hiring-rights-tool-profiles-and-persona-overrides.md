@@ -37,13 +37,13 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 
 Overrides are applied through Paperclip's instruction-bundle API with a base hash, so a concurrent edit is refused. Each applied override is recorded with the persona's hash before and after. The pin itself is never edited.
 
-**Settled (KD, 9 Dec 2026).** The hiring manifest is a YAML file per pin version in the `mandate` repo (`config/pins/v3.0.0-rc.7/hiring.yaml`), loaded at start-up. It belongs to the pin version, not to a programme, and programme overrides stay out of the meta repo. Askers drop `canAssignTasks` and `interactions.canAssignTasksToAgents` once the G3 proof shows `ask` covers them.
+**Settled (KD, 9 Dec 2026).** The hiring manifest is a YAML file per pin version in the `mandate` repo (`config/pins/v3.0.0-rc.7/hiring.yaml`), loaded at start-up. It belongs to the pin version, not to a programme, and programme overrides stay out of the meta repo. No persona holds `canAssignTasks` or `interactions.canAssignTasksToAgents`: the G3 proof (9 Dec 2026, `tests/integration/native/test_nested_ask.py`) showed an asker without them nests a question at depth 4 through `ask` and blocks its step on it. Askers hold the `ask` tool instead.
 
 ## Consequences
 
 - A persona change is a manifest change in a pull request, re-applied by the hiring workflow and recorded.
 - Readiness catches a widened or missing tool before a run does.
-- Risk 2 (askers holding wide assign rights) is tested in G3: with `ask`, askers may no longer need `canAssignTasks`. Until then the ledger flags any assignment outside the pin's roles.
+- Risk 2 (askers holding wide assign rights) is closed by the G3 proof: askers ask through `ask` and hold no assign rights.
 
 ## Out of scope
 

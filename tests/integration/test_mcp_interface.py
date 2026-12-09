@@ -1,6 +1,6 @@
 """Mandate's MCP interface in process (ADR-004): the connector guard, the declared tools with
 their annotations, and handoff answered through the initiative workflow. Settings from
-.env.verify; the connector token is a temporary file; nothing needs the database."""
+.env.verify; the connector token is a temporary file. ask is called live in the native suite."""
 
 import json
 import uuid
@@ -14,9 +14,11 @@ from pydantic import JsonValue, TypeAdapter
 
 from src.api.mcp.connector_guard import ConnectorGuard
 from src.api.mcp.mcp_server import build_mcp_server
+from src.business_services.handoff.ask_service import AskService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.configs.mcp_settings import McpSettings
 from src.models.tool_models import MANDATE_TOOLS, HandoffRefusalType, HandoffStatusType
+from tests._helpers.live_container import live_container
 from tests._helpers.live_handoff import live_handoff
 
 _TOKEN = "integration-connector-token"
@@ -38,8 +40,10 @@ async def mcp_client(
     token_file = tmp_path / "connector-token"
     token_file.write_text(f"{_TOKEN}\n", encoding="utf-8")
     monkeypatch.setenv("MCP_CONNECTOR_TOKEN_FILE", str(token_file))
-    async with live_handoff(tmp_path, monkeypatch) as temporal:
-        server = build_mcp_server(HandoffService(temporal), McpSettings.get_instance())
+    async with live_container() as container, live_handoff(tmp_path, monkeypatch) as temporal:
+        server = build_mcp_server(
+            HandoffService(temporal), container.get(AskService), McpSettings.get_instance()
+        )
         app = ConnectorGuard(server.streamable_http_app(), _TOKEN)
         async with server.session_manager.run():
             transport = httpx.ASGITransport(app=app)

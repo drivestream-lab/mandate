@@ -10,9 +10,17 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from starlette.requests import Request
 
+from src.business_services.handoff.ask_service import AskService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.configs.mcp_settings import McpSettings
-from src.models.tool_models import HANDOFF_TOOL, CallerContext, HandoffAnswer, ToolDeclaration
+from src.models.tool_models import (
+    ASK_TOOL,
+    HANDOFF_TOOL,
+    AskAnswer,
+    CallerContext,
+    HandoffAnswer,
+    ToolDeclaration,
+)
 
 CALLER_HEADER_PREFIX = "x-paperclip-"
 _CALLER_FIELDS = frozenset(CallerContext.model_fields)
@@ -46,12 +54,13 @@ def _headers(context: Context[ServerSession, object, Request]) -> dict[str, str]
     return {name.lower(): value for name, value in request.headers.items()}
 
 
-def build_mcp_server(handoff: HandoffService, settings: McpSettings) -> FastMCP:
+def build_mcp_server(handoff: HandoffService, ask: AskService, settings: McpSettings) -> FastMCP:
     server = FastMCP(
         "mandate",
         instructions=(
             "Mandate, the trust layer. Call `handoff` when your step is done; Mandate runs the "
-            "pin's check.py on the desk and answers accepted, refused with findings, or queued."
+            "pin's check.py on the desk and answers accepted, refused with findings, or queued. "
+            "Call `ask` to put a question to its owner; then block your issue on the question."
         ),
         stateless_http=True,
         json_response=True,
@@ -73,5 +82,20 @@ def build_mcp_server(handoff: HandoffService, settings: McpSettings) -> FastMCP:
     ) -> HandoffAnswer:
         return await handoff.handoff(caller_context(_headers(ctx)), initiative, step, handoff_path)
 
-    _ = handoff_tool  # registered by the decorator
+    @server.tool(
+        name=ASK_TOOL.name,
+        title=ASK_TOOL.title,
+        description=ASK_TOOL.description,
+        annotations=tool_annotations(ASK_TOOL),
+    )
+    async def ask_tool(
+        step: str,
+        owner: str,
+        question: str,
+        options: list[str],
+        ctx: Context[ServerSession, object, Request],
+    ) -> AskAnswer:
+        return await ask.ask(caller_context(_headers(ctx)), step, owner, question, options)
+
+    _ = (handoff_tool, ask_tool)  # registered by the decorator
     return server

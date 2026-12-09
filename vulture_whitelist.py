@@ -109,6 +109,8 @@ _.policy_version
 _.priority
 _.profile
 _.provider
+_.question_identifier
+_.question_issue_id
 _.reason
 _.reports_to
 _.risk_level

@@ -88,5 +88,47 @@ HANDOFF_TOOL = ToolDeclaration(
     gateway_policy=GatewayPolicyType.ALLOW,
 )
 
-MANDATE_TOOLS: tuple[ToolDeclaration, ...] = (HANDOFF_TOOL,)
+
+class AskStatusType(StrEnum):
+    ASKED = "asked"
+    REFUSED = "refused"
+
+
+class AskRefusalType(StrEnum):
+    NO_ASKING_STEP = "no-asking-step"
+    NOT_THE_ASSIGNEE = "not-the-assignee"
+    UNKNOWN_OWNER = "unknown-owner"
+
+
+class AskAnswer(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: AskStatusType
+    refusal: AskRefusalType | None = None
+    step: str
+    owner: str
+    question_issue_id: str | None = None
+    question_identifier: str | None = None
+    next_lines: list[str] = Field(default_factory=list[str])
+
+
+ASK_TOOL = ToolDeclaration(
+    name="ask",
+    title="Ask an owner a question through Mandate",
+    description=(
+        "Ask a question, or ask for a confirmation or a hold, of the owner whose decision it is. "
+        "Give your step (the workflow node you are running), the owner persona (for example "
+        "head-of-product), the full question body and the options. Mandate opens the question "
+        "as a child of the issue you are working, assigned to the owner, and answers "
+        "status=asked with the question's issue id; then block your issue on it and end the "
+        "turn. status=refused names why (not your issue, or an unknown owner)."
+    ),
+    read_only=False,
+    destructive=False,
+    idempotent=False,
+    open_world=False,
+    gateway_policy=GatewayPolicyType.ALLOW,
+)
+
+MANDATE_TOOLS: tuple[ToolDeclaration, ...] = (HANDOFF_TOOL, ASK_TOOL)
 """Every tool Mandate serves at /mcp; each carries its annotations and its gateway policy."""

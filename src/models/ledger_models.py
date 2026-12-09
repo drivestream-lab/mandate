@@ -20,6 +20,7 @@ class LedgerEntryType(StrEnum):
     PROFILE_DRIFT_REMOVED = "profile-drift-removed"
     MODEL_CHECKED = "model-checked"
     READINESS_RECORDED = "readiness-recorded"
+    QUESTION_ASKED = "question-asked"
 
 
 class VersionStamp(BaseModel):
