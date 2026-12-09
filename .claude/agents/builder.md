@@ -44,7 +44,7 @@ The pre-commit hook runs `make check` and `make test` on every commit; a commit 
 
 ## Hand over to the verifier
 
-Report the worktree path, the branch, the head sha and the commands you ran with their results. The verifier (`nikd10x`) clones your branch from your local worktree into a scratch directory and runs `make check`, `make test`, `make deploy` and `make verify`. Fix what it reports and commit again locally, until verify passes. Never rewrite a commit the verifier has already cloned; add a new one.
+Report the worktree path, the branch, the head sha and the commands you ran with their results. The verifier (`nikd10x`) works in your worktree path, checks the tree is clean and HEAD is your sha, and runs `make check`, `make test`, `make deploy` and `make verify`. Fix what it reports and commit again locally, until verify passes. Leave the worktree clean when you hand over (everything committed, no stray files), and do not touch it while the verifier runs. Never rewrite a commit the verifier has checked; add a new one.
 
 ## Push and open the PR, only after verify passes
 
@@ -52,4 +52,4 @@ Report the worktree path, the branch, the head sha and the commands you ran with
 env -u GITHUB_TOKEN -u GH_TOKEN git push -u origin HEAD
 env -u GITHUB_TOKEN -u GH_TOKEN gh pr create --base develop --head <branch> --title "<task id>: <short title>" --body-file <file>
 ```
-The body uses `.github/pull_request_template.md`: initiative `INIT-MANDATE-001`, task id, spec paths, the verify command, the verifier's result, and any protected paths touched (`CLAUDE.md`, `.claude/agents/`, `.cursor/rules`, `.gitmodules`, `docs/specification/product/`, `Makefile`, `[tool.*]` in `pyproject.toml`, `.importlinter`, `.pre-commit-config.yaml`). The ruleset requires the pull request and the `ci` check. Never merge your own PR: the other user merges it.
+The body uses `.github/pull_request_template.md`: initiative `INIT-MANDATE-001`, task id, spec paths, the verify command, the verifier's result, and any protected paths touched (`CLAUDE.md`, `.claude/agents/`, `.cursor/rules`, `.gitmodules`, `docs/specification/product/`, `Makefile`, `[tool.*]` in `pyproject.toml`, `.importlinter`, `.pre-commit-config.yaml`). The other user merges once the `ci` check is green; there are no branch rules while building. Never merge your own PR: the other user merges it.
