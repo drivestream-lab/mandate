@@ -16,7 +16,8 @@ Legend: `[x]` done, `[ ]` to do, `[~]` in progress.
 | --- | --- | --- |
 | 0 | G-1 Clear the decks | Done |
 | 1 | G0 Proofs on rc.7 | Done (#98) |
-| 2 | G1 Documents | In review (#99) |
+| 2 | G1 Documents | Done (#99) |
+| 2b | G1b Simplify the PRDs | In review |
 | 3 | G2 Foundation | Not started |
 | 4 | G3 Hiring | Not started |
 | 5 | G4 Intake, handoff, ask and routing | Not started |
@@ -112,6 +113,17 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] prayog-skills: no path for a new candidate after promote
 
 - [x] **Exit:** KD signs off (#99; KD accepted every recommendation, 9 Dec 2026)
+
+## Phase 2b: G1b Simplify the PRDs
+
+KD, 9 Dec 2026: the product PRD predated the greenfield. Renumber from scratch, carry no past debt: no list of moved requirements and no map from old ids to new ones. Closes on `make check`, `make test` and KD's review.
+
+- [x] G1b-01 Rewrite the product PRD to Mandate's jobs: problem, actors, outcome, scope, success measures, and 35 requirements with acceptance, per component (`HIR`, `INT`, `HND`, `RTE`, `GTE`, `CEL`, `WCH`, `LED`, `OPS`); later waves one line each
+- [x] G1b-02 Re-point the engineering PRD to the new ids; seams, rules and decisions keep theirs
+- [x] G1b-03 Make `mandate-core.md` a short index
+- [x] G1b-04 Re-point the ADRs, the WorkManifest, this tracker, as-built (reset, all not started), `CLAUDE.md`, the builder role and the requirement coverage check to the new ids
+- [x] G1b-05 This section and its row in the phase table
+- [ ] **Exit:** KD signs off
 
 ## Phase 3: G2 Foundation
 
