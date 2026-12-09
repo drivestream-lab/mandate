@@ -10,7 +10,7 @@ In G0 the `handoff` tool ran `check.py` in the same turn (A4), and the forge com
 
 ## Decision
 
-**`ask` (`step`, `owner`, `question`, `options`).** Mandate creates the question or confirmation as a child of the asking step issue, assigned to the owner persona the pin names for that decision kind, and records who asked whom. The asking agent then blocks on it natively; Paperclip wakes it when the question is done. A confirmation or hold ("held, waiting on X") is an `ask` too (F2).
+**`ask` (`initiative`, `step`, `owner`, `question`, `options`).** Mandate creates the question or confirmation as a child of the asking step issue, assigned to the owner the pin names: `owner` is a decision kind of the contract (its owner role's owner-stance persona answers) or a persona that owns or decides; builders, judges and the coordinator are refused. Only the asking issue's assignee may ask, and only from inside the initiative's tree. Mandate creates the child with Paperclip's `blockParentUntilDone`, so each question joins the step's blockers, and records who asked whom. A step may ask several times: each answer lists every question the step still waits on, and the asker blocks on all of them natively; Paperclip wakes it when they are done. Asking an open question again returns it. A confirmation or hold ("held, waiting on X") is an `ask` too (F2).
 
 **`handoff` (`initiative`, `step`, `handoff path`)** is a Temporal Update on the initiative workflow (ADR-003). The workflow:
 

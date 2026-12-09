@@ -15,10 +15,10 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | INT-01 | G4 | live-verified | G4-01: tests/verify/test_operator_ingress_scenario.py (a brief through POST /api/v1/initiatives opens the root, the unassigned lane issue with its facts and write-outline for the product-manager; the same brief names the same initiative; stop cancels the tree; make verify with agent runs, 9 Dec 2026) |
 | INT-02 | G4 | live-verified | G4-01: tests/verify/test_operator_ingress_scenario.py (a brief through POST /api/v1/initiatives opens the root, the unassigned lane issue with its facts and write-outline for the product-manager; the same brief names the same initiative; stop cancels the tree; make verify with agent runs, 9 Dec 2026) |
 | HND-01 | G4 | not started | |
-| HND-02 | G4 | not started | |
+| HND-02 | G4 | implemented | G4-02 (ask): only the asking issue's assignee, inside the initiative's tree, to an owner the pin names (tests/unit/test_ask_question.py). Handoff and authorise entitlement follow in G4-03 and G4-04 |
 | HND-03 | G4 | not started | |
 | HND-04 | G4 | not started | |
-| HND-05 | G4 | implemented | G3-07 (part): tests/unit/test_ask_question.py; tests/integration/native/test_nested_ask.py (run on 3190 with an agent run, 9 Dec 2026: the product-manager, with no assign rights, asked the head-of-product at depth 4 and blocked its step; question-asked recorded). G4 adds the owner by decision kind and the recorded answer |
+| HND-05 | G4 | live-verified | G4-02: tests/unit/test_ask_question.py; tests/integration/native/test_nested_ask.py (run on 3190 with an agent run, 9 Dec 2026: the product-manager, with no assign rights, asked twice from a step at depth 3, once by decision kind `shape` (to the senior-product-manager) and once the head-of-product; Mandate added each question to the step's blockers and the step blocked on both; question-asked recorded under the initiative with root_issue_id and decision kind). Answers are recorded as question-answered (comment id and digest) when the asker next asks or hands off |
 | RTE-01 | G2 | live-verified | G2-07: tests/unit/test_pin_reader.py. G4-05a: the pin read at runtime from the vendored files and pin.lock, the hiring manifest checked against it at start (tests/unit/test_pin_at_start.py); a worker with a tampered pin file refuses to start (tests/integration/test_pin_at_start.py, run against the verify deployment's settings, 9 Dec 2026) |
 | RTE-02 | G4 | not started | |
 | RTE-03 | G4 | not started | |

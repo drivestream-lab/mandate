@@ -25,7 +25,6 @@ from src.business_services.hiring.hiring_service import HiringService
 from src.business_services.hiring.tool_access_service import ToolAccessService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.business_services.operator.operator_service import OperatorService
-from src.configs.programme_settings import ProgrammeSettings
 from src.infra_services.paperclip_service import PaperclipError, PaperclipService
 from src.infra_services.temporal_client_service import TemporalClientService
 from src.models.hiring_models import ConnectionKeyType
@@ -47,7 +46,8 @@ _STEP = (
     "and handoff_path `docs/outline/{initiative}.md`.\n"
     "2. Post one comment with the handoff answer's status field verbatim, as "
     "`handoff status: <status>`.\n"
-    "3. Call Mandate's `ask` tool with step `write-outline`, owner `head-of-product`, options "
+    "3. Call Mandate's `ask` tool with initiative `{initiative}`, step `write-outline`, owner "
+    "`head-of-product`, options "
     "`yes` and `no` and question `Native check {tag} A: approve me?`. It waits for a person's "
     "approval; do not retry it.\n"
     "4. When step 3 is decided, do not block this issue on the question, whatever the answer's "
@@ -103,12 +103,12 @@ async def _await_request(issue_id: str, marker: str) -> Json:
     raise AssertionError(f"no action request for {marker} within {_TIMEOUT_SECONDS} s")
 
 
-async def _await_questions(ledger: LedgerService, programme: str, issue_id: str) -> list[str]:
+async def _await_questions(ledger: LedgerService, initiative: str, issue_id: str) -> list[str]:
     deadline = time.monotonic() + 60
     while True:
         asked = [
             str(e.payload.get("gateway_session"))
-            for e in await ledger.programme_entries(programme)
+            for e in await ledger.entries(initiative)
             if e.entry_type is LedgerEntryType.QUESTION_ASKED
             and e.payload.get("asking_issue") == issue_id
         ]
@@ -142,7 +142,10 @@ async def test_a_paused_handoff_is_queued_and_ask_first_runs_only_on_approve() -
         assert paused.workflow.state is WorkflowStateType.PAUSED
 
         root = await paperclip.create_issue(
-            IssueDraft(title=f"mandate native gateway check {tag}", status=IssueStatusType.BACKLOG)
+            IssueDraft(
+                title=f"{initiative}: mandate native gateway check",
+                status=IssueStatusType.BACKLOG,
+            )
         )
         policy_id: str | None = None
         try:
@@ -183,8 +186,7 @@ async def test_a_paused_handoff_is_queued_and_ask_first_runs_only_on_approve() -
                 )
             assert approved.status_code == 200, f"{approved.status_code} {approved.text[:300]}"
             ledger = container.get(LedgerService)
-            programme = ProgrammeSettings.get_instance().name
-            asked = await _await_questions(ledger, programme, step.id)
+            asked = await _await_questions(ledger, initiative, step.id)
             assert asked == [f"approved-action:{_request_id(pending_a)}"], asked
 
             pending_b = await _await_request(step.id, f"{tag} B:")
@@ -197,7 +199,7 @@ async def test_a_paused_handoff_is_queued_and_ask_first_runs_only_on_approve() -
             await asyncio.sleep(_QUIET_SECONDS)
             questions = await paperclip.children(step.id)
             assert len(questions) == 1 and f"{tag} A:" in questions[0].title
-            assert await _await_questions(ledger, programme, step.id) == asked
+            assert await _await_questions(ledger, initiative, step.id) == asked
             with paperclip_client() as board:
                 assert _by_question(_requests(board, "rejected", step.id), f"{tag} B:")
 

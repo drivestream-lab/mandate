@@ -98,6 +98,7 @@ class AskRefusalType(StrEnum):
     NO_ASKING_STEP = "no-asking-step"
     NOT_THE_ASSIGNEE = "not-the-assignee"
     UNKNOWN_OWNER = "unknown-owner"
+    OUTSIDE_INITIATIVE = "outside-initiative"
 
 
 class AskAnswer(BaseModel):
@@ -105,8 +106,10 @@ class AskAnswer(BaseModel):
 
     status: AskStatusType
     refusal: AskRefusalType | None = None
+    initiative: str
     step: str
     owner: str
+    owner_persona: str | None = Field(default=None, description="Who the question went to")
     question_issue_id: str | None = None
     question_identifier: str | None = None
     next_lines: list[str] = Field(default_factory=list[str])
@@ -117,11 +120,14 @@ ASK_TOOL = ToolDeclaration(
     title="Ask an owner a question through Mandate",
     description=(
         "Ask a question, or ask for a confirmation or a hold, of the owner whose decision it is. "
-        "Give your step (the workflow node you are running), the owner persona (for example "
-        "head-of-product), the full question body and the options. Mandate opens the question "
-        "as a child of the issue you are working, assigned to the owner, and answers "
-        "status=asked with the question's issue id; then block your issue on it and end the "
-        "turn. status=refused names why (not your issue, or an unknown owner)."
+        "Give the initiative id, your step (the workflow node you are running), the owner (a "
+        "decision kind of the contract, for example shape or promote, or an owner persona, for "
+        "example head-of-product), the full question body and the options. Mandate opens the "
+        "question as a child of the issue you are working, assigned to the owner, and answers "
+        "status=asked with the question's issue id and every question your issue still waits "
+        "on; block your issue on all of them and end the turn. Asking the same open question "
+        "again returns it. status=refused names why (not your issue, outside the initiative, "
+        "or an owner that owns no decision)."
     ),
     read_only=False,
     destructive=False,

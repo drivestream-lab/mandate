@@ -105,6 +105,11 @@ class AgentRun(PaperclipModel):
     error_code: str | None = None
 
 
+class IssueRelation(PaperclipModel):
+    id: str
+    identifier: str | None = None
+
+
 class Issue(PaperclipModel):
     id: str
     company_id: str
@@ -115,6 +120,9 @@ class Issue(PaperclipModel):
     parent_id: str | None = None
     assignee_agent_id: str | None = None
     created_at: datetime
+    blocked_by: list[IssueRelation] = Field(
+        default_factory=list[IssueRelation], description="Read on one issue's GET only"
+    )
 
 
 class IssueDraft(PaperclipModel):
@@ -126,6 +134,9 @@ class IssueDraft(PaperclipModel):
     assignee_agent_id: str | None = None
     idempotency_key: str | None = Field(
         default=None, description="A top-level issue: Paperclip replays the first create"
+    )
+    block_parent_until_done: bool | None = Field(
+        default=None, description="A child: Paperclip adds it to the parent's blockers"
     )
 
 

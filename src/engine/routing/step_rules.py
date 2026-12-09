@@ -127,3 +127,18 @@ def step_body(
     if note:
         lines.extend(["", "## Note from Mandate", "", note])
     return "\n".join(lines)
+
+
+def decision_owner(pin: Pin, manifest: HiringManifest, kind: str) -> str:
+    """The persona that owns a decision kind: the owner stance hired for the kind's owner role."""
+    decision = pin.contract.decision_kinds.get(kind)
+    if decision is None:
+        raise PinRouteError(f"the contract has no decision kind {kind}")
+    owners = sorted(
+        name
+        for name, persona in manifest.personas.items()
+        if persona.stance is StanceType.OWNER and persona.contract_role == decision.owner
+    )
+    if len(owners) != 1:
+        raise PinRouteError(f"decision kind {kind} has {len(owners)} owner personas: {owners}")
+    return owners[0]

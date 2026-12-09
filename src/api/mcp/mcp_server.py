@@ -89,13 +89,16 @@ def build_mcp_server(handoff: HandoffService, ask: AskService, settings: McpSett
         annotations=tool_annotations(ASK_TOOL),
     )
     async def ask_tool(
+        initiative: str,
         step: str,
         owner: str,
         question: str,
         options: list[str],
         ctx: Context[ServerSession, object, Request],
     ) -> AskAnswer:
-        return await ask.ask(caller_context(_headers(ctx)), step, owner, question, options)
+        return await ask.ask(
+            caller_context(_headers(ctx)), initiative, step, owner, question, options
+        )
 
     _ = (handoff_tool, ask_tool)  # registered by the decorator
     return server

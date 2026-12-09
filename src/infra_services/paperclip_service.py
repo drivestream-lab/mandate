@@ -456,8 +456,8 @@ class PaperclipService(BaseInfraService):
     # Transport
 
     @staticmethod
-    def _draft_body(draft: IssueDraft) -> dict[str, str | None]:
-        body: dict[str, str | None] = draft.model_dump(
+    def _draft_body(draft: IssueDraft) -> dict[str, str | bool | None]:
+        body: dict[str, str | bool | None] = draft.model_dump(
             by_alias=True, mode="json", exclude_none=True
         )
         return body

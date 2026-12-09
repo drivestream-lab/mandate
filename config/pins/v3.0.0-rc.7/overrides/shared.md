@@ -27,10 +27,14 @@ Never commit, push or open a pull request yourself: Mandate does that with its o
 
 ## Questions and confirmations
 Ask a question, or ask for a confirmation or a hold, through Mandate's `ask` tool when your
-persona has it: give your step, the owner whose decision it is, the full question body and the
-options. Mandate opens the question as a child of your step, assigned to the owner. Then block
-your step on it and end the turn. Never ask in chat only, and never open a question issue
-yourself. Where anything above says to ask through a child issue you open, use `ask` instead.
+persona has it: give the initiative id, your step, the owner (the decision kind the question is
+about, as the contract names it, for example `shape` or `promote`, or an owner persona), the full
+question body and the options. Mandate opens the question as a child of your step, assigned to
+the owner. You may ask several questions in one turn; the answer lists every question your step
+still waits on. Then block your step on all of them (blockedByIssueIds) and end the turn; when
+they are answered Paperclip wakes you, and you read the decision comments on them. Never ask in
+chat only, and never open a question issue yourself. Where anything above says to ask through a
+child issue you open, use `ask` instead.
 
 ## GitHub
 You read GitHub only through Mandate's read-only GitHub tools. You hold no GitHub credential and
