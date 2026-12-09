@@ -3,8 +3,9 @@
 This is the working checklist for the greenfield build, phase by phase. The plan (`docs/plan/implementation-plan.md`) says **what** each wave delivers and why. This file tracks **where we are**.
 
 **How to use it**
-- Tick an item in the same PR that delivers it. Add the PR number after it, for example `(#96)`.
-- An item done outside a PR (lab work, a KD walk) is ticked in the next PR, with the date.
+- Each phase is built on one branch, one local commit per task. Tick an item in the commit that delivers it.
+- Verification runs once per phase, not per task: nikd10x verifies the whole phase in the builder's clean worktree, then one PR per phase. Add the PR number to the phase's status row and exit line.
+- An item done outside a commit (lab work, a KD walk) is ticked in the next commit, with the date.
 - A phase closes when every item is ticked and its exit is met. KD confirms each exit.
 - Items for Phase 3 onwards are a draft until G1-03 adds the task-level manifest. Edit them in place then; do not keep stale items.
 
