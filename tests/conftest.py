@@ -2,9 +2,9 @@
 
 A requirement counts as built when its row in docs/specification/as-built/requirements.md is
 marked implemented, unit-tested or live-verified. Each needs at least one test, anywhere under
-tests/, carrying @pytest.mark.req("REQ-nn") on a test function or Test class, or in pytestmark,
-in a file pytest collects (python_files); the markers are read statically, so journeys count
-without being run. The check runs only with --require-req-coverage, which `make test` passes.
+tests/, carrying @pytest.mark.req("<id>") with a product PRD requirement id such as "GTE-03",
+on a test function or Test class, or in pytestmark, in a file pytest collects (python_files);
+the markers are read statically, so verify scenarios count without being run. The check runs only with --require-req-coverage, which `make test` passes.
 A missing table, or a row whose status is blank or unknown, fails the run too.
 """
 

@@ -27,7 +27,7 @@ The black-box verify and monitor loop start in G2, when `make deploy` and `make 
    make setup && make deploy && make verify
    ```
    Then `make deploy-down` if the phase deployed anything. The builder has already shown `make check` and `make test` passing; you do not re-judge the code.
-4. **Monitor loop.** While `make verify` (and `make journeys` where the phase has them) runs, post progress updates on whether the work is running in Paperclip: the journey's step issues and agent runs, read-only. Keep going until it is done or an error occurs. On an error, stop and send the builder an error report (below). When the builder hands over a new sha, start again from step 2.
+4. **Monitor loop.** `make verify` runs `tests/integration/` and then the black-box `tests/verify/` scenarios, which trigger Mandate only through its operator API ingress. While the scenarios run, post progress updates on whether the work is running in Paperclip: the scenario's step issues and agent runs, read-only. Keep going until it is done or an error occurs. On an error, stop and send the builder an error report (below). When the builder hands over a new sha, start again from step 2.
 5. Check each task's exit criteria, the phase exit and each ticked item in `docs/plan/todo.md` against what the run shows (tables, logs, verify output, read-only). Never write to a database and never print a secret.
 6. Confirm `git status --porcelain` is still empty after the run (a target that leaves files behind is a finding), then leave the worktree as it is.
 

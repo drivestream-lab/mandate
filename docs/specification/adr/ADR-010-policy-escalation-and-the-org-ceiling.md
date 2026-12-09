@@ -16,7 +16,7 @@ In G0 a gateway `require_approval` tool raised an Action Request card; KD approv
 
 - refuses a ceiling tool call that does not carry an approval id, and records the id with the approver;
 - refuses a ceiling tool run under a standing trust rule, and at readiness and on each call checks that no trust rule covers a ceiling tool (D2);
-- bounds the wait with its own timer (D3); on expiry it escalates further and never treats silence as a yes (REQ-43).
+- bounds the wait with its own timer (D3); on expiry it escalates further and never treats silence as a yes (CEL-03).
 
 **What reaches the ceiling** (D20): the accept and extend choices on a capped loop, gate overrides, budget, an escalation no agent could resolve, and person-authorised actions.
 

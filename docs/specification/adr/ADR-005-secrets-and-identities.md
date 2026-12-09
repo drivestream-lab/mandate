@@ -17,7 +17,7 @@ Only Mandate's GitHub Apps may write to programme repos, and no agent may hold a
 | `mandate-test-2` | GitHub App, forge | Commits after accepted handoffs, person-authorised forge actions such as a revert, opening and updating pull requests (ADR-007) |
 | `mandate-test` | GitHub App, gate | The drop commit, the attestation review, gate labels, the `mandate/gate-decision` check and the merge (ADR-008) |
 | `mandate-test-3` | GitHub App, read | Fronting agents' GitHub reads through `github-mcp-server --read-only` (ADR-004); later review and verify reads |
-| `mandate-test-4` | GitHub App, held | Journeys that need an independent identity |
+| `mandate-test-4` | GitHub App, held | Verify scenarios that need an independent identity |
 | Mandate's Paperclip board key | Paperclip API key | Mandate's REST calls: the issue tree (it creates initiative and lane issues as the board, ADR-006), hiring, profiles, watchdogs, reading state |
 | Connector bearer tokens | Shared secret per connection | Paperclip's gateway calling `/mcp` and `/github/mcp`; caller headers are trusted only with a valid token |
 | GitHub webhook secret | Shared secret per App | Verifying GitHub event signatures (if webhooks are used, ADR-008) |

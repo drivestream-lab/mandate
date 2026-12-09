@@ -32,7 +32,9 @@ Inside the rule layers:
 
 **Enforcement.** import-linter contracts in `.importlinter` enforce the rules' layer contract (`api` to `business_services` to repository to schema) plus: `engine` imports no IO layer; only `workflows` imports `temporalio.workflow`; `workflows` imports only `engine` and `models`; `activities` imports only `business_services` and `models`; only `infra_services` imports the Paperclip, GitHub, Temporal client, LiteLLM and subprocess libraries. pyright strict, Black, Ruff and the contracts run in `make check` from the first commit of G2.
 
-**Purpose names.** Modules, files, functions, tests, fixtures, scripts and branches are named for what they do. Serial ids (REQ, J, CTR, ER, AD, PL, D, C, task ids) appear in code only as `@pytest.mark.req("REQ-nn")` markers, which the coverage check reads.
+**Tests layout** (KD, 9 Dec 2026). `tests/` has three folders: `tests/unit/` (pure rules, properties and simulation, run by `make test`), `tests/integration/` (each seam live, run by `make verify`) and `tests/verify/` (black-box scenarios that drive the deployed Mandate only through the operator API ingress and never import `src/`, run by `make verify` after the integration tests). There is no `tests/journeys/`, `tests/properties/` or `tests/simulation/`. Shared test helpers live in `tests/_helpers/`.
+
+**Purpose names.** Modules, files, functions, tests, fixtures, scripts and branches are named for what they do. Serial ids (requirement ids such as `HIR-01`, CTR, ER, AD, PL, D, C, task ids) appear in code only as `@pytest.mark.req("HIR-01")` markers carrying a product PRD requirement id, which the coverage check reads.
 
 **How the rules map.**
 
@@ -57,5 +59,5 @@ Inside the rule layers:
 
 ## Out of scope
 
-- Repos and branches (ADR-006); the database (ADR-011); test layers (ADR-012).
+- Repos and branches (ADR-006); the database (ADR-011); what each test folder proves (ADR-012).
 - Any change to `python-services-rules`; none is needed.

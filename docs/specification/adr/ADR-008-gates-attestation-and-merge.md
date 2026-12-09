@@ -36,7 +36,7 @@ Nothing is pushed between the attestation and the merge. Every step is written t
 
 **After the merge** the router opens the next lane (`spec-lane` after `prd`) and closes the finished one (ADR-006).
 
-**The required check on programme repos** (KD, 9 Dec 2026). From G5 the sandbox repos carry the pin's `mandate` ruleset, which requires `mandate/gate-decision`, so a journey proves that a merge without the check is refused. Mandate's own repos stay without branch rules until KD decides after the lane walks.
+**The required check on programme repos** (KD, 9 Dec 2026). From G5 the sandbox repos carry the pin's `mandate` ruleset, which requires `mandate/gate-decision`, so a verify scenario proves that a merge without the check is refused. Mandate's own repos stay without branch rules until KD decides after the lane walks.
 
 **Seeing a push or a person's review** (KD, 9 Dec 2026). A durable timer per open gate visit reads the pull request's head and reviews. Only Mandate's Apps push to initiative branches, so a foreign push is rare. Webhook ingress comes later, when GitHub can reach an endpoint.
 

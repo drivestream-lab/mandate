@@ -8,7 +8,9 @@ from pathlib import Path
 NOT_BUILT_STATUS = "not started"
 BUILT_STATUSES = frozenset({"implemented", "unit-tested", "live-verified"})
 DEFAULT_TEST_FILE_PATTERNS = ("test_*.py", "*_test.py")
-_REQUIREMENT_ID = re.compile(r"REQ-\d+")
+# One prefix per component, as in the product PRD (section 6): C1 to C9.
+_REQUIREMENT_PREFIXES = ("HIR", "INT", "HND", "RTE", "GTE", "CEL", "WCH", "LED", "OPS")
+_REQUIREMENT_ID = re.compile(rf"(?:{'|'.join(_REQUIREMENT_PREFIXES)})-\d{{2}}")
 _MARKER_ARGUMENT_COUNT = 1
 
 
@@ -27,7 +29,7 @@ def built_requirements(as_built_table: str) -> list[str]:
         cells = [cell.strip() for cell in stripped.strip("|").split("|")]
         requirement = cells[0]
         if not _REQUIREMENT_ID.fullmatch(requirement):
-            if "REQ-" in requirement:
+            if _REQUIREMENT_ID.search(requirement):
                 raise ValueError(f"unparseable requirement row: {line!r}")
             continue
         status = cells[2] if len(cells) >= 3 else ""
@@ -44,7 +46,7 @@ def requirements_without_test(as_built_table: str, tested: set[str]) -> list[str
 
 
 def _marker_requirement(node: ast.expr) -> str | None:
-    """The id in a pytest.mark.req("REQ-nn") call, else None."""
+    """The id in a pytest.mark.req("<id>") call, else None."""
     if not isinstance(node, ast.Call) or len(node.args) != _MARKER_ARGUMENT_COUNT:
         return None
     func = node.func
@@ -105,7 +107,7 @@ def requirements_with_marker(
 ) -> set[str]:
     """Requirement ids marked on tests pytest would collect under tests_root.
 
-    A static scan, so journeys and other suites count without being run. Only files matching
+    A static scan, so integration tests and verify scenarios count without being run. Only files matching
     pytest's python_files patterns count, and only markers pytest applies: decorators of
     test* functions and Test* classes, and pytestmark assignments.
     """
