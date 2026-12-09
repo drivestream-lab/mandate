@@ -11,7 +11,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | HIR-03 | G3 | implemented | G3-04: tests/unit/test_tool_access_rules.py; tests/integration/hiring/test_tool_access.py (run on 3190, 9 Dec 2026: every agent's effective tools are exactly its role's; an explicit policy per Mandate tool) |
 | HIR-04 | G3 | implemented | G2-10, G3-04: tests/integration/test_github_front.py; tests/integration/hiring/test_tool_access.py (the GitHub connection holds read tools only, and a block policy refuses every write) |
 | HIR-05 | G3 | implemented | G3-05: tests/unit/test_profile_rules.py; tests/integration/hiring/test_profile_checks.py (run on 3190, 9 Dec 2026: a foreign profile bound to the coordinator found in its effective profile, unbound and recorded) |
-| HIR-06 | G3 | implemented | G3-06: tests/unit/test_app_check_rules.py; tests/integration/hiring/test_readiness.py (run on 3190 with agent runs, 9 Dec 2026: a model-check run succeeded for each of the ten agents; the four Apps installed on both sandbox repos with their roles' permissions; a passed check is kept in the ledger). G3-08 adds the scenario |
+| HIR-06 | G3 | implemented | G3-06: tests/unit/test_app_check_rules.py; tests/integration/hiring/test_readiness.py (run on 3190 with agent runs, 9 Dec 2026: a model-check run succeeded for each of the ten agents; the four Apps installed on both sandbox repos with their roles' permissions; a passed check is kept in the ledger). G3-08: tests/verify/hiring/test_hiring_scenario.py (black box through the ingress, judged by the API and Paperclip; passed on 3190, 9 Dec 2026) |
 | INT-01 | G4 | not started | |
 | INT-02 | G4 | not started | |
 | HND-01 | G4 | not started | |
