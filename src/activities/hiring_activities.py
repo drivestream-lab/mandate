@@ -9,12 +9,18 @@ from src.business_services.hiring.programme_hire_service import (
     HireFailedError,
     ProgrammeHireService,
 )
-from src.models.hiring_models import HireReport, ProfileCheckReport, ToolAccessReport
+from src.models.hiring_models import (
+    HireReport,
+    ProfileCheckReport,
+    ReadinessReport,
+    ToolAccessReport,
+)
 from src.models.workflow_models import (
     ActivityNameType,
     HireStepRequest,
     ProgrammeInput,
     ProgrammeTriggerRecord,
+    ReadinessRecord,
     RecordedTrigger,
 )
 
@@ -48,3 +54,14 @@ class HiringActivities:
             return await self._hire.check_profiles(request)
         except HireFailedError as error:
             raise ApplicationError(str(error), type="HireFailed", non_retryable=True) from error
+
+    @activity.defn(name=ActivityNameType.CHECK_READINESS.value)
+    async def check_readiness(self, request: HireStepRequest) -> ReadinessReport:
+        try:
+            return await self._hire.check_readiness(request)
+        except HireFailedError as error:
+            raise ApplicationError(str(error), type="HireFailed", non_retryable=True) from error
+
+    @activity.defn(name=ActivityNameType.RECORD_READINESS.value)
+    async def record_readiness(self, record: ReadinessRecord) -> RecordedTrigger:
+        return await self._hire.record_readiness(record)

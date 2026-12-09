@@ -8,7 +8,12 @@ from injector import Injector
 
 from src.activities.handoff_activities import HandoffActivities
 from src.activities.hiring_activities import HiringActivities
-from src.models.hiring_models import HireReport, ProfileCheckReport, ToolAccessReport
+from src.models.hiring_models import (
+    HireReport,
+    ProfileCheckReport,
+    ReadinessReport,
+    ToolAccessReport,
+)
 from src.activities.operator_activities import OperatorActivities
 from src.models.desk_models import CheckRun
 from src.models.workflow_models import (
@@ -16,6 +21,7 @@ from src.models.workflow_models import (
     HireStepRequest,
     ProgrammeInput,
     ProgrammeTriggerRecord,
+    ReadinessRecord,
     RecordedTrigger,
     StepCheckRequest,
     TriggerRecord,
@@ -28,6 +34,8 @@ type ActivityHandler = (
     | Callable[[ProgrammeInput], Awaitable[HireReport]]
     | Callable[[HireStepRequest], Awaitable[ToolAccessReport]]
     | Callable[[HireStepRequest], Awaitable[ProfileCheckReport]]
+    | Callable[[HireStepRequest], Awaitable[ReadinessReport]]
+    | Callable[[ReadinessRecord], Awaitable[RecordedTrigger]]
 )
 
 
@@ -42,4 +50,6 @@ def activity_handlers(container: Injector) -> dict[ActivityNameType, ActivityHan
         ActivityNameType.HIRE_AGENTS: hiring.hire_agents,
         ActivityNameType.SET_TOOL_ACCESS: hiring.set_tool_access,
         ActivityNameType.CHECK_PROFILES: hiring.check_profiles,
+        ActivityNameType.CHECK_READINESS: hiring.check_readiness,
+        ActivityNameType.RECORD_READINESS: hiring.record_readiness,
     }

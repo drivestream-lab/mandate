@@ -3,7 +3,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 class GitHubAppRoleType(StrEnum):
@@ -20,6 +20,7 @@ class GitHubModel(BaseModel):
 class InstallationToken(GitHubModel):
     token: SecretStr
     expires_at: datetime
+    permissions: dict[str, str] = Field(default_factory=dict[str, str])
 
 
 class Repository(GitHubModel):

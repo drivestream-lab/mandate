@@ -154,7 +154,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [x] G3-03 Company, agents, skills and rights, started by the hire trigger (HIR-01, OPS-03; the company is the configured one, not created: ADR-009 updated)
 - [x] G3-04 Connections, tool profiles and policies (HIR-03, HIR-04)
 - [x] G3-05 Effective-profile checks and drift (HIR-05, CEL-02: a trust rule on a ceiling tool fails readiness)
-- [ ] G3-06 Model check, App installation check and readiness (HIR-06)
+- [x] G3-06 Model check, App installation check and readiness (HIR-06)
 - [ ] G3-07 Askers without assign rights
 - [ ] G3-08 Verify scenario: a fresh programme hired and ready (HIR-06)
 - [ ] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the ephemeral stack; KD sees it on 3190

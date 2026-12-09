@@ -17,6 +17,8 @@ class ActivityNameType(StrEnum):
     HIRE_AGENTS = "hire_agents"
     SET_TOOL_ACCESS = "set_tool_access"
     CHECK_PROFILES = "check_profiles"
+    CHECK_READINESS = "check_readiness"
+    RECORD_READINESS = "record_readiness"
 
 
 class WorkflowStateType(StrEnum):
@@ -150,3 +152,14 @@ class HireStepRequest(WorkflowModel):
     connections: dict[str, str] = Field(
         default_factory=dict[str, str], description="Mandate's connection id by key, once set"
     )
+
+
+class ReadinessRecord(WorkflowModel):
+    """The end of a hire, recorded in the ledger: ready or not, and every cause (HIR-06)."""
+
+    programme: ProgrammeInput
+    hire: int = Field(ge=1, description="The hire's number in the programme workflow")
+    run_id: str = Field(min_length=1, description="The programme workflow run's id")
+    manifest_hash: str | None
+    ready: bool
+    causes: list[str]

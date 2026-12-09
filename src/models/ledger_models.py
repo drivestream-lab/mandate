@@ -18,6 +18,8 @@ class LedgerEntryType(StrEnum):
     AGENT_HIRED = "agent-hired"
     TOOL_ACCESS_SET = "tool-access-set"
     PROFILE_DRIFT_REMOVED = "profile-drift-removed"
+    MODEL_CHECKED = "model-checked"
+    READINESS_RECORDED = "readiness-recorded"
 
 
 class VersionStamp(BaseModel):

@@ -21,6 +21,7 @@ def test_extra_tools_on_any_connection_and_missing_ones_are_named() -> None:
     assert profile_drift(wanted, []).missing == (("m", "handoff"),)
 
 
+@pytest.mark.req("CEL-02")
 def test_a_trust_rule_on_a_ceiling_tool_is_found() -> None:
     rules = [
         TrustRule(id="r1", company_id="c", selectors={"catalogEntryId": "ceiling"}),

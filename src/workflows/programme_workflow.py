@@ -13,7 +13,12 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, ApplicationError
 
-from src.models.hiring_models import HireReport, ProfileCheckReport, ToolAccessReport
+from src.models.hiring_models import (
+    HireReport,
+    ProfileCheckReport,
+    ReadinessReport,
+    ToolAccessReport,
+)
 from src.models.workflow_models import (
     ActivityNameType,
     HireStepRequest,
@@ -22,6 +27,7 @@ from src.models.workflow_models import (
     ProgrammeReadiness,
     ProgrammeTrigger,
     ProgrammeTriggerRecord,
+    ReadinessRecord,
     ReadinessStateType,
     RecordedTrigger,
 )
@@ -30,8 +36,10 @@ PROGRAMME_PATCHES: tuple[str, ...] = ()
 
 _RECORD_TIMEOUT = timedelta(seconds=30)
 _HIRE_TIMEOUT = timedelta(minutes=10)
+_READINESS_TIMEOUT = timedelta(minutes=20)
+"""The test-opens wait on real agent runs (HiringSettings.model_check_timeout_seconds)."""
 _RETRY = RetryPolicy(maximum_attempts=3)
-_STEPS = ("agents", "tool-access", "profiles")
+_STEPS = ("agents", "tool-access", "profiles", "readiness")
 """The hire's steps, in order; the readiness names the one that failed."""
 
 
@@ -54,8 +62,23 @@ class ProgrammeWorkflow:
             self._pending = 0
             self._state = ReadinessStateType.HIRING
             self._steps = []
-            self._state = await self._hire()
+            state = await self._hire()
             self._hires += 1
+            await workflow.execute_activity(
+                ActivityNameType.RECORD_READINESS.value,
+                ReadinessRecord(
+                    programme=self._input,
+                    hire=self._hires,
+                    run_id=workflow.info().run_id,
+                    manifest_hash=self._manifest_hash,
+                    ready=state is ReadinessStateType.READY,
+                    causes=[f"{s.step}: {s.detail}" for s in self._steps if not s.passed],
+                ),
+                result_type=RecordedTrigger,
+                start_to_close_timeout=_RECORD_TIMEOUT,
+                retry_policy=_RETRY,
+            )
+            self._state = state
 
     async def _hire(self) -> ReadinessStateType:
         """The hire's steps in order; the first that fails ends the hire not ready, with its cause."""
@@ -101,12 +124,27 @@ class ProgrammeWorkflow:
             self._passed(
                 "profiles", f"every effective profile as declared ({len(profiles.removed)} removed)"
             )
+            readiness = await workflow.execute_activity(
+                ActivityNameType.CHECK_READINESS.value,
+                request,
+                result_type=ReadinessReport,
+                start_to_close_timeout=_READINESS_TIMEOUT,
+                retry_policy=_RETRY,
+            )
         except ActivityError as error:
             self._steps.append(
                 HireStepResult(step=self._next_step(), passed=False, detail=_cause(error))
             )
             return ReadinessStateType.NOT_READY
-        return ReadinessStateType.NOT_READY
+        ready = True
+        for step, checks in (("models", readiness.models), ("apps", readiness.apps)):
+            failed = [f"{c.subject}: {c.detail}" for c in checks if not c.passed]
+            if failed:
+                self._failed(step, "; ".join(failed))
+                ready = False
+            else:
+                self._passed(step, f"{len(checks)} checked")
+        return ReadinessStateType.READY if ready else ReadinessStateType.NOT_READY
 
     def _failed(self, step: str, detail: str) -> None:
         self._steps.append(HireStepResult(step=step, passed=False, detail=detail[:2000]))

@@ -11,6 +11,7 @@ from src.business_services.hiring.programme_hire_service import ProgrammeHireSer
 from src.business_services.hiring.programme_service import ProgrammeService
 from src.business_services.hiring.tool_access_service import ToolAccessService
 from src.business_services.hiring.profile_check_service import ProfileCheckService
+from src.business_services.hiring.readiness_service import ReadinessService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
@@ -34,3 +35,4 @@ class BusinessServicesModule(Module):
         binder.bind(ProgrammeService, scope=singleton)
         binder.bind(ToolAccessService, scope=singleton)
         binder.bind(ProfileCheckService, scope=singleton)
+        binder.bind(ReadinessService, scope=singleton)

@@ -224,3 +224,24 @@ class ProfileCheckReport(BaseModel):
 
     removed: tuple[str, ...] = Field(description="What was taken away, per agent")
     causes: tuple[str, ...] = Field(description="Why the profiles are not as declared; empty if ok")
+
+
+class CheckResult(BaseModel):
+    """One readiness check: what was checked, whether it passed, and its cause or evidence."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    subject: str
+    passed: bool
+    detail: str
+
+
+class ReadinessReport(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    models: tuple[CheckResult, ...]
+    apps: tuple[CheckResult, ...]
+
+    @property
+    def causes(self) -> tuple[str, ...]:
+        return tuple(f"{c.subject}: {c.detail}" for c in (*self.models, *self.apps) if not c.passed)

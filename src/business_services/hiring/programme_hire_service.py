@@ -9,6 +9,7 @@ from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.hiring.hiring_manifest_service import HiringManifestService
 from src.business_services.hiring.hiring_service import HiringService
 from src.business_services.hiring.profile_check_service import ProfileCheckService
+from src.business_services.hiring.readiness_service import ReadinessService
 from src.business_services.hiring.tool_access_service import ToolAccessService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.configs.app_settings import AppSettings
@@ -21,14 +22,17 @@ from src.models.hiring_models import (
     HireReport,
     LoadedManifest,
     ProfileCheckReport,
+    ReadinessReport,
     ToolAccessReport,
 )
+from src.infra_services.github_app_service import GitHubError
 from src.models.ledger_models import LedgerEntryDraft, LedgerEntryType, VersionStamp
 from src.engine.hiring.tool_access_rules import ToolMissingError
 from src.models.workflow_models import (
     HireStepRequest,
     ProgrammeInput,
     ProgrammeTriggerRecord,
+    ReadinessRecord,
     RecordedTrigger,
 )
 
@@ -37,6 +41,7 @@ _HIRE_ERRORS = (
     SkillsMissingError,
     ToolMissingError,
     PaperclipError,
+    GitHubError,
     LookupError,
 )
 
@@ -53,6 +58,7 @@ class ProgrammeHireService(BaseBusinessService):
         hiring: HiringService,
         tools: ToolAccessService,
         profiles: ProfileCheckService,
+        readiness: ReadinessService,
         ledger: LedgerService,
     ) -> None:
         super().__init__()
@@ -60,6 +66,7 @@ class ProgrammeHireService(BaseBusinessService):
         self._hiring = hiring
         self._tools = tools
         self._profiles = profiles
+        self._readiness = readiness
         self._ledger = ledger
         self._release = AppSettings.get_instance().release
 
@@ -109,3 +116,13 @@ class ProgrammeHireService(BaseBusinessService):
             return await self._profiles.check(loaded, request.agent_ids, connections)
         except _HIRE_ERRORS as error:
             raise HireFailedError(f"{type(error).__name__}: {error}") from error
+
+    async def check_readiness(self, request: HireStepRequest) -> ReadinessReport:
+        try:
+            loaded = self._manifest(request.programme, request.manifest_hash)
+            return await self._readiness.check(loaded, request.agent_ids)
+        except _HIRE_ERRORS as error:
+            raise HireFailedError(f"{type(error).__name__}: {error}") from error
+
+    async def record_readiness(self, record: ReadinessRecord) -> RecordedTrigger:
+        return RecordedTrigger(entry=await self._readiness.record(record))

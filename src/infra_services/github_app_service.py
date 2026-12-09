@@ -92,6 +92,12 @@ class GitHubAppClient:
             raise EmptyTokenError(f"the {self.role} App returned an empty token; stopping")
         return minted
 
+    async def permissions(self) -> dict[str, str]:
+        """The installation's permissions, as GitHub grants them with its token."""
+        await self.token()
+        assert self._token is not None
+        return dict(self._token.permissions)
+
     def _credential(self, name: str) -> str:
         return (self._app_dir / name).read_text(encoding="utf-8").strip()
 

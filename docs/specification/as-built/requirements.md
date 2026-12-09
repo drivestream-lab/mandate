@@ -11,7 +11,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | HIR-03 | G3 | implemented | G3-04: tests/unit/test_tool_access_rules.py; tests/integration/hiring/test_tool_access.py (run on 3190, 9 Dec 2026: every agent's effective tools are exactly its role's; an explicit policy per Mandate tool) |
 | HIR-04 | G3 | implemented | G2-10, G3-04: tests/integration/test_github_front.py; tests/integration/hiring/test_tool_access.py (the GitHub connection holds read tools only, and a block policy refuses every write) |
 | HIR-05 | G3 | implemented | G3-05: tests/unit/test_profile_rules.py; tests/integration/hiring/test_profile_checks.py (run on 3190, 9 Dec 2026: a foreign profile bound to the coordinator found in its effective profile, unbound and recorded) |
-| HIR-06 | G3 | not started | |
+| HIR-06 | G3 | implemented | G3-06: tests/unit/test_app_check_rules.py; tests/integration/hiring/test_readiness.py (run on 3190 with agent runs, 9 Dec 2026: a model-check run succeeded for each of the ten agents; the four Apps installed on both sandbox repos with their roles' permissions; a passed check is kept in the ledger). G3-08 adds the scenario |
 | INT-01 | G4 | not started | |
 | INT-02 | G4 | not started | |
 | HND-01 | G4 | not started | |
@@ -30,7 +30,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | GTE-04 | G5 | not started | |
 | GTE-05 | G5 | not started | |
 | CEL-01 | G5 | not started | |
-| CEL-02 | G5 | not started | |
+| CEL-02 | G5 | unit-tested | G3-05 (part): a trust rule on a ceiling tool fails readiness (tests/unit/test_profile_rules.py); the ceiling tools come in G5 |
 | CEL-03 | G5 | not started | |
 | CEL-04 | G5 | not started | |
 | CEL-05 | G5 | not started | |
