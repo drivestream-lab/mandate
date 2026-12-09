@@ -53,7 +53,7 @@ The prayog content skills (`/spec-draft`, `/loop-spec` and the like) are not use
 ## Non-negotiables
 
 - **No fakes** (ADR-012). Test against the real Paperclip (ephemeral pinned instance) and real GitHub sandbox repos. Where a condition cannot be produced live, unit-test the pure function that handles it.
-- **Purpose names in code** (ADR-001). No REQ, J, CTR, AD or PL ids in module, file, function, test or fixture names. Ids appear in code only as `@pytest.mark.req("REQ-63")` traceability markers.
+- **Purpose names in code** (ADR-001). No requirement ids (such as `GTE-03`), CTR, AD or PL ids in module, file, function, test or fixture names. Ids appear in code only as `@pytest.mark.req("GTE-03")` traceability markers.
 - **Typing** per the rules: pyright strict, Pydantic v2 at every boundary, `StrEnum` with a `Type` suffix, no `Any`, no `# type: ignore`, no `TYPE_CHECKING` imports.
 - **Layers** per ADR-001: pure rules in `engine/` import no IO; only `infra_services/` talk to Paperclip, GitHub, Temporal or LiteLLM; extension points are `Protocol`s with a `StrEnum` registry bound in `di/modules/`.
 - **Database** per ADR-011: a schema per capability; `mandate_app` may only insert and select on `ledger.entries`; migrations are created with `scripts/create_postgres_migration.sh` and applied only by a human.

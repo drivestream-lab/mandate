@@ -142,12 +142,13 @@ Scratch services only; nothing goes into `src/`. The learnings are in `docs/plan
 | G1-01 ADR set | New ADRs, numbered in this order and written together so they agree: ADR-001 code structure and layering (python-services-rules v0.5.12 unchanged, one repo and one image with two entry points, `main.py` for the API and `worker_main.py` for the Temporal worker; `workflows/` import only `engine/` and `models/`, `activities/` are thin adapters to `business_services/`, all enforced by import-linter); ADR-002 the trust layer on native Paperclip (what Mandate owns and what Paperclip, the pin and GitHub own); ADR-003 Temporal as conductor; ADR-004 Mandate as an MCP server and agent tool access (the connector gateway, tool profiles per role, policies per tool, the Update and timeout model, read-only GitHub through `github-mcp-server`; no plugin); ADR-005 secrets and identities, including the App roles of D21; ADR-006 repos, branches, desks per initiative, the issue tree per initiative (D26) and what Mandate governs; ADR-007 the handoff, `ask`, and publishing by App (forge paths from the pin, person-authorised forge actions); ADR-008 gates, attestation and merge; ADR-009 hiring, rights, effective tool-profile checks and persona overrides; ADR-010 policy, escalation and the org ceiling (gateway approvals, trust-rule guard, timers, the pin check on a person's answer); ADR-011 the ledger and the database (a schema per capability, grants such as insert and select only on the ledger, migrations created by script and applied by a human); ADR-012 testing with real agents. |
 | G1-02 PRDs | Rewrite `docs/specification/product/INIT-MANDATE-001-engineering.md` to the components in section 4, update `docs/specification/product/INIT-MANDATE-001.md` where product intent changed (agent org, ceiling, autonomy, the issue tree), and update `mandate-core.md`, removing the last old ADR numbers and old-swarm passages from all three. |
 | G1-03 Plan detail | Add the task-level manifest for G2 to G6 to this plan. |
+| G1b Simplify the PRDs (KD, 9 Dec 2026) | Rewrite the product PRD to Mandate's jobs with its requirements renumbered from scratch per component (`HIR`, `INT`, `HND`, `RTE`, `GTE`, `CEL`, `WCH`, `LED`, `OPS`), re-point the engineering PRD, `mandate-core.md`, the ADRs, the WorkManifest, the tracker and as-built to them. |
 
 **Exit:** KD signs off.
 
 ## 11. Waves G2 to G6
 
-Task detail is in the WorkManifest (section 14), added in G1-03. The requirements each wave delivers are in `docs/specification/product/mandate-core.md`.
+Task detail is in the WorkManifest (section 14), added in G1-03. Each requirement's wave is in the product PRD (`docs/specification/product/INIT-MANDATE-001.md`, section 6), and each task lists the requirements it delivers.
 
 | Wave | Scope | Exit |
 | --- | --- | --- |
@@ -255,7 +256,7 @@ work:
     title: "Database, roles and the ledger"
     depends_on: [G2-01]
     adr: [ADR-011]
-    requirements: [REQ-55]
+    requirements: [LED-01, LED-03]
     files: [src/infra_services/postgres_service.py, src/database/postgres/, postgres_migrations/, scripts/create_postgres_migration.sh, scripts/run_postgres_migration.sh, src/engine/ledger/, src/business_services/ledger/, src/models/ledger_models.py, tests/unit/, tests/properties/, tests/verify/]
     exit: "A schema per capability; mandate_app may only insert and select on ledger.entries and the trigger refuses update and delete; the hash chain detects any edit or deletion (property tests); one entry per idempotency key; the migration is created by script and applied by a human"
     verify_command: make test && make deploy && make verify
@@ -296,7 +297,7 @@ work:
     title: "The pin reader, ported"
     depends_on: [G2-01]
     adr: [ADR-002, ADR-007]
-    requirements: [REQ-24]
+    requirements: [RTE-01]
     files: [src/engine/pin/, src/models/pin_models.py, tests/unit/]
     exit: "Reads workflow.yaml, the contract, each step's forge policy and paths, outcomes, authorisation and the manifest handoff from content handed to it; an unknown pin version is refused"
     verify_command: make test
@@ -305,6 +306,7 @@ work:
     title: "The Temporal worker and the initiative workflow skeleton"
     depends_on: [G2-02, G2-03]
     adr: [ADR-003]
+    requirements: [LED-03]
     files: [src/infra_services/temporal_client_service.py, src/workflows/, src/activities/, src/models/workflow_models.py, src/worker_main.py, tests/unit/, tests/verify/]
     exit: "The initiative workflow takes its input in @workflow.init and accepts a tool call as an update-with-start; every activity name is registered (registry test); workflow versioning in place"
     verify_command: make test && make deploy && make verify
@@ -313,6 +315,7 @@ work:
     title: "Mandate's MCP interface"
     depends_on: [G2-04, G2-06, G2-08]
     adr: [ADR-004]
+    requirements: [HND-01, HIR-03]
     files: [src/api/mcp/, src/business_services/handoff/, src/models/tool_models.py, tests/unit/, tests/verify/]
     exit: "Streamable HTTP at /mcp behind the connector's bearer token; caller headers read into a typed model; tools declared with annotations and an explicit gateway policy; handoff answers a check through an Update inside the gateway timeout"
     verify_command: make deploy && make verify
@@ -321,6 +324,7 @@ work:
     title: "The read-only GitHub front"
     depends_on: [G2-05, G2-09]
     adr: [ADR-004, ADR-005]
+    requirements: [HIR-04]
     files: [src/api/github_front/, src/business_services/github_front/, docker/, tests/verify/]
     exit: "/github/mcp forwards every mcp-* header, swaps in a mandate-test-3 token, and a write is refused by the server and by the gateway"
     verify_command: make deploy && make verify
@@ -350,6 +354,7 @@ work:
     kind: task
     title: "The hiring manifest per pin"
     adr: [ADR-009]
+    requirements: [HIR-01]
     files: [config/pins/v3.0.0-rc.7/hiring.yaml, src/models/hiring_models.py, src/business_services/hiring/, tests/unit/]
     exit: "Persona, model, skills, rights, tool profile per connection and overrides per persona, validated at load; its hash is recorded with every hire"
     verify_command: make test
@@ -358,6 +363,7 @@ work:
     title: "The persona override layer"
     depends_on: [G3-01]
     adr: [ADR-009, ADR-007]
+    requirements: [HIR-02]
     files: [config/pins/v3.0.0-rc.7/overrides/, src/business_services/hiring/, tests/unit/, tests/verify/]
     exit: "Turn contract, ask for questions and confirmations, the handoff call, a declared deliverable kind per step and role tools, applied through the instruction bundle with a base hash and recorded with the hashes before and after"
     verify_command: make test && make deploy && make verify
@@ -366,7 +372,7 @@ work:
     title: "Company, agents, skills and rights"
     depends_on: [G3-02]
     adr: [ADR-009]
-    requirements: [REQ-01, REQ-05]
+    requirements: [HIR-01]
     files: [src/workflows/, src/activities/, src/business_services/hiring/, tests/verify/]
     exit: "The programme workflow creates the company and one agent per persona, syncs skills from the pin and grants rights by skill"
     verify_command: make deploy && make verify
@@ -375,7 +381,7 @@ work:
     title: "Connections, tool profiles and policies"
     depends_on: [G3-03]
     adr: [ADR-004, ADR-009]
-    requirements: [REQ-08, REQ-128]
+    requirements: [HIR-03, HIR-04]
     files: [src/business_services/hiring/, tests/verify/]
     exit: "Both connections registered; a profile per role, default deny, bound with installs; every tool's gateway policy set; the write block on the GitHub connection"
     verify_command: make deploy && make verify
@@ -384,6 +390,7 @@ work:
     title: "Effective-profile checks and drift"
     depends_on: [G3-04]
     adr: [ADR-009, ADR-010]
+    requirements: [HIR-05, CEL-02]
     files: [src/engine/hiring/, src/business_services/hiring/, tests/unit/, tests/verify/]
     exit: "After every catalog refresh and install every agent's effective profile is compared with the manifest; extra entries removed and recorded; no trust rule on a ceiling tool"
     verify_command: make test && make deploy && make verify
@@ -392,7 +399,7 @@ work:
     title: "Model check, App installation check and readiness"
     depends_on: [G3-05]
     adr: [ADR-009, ADR-005]
-    requirements: [REQ-02]
+    requirements: [HIR-06]
     files: [src/business_services/hiring/, tests/verify/]
     exit: "A test-open per persona; the Apps installed with their role's permissions on the programme repos; readiness recorded, each failure with its cause"
     verify_command: make deploy && make verify
@@ -409,6 +416,7 @@ work:
     title: "Journey: a fresh programme hired and ready"
     depends_on: [G3-07]
     adr: [ADR-012]
+    requirements: [HIR-06]
     files: [tests/journeys/hiring/]
     exit: "A fresh programme is hired and ready, every effective profile checked"
     verify_command: make journeys
@@ -423,7 +431,7 @@ work:
     kind: task
     title: "Intake"
     adr: [ADR-006, ADR-003]
-    requirements: [REQ-13, REQ-124]
+    requirements: [INT-01, INT-02]
     files: [src/business_services/intake/, src/workflows/, src/activities/, src/api/, tests/verify/]
     exit: "A brief becomes an initiative: id, branch, desk, initiative workflow, root issue, pm-lane issue and the first step under it; the same brief twice makes one initiative"
     verify_command: make deploy && make verify
@@ -432,7 +440,7 @@ work:
     title: "The ask tool"
     depends_on: [G4-01]
     adr: [ADR-007, ADR-004]
-    requirements: [REQ-125]
+    requirements: [HND-02, HND-05]
     files: [src/api/mcp/, src/business_services/handoff/, tests/verify/]
     exit: "A question or confirmation created under the asking step, assigned to the owner the pin names, recorded with who asked whom"
     verify_command: make deploy && make verify
@@ -441,7 +449,7 @@ work:
     title: "The handoff, end to end"
     depends_on: [G4-01]
     adr: [ADR-007, ADR-003]
-    requirements: [REQ-21, REQ-23, REQ-25]
+    requirements: [HND-01, HND-02, HND-03, LED-02]
     files: [src/business_services/handoff/, src/engine/pin/, src/workflows/, src/activities/, tests/unit/, tests/verify/]
     exit: "Check in the same turn; the manifest handoff read; forge paths from the pin only; commit with the forge App after the answer; re-check at H; ledger entries for each"
     verify_command: make test && make deploy && make verify
@@ -450,6 +458,7 @@ work:
     title: "Authorisation and the pull request at open_pr nodes"
     depends_on: [G4-03]
     adr: [ADR-007, ADR-004]
+    requirements: [HND-02, HND-04]
     files: [src/api/mcp/, src/business_services/handoff/, tests/verify/]
     exit: "A proof on 3190 that the authorise tool carries the authoriser through the gateway first (EOQ-03); then the authoriser's call opens the PR with the forge App, title from the handoff, body composed from the artifact, changes, checks and authoriser"
     verify_command: make deploy && make verify
@@ -458,7 +467,7 @@ work:
     title: "The router"
     depends_on: [G4-03]
     adr: [ADR-003, ADR-006]
-    requirements: [REQ-22]
+    requirements: [RTE-02, RTE-03, RTE-05]
     files: [src/engine/routing/, src/workflows/, src/activities/, tests/unit/, tests/verify/]
     exit: "The next step from the pin's Next line with its deliverable kind; accepted, refused, held and sent-back outcomes; lane facts updated; desk synced before a wake; lanes opened and closed"
     verify_command: make test && make deploy && make verify
@@ -467,6 +476,7 @@ work:
     title: "A watchdog per lane"
     depends_on: [G4-01]
     adr: [ADR-006]
+    requirements: [WCH-01]
     files: [src/business_services/intake/, tests/verify/]
     exit: "A task watchdog configured on each lane issue re-wakes a step at rest"
     verify_command: make deploy && make verify
@@ -475,7 +485,7 @@ work:
     title: "Journey: brief to PRD pull request"
     depends_on: [G4-02, G4-04, G4-05, G4-06]
     adr: [ADR-012]
-    requirements: [REQ-10, REQ-11, REQ-12, REQ-27, REQ-29, REQ-32, REQ-44, REQ-123]
+    requirements: [INT-01, INT-02, HND-05, RTE-02]
     files: [tests/journeys/pm_lane/]
     exit: "By real agents on Haiku with a confirmable brief: outline, write-prd, readiness rounds and promotion, the PR opened by the forge App, every issue under the initiative's tree"
     verify_command: make journeys
@@ -490,7 +500,7 @@ work:
     kind: task
     title: "The gate-visit child workflow and sign_gate"
     adr: [ADR-008, ADR-003]
-    requirements: [REQ-09, REQ-40]
+    requirements: [GTE-01, GTE-02]
     files: [src/workflows/, src/activities/, src/business_services/gates/, src/api/mcp/, tests/verify/]
     exit: "A gate-visit issue under the lane, assigned to the holder; sign_gate accepted only from the holder; refuse follows the gate's failed outcome"
     verify_command: make deploy && make verify
@@ -499,7 +509,7 @@ work:
     title: "Drop, then sign, and merge"
     depends_on: [G5-01]
     adr: [ADR-008]
-    requirements: [REQ-39, REQ-42, REQ-63]
+    requirements: [GTE-03, RTE-05]
     files: [src/business_services/gates/, tests/verify/]
     exit: "Facts at H; the drop commit H'; re-check at H; the attestation from attest.py as an Approve on H'; labels; mandate/gate-decision on H'; merge pinned to H'; each step in the ledger"
     verify_command: make deploy && make verify
@@ -508,6 +518,7 @@ work:
     title: "Dismissal and re-review on push"
     depends_on: [G5-02]
     adr: [ADR-008]
+    requirements: [GTE-04]
     files: [src/business_services/gates/, src/workflows/, src/engine/, tests/unit/, tests/verify/]
     exit: "A push after the approval is seen by a durable timer per open gate visit (EOQ-08); re-signed only when every gated artifact is byte-identical to the facts head, otherwise refused and sent back"
     verify_command: make test && make deploy && make verify
@@ -516,7 +527,7 @@ work:
     title: "Policy and the ceiling"
     depends_on: [G5-01]
     adr: [ADR-010, ADR-004]
-    requirements: [REQ-126]
+    requirements: [CEL-01, CEL-02, CEL-03]
     files: [config/policy/, src/engine/policy/, src/business_services/ceiling/, src/api/mcp/, tests/unit/, tests/verify/]
     exit: "The versioned policy file; ceiling tools require an approval id; a ceiling tool under a standing trust rule refused; a proof on 3190 that the wait timer reads a rejection from the card's state (EOQ-03), then approve and reject branches"
     verify_command: make test && make deploy && make verify
@@ -525,7 +536,7 @@ work:
     title: "The pin check on a person's answer, and person-authorised actions"
     depends_on: [G5-04]
     adr: [ADR-010, ADR-007]
-    requirements: [REQ-127]
+    requirements: [CEL-04, CEL-05]
     files: [src/engine/policy/, src/business_services/ceiling/, tests/unit/, tests/verify/]
     exit: "A person's answer checked against the pin's typed rules and sent back with the rule quoted on a conflict; un-promote runs only through the ceiling with the authoriser recorded"
     verify_command: make test && make deploy && make verify
@@ -534,7 +545,7 @@ work:
     title: "Durable timers and escalation"
     depends_on: [G5-04]
     adr: [ADR-003, ADR-010]
-    requirements: [REQ-43, REQ-88, REQ-89]
+    requirements: [WCH-02, CEL-03]
     files: [src/workflows/, src/business_services/ceiling/, tests/unit/, tests/verify/]
     exit: "A timer per step and per approval wait escalates to the owner, then to the ceiling person; nothing is accepted on timeout"
     verify_command: make test && make deploy && make verify
@@ -543,6 +554,7 @@ work:
     title: "The required check on the sandbox repos"
     depends_on: [G5-02]
     adr: [ADR-008]
+    requirements: [GTE-05]
     files: [tests/verify/, tests/journeys/prd_gate/]
     exit: "The pin's mandate ruleset on the sandbox repos only (EOQ-07, KD 9 Dec 2026), and a merge without mandate/gate-decision refused; Mandate's own repos stay without branch rules"
     verify_command: make deploy && make verify
@@ -551,7 +563,7 @@ work:
     title: "Journeys: PRD merged, override approved and rejected, stale step escalated"
     depends_on: [G5-03, G5-05, G5-06]
     adr: [ADR-012]
-    requirements: [REQ-30, REQ-54, REQ-86, REQ-121]
+    requirements: [GTE-03, CEL-02, CEL-03, WCH-02, LED-02]
     files: [tests/journeys/prd_gate/, tests/journeys/ceiling/]
     exit: "The PRD merged into sandbox-meta develop through the gate; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling"
     verify_command: make journeys
@@ -566,6 +578,7 @@ work:
     kind: task
     title: "The spec lane on mandate-sandbox-svc"
     adr: [ADR-006, ADR-007, ADR-008]
+    requirements: [RTE-04]
     files: [src/engine/routing/, src/business_services/, config/pins/v3.0.0-rc.7/, tests/journeys/spec_lane/]
     exit: "The spec-lane issue opened at the prd merge; the svc desk; ground-prd, write-spec, write-tests, review-spec; the spec gate merges into sandbox-svc develop"
     verify_command: make journeys
@@ -573,7 +586,7 @@ work:
     kind: task
     title: "The operator API"
     adr: [ADR-002]
-    requirements: [REQ-26]
+    requirements: [OPS-01, OPS-02]
     files: [src/api/v1/, src/business_services/, src/models/, tests/verify/]
     exit: "Health; initiative and lane status from Temporal queries and the ledger; start an intake; stop an initiative cleanly with a tree hold, recorded with the reason"
     verify_command: make deploy && make verify
@@ -581,6 +594,7 @@ work:
     kind: task
     title: "KD's live walk"
     depends_on: [G6-01, G6-02]
+    requirements: [RTE-04, OPS-01]
     files: []
     exit: "KD walks outline, PRD merged, spec merged on 3190, under one initiative tree"
     verify_command: make journeys

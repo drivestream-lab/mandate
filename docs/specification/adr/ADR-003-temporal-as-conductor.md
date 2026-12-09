@@ -22,7 +22,7 @@ Mandate reacts to tool calls, GitHub events and timers (ADR-002), and some react
 
 **Each gate visit is a child workflow** (ADR-008).
 
-**Deadlines are durable timers.** Each open step and each wait on an approval has a timer from policy (ADR-010). A timer escalates to the step's owner, then to the programme's ceiling person (D20). A timer never accepts, approves or skips anything (REQ-43).
+**Deadlines are durable timers.** Each open step and each wait on an approval has a timer from policy (ADR-010). A timer escalates to the step's owner, then to the programme's ceiling person (D20). A timer never accepts, approves or skips anything (WCH-02).
 
 **The desk is synced before a wake** (E4): the workflow brings the desk to the branch head before it opens or wakes the next step.
 

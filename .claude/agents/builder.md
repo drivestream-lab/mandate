@@ -31,7 +31,7 @@ On a fix round, work in the same worktree and branch. Never branch from, or depe
 
 - For each task, touch only its listed files, plus its as-built rows. If the task cannot be done within them, stop and report; do not widen it.
 - Meet every exit criterion. Real systems only: no fakes, stubs or mocks of Paperclip, GitHub, Postgres or Temporal. Unit tests cover only conditions that cannot be produced live, through the pure function that handles them.
-- Purpose names: no REQ, J, CTR, AD, PL or task ids in names; ids appear only in `@pytest.mark.req("REQ-nn")` markers.
+- Purpose names: no requirement ids (such as `GTE-03`), CTR, AD, PL or task ids in names; ids appear only in `@pytest.mark.req("GTE-03")` markers.
 - No secrets anywhere: not in code, tests, logs, commits or PR text. Settings read files under `~/.mandate/secrets/<env>/`.
 - No em dashes in docs, comments, commit messages or PR text.
 - Never weaken a test or an assertion to make a check pass.

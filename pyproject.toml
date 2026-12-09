@@ -49,7 +49,7 @@ build-backend = "poetry.core.masonry.api"
 asyncio_mode = "auto"
 testpaths = ["tests/unit"]
 pythonpath = ["."]
-markers = ["req(id): the requirement this test covers, for example REQ-63"]
+markers = ["req(id): the requirement this test covers, for example GTE-03"]
 
 [tool.black]
 line-length = 100

@@ -25,7 +25,7 @@ Mandate's value is that it behaves correctly with real agents in a real Papercli
 
 **Budgets.** Each journey has a token and time budget; a journey over budget fails and says so (I1).
 
-**Traceability.** Every test carries `@pytest.mark.req("REQ-nn")`; the build fails if a requirement has no test.
+**Traceability.** Every test carries `@pytest.mark.req("<id>")` with a product PRD requirement id such as `GTE-03`; the build fails if a built requirement has no test.
 
 **Verification is black-box.** The verifier deploys with `make deploy` and judges only by what the deployed system does under `make verify` and the journeys, watching the step issues and agent runs in Paperclip while they run (plan section 5). It does not judge by reading the code. `make deploy`, `make verify` and `make journeys` run nothing until G2; phases before G2 are verified by `make check`, `make test` and review.
 

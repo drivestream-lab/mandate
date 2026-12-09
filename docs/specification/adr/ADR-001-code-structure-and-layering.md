@@ -32,7 +32,7 @@ Inside the rule layers:
 
 **Enforcement.** import-linter contracts in `.importlinter` enforce the rules' layer contract (`api` to `business_services` to repository to schema) plus: `engine` imports no IO layer; only `workflows` imports `temporalio.workflow`; `workflows` imports only `engine` and `models`; `activities` imports only `business_services` and `models`; only `infra_services` imports the Paperclip, GitHub, Temporal client, LiteLLM and subprocess libraries. pyright strict, Black, Ruff and the contracts run in `make check` from the first commit of G2.
 
-**Purpose names.** Modules, files, functions, tests, fixtures, scripts and branches are named for what they do. Serial ids (REQ, J, CTR, ER, AD, PL, D, C, task ids) appear in code only as `@pytest.mark.req("REQ-nn")` markers, which the coverage check reads.
+**Purpose names.** Modules, files, functions, tests, fixtures, scripts and branches are named for what they do. Serial ids (requirement ids such as `HIR-01`, CTR, ER, AD, PL, D, C, task ids) appear in code only as `@pytest.mark.req("HIR-01")` markers carrying a product PRD requirement id, which the coverage check reads.
 
 **How the rules map.**
 

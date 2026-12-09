@@ -1,10 +1,43 @@
 # As-built: requirements status
 
-One row per requirement. Each pull request that changes a requirement's status updates its row in the same PR (same-PR discipline). Statuses: `not started`, `implemented`, `unit-tested`, `live-verified`.
+One row per requirement. Each pull request that changes a requirement's status updates its row in the same PR (same-PR discipline). Statuses: `not started`, `implemented`, `unit-tested`, `live-verified`; a row past `not started` needs a test carrying its `@pytest.mark.req("<id>")` marker, or `make test` fails.
 
-Requirement text lives in `product/INIT-MANDATE-001.md`; this table tracks status only.
+Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6); this table tracks status only. Reset on 9 Dec 2026 (G1b) to the renumbered requirements; nothing is built yet.
 
 | Requirement | Wave | Status | Evidence (PR, test, run) |
 | --- | --- | --- | --- |
-
-Greenfield re-plan (G-1, 8 Dec 2026): the old rows were removed with the old code. Their history is at the `pre-greenfield` tag. New rows are added as the new plan builds each requirement.
+| HIR-01 | G3 | not started | |
+| HIR-02 | G3 | not started | |
+| HIR-03 | G3 | not started | |
+| HIR-04 | G3 | not started | |
+| HIR-05 | G3 | not started | |
+| HIR-06 | G3 | not started | |
+| INT-01 | G4 | not started | |
+| INT-02 | G4 | not started | |
+| HND-01 | G4 | not started | |
+| HND-02 | G4 | not started | |
+| HND-03 | G4 | not started | |
+| HND-04 | G4 | not started | |
+| HND-05 | G4 | not started | |
+| RTE-01 | G2 | not started | |
+| RTE-02 | G4 | not started | |
+| RTE-03 | G4 | not started | |
+| RTE-04 | G6 | not started | |
+| RTE-05 | G5 | not started | |
+| GTE-01 | G5 | not started | |
+| GTE-02 | G5 | not started | |
+| GTE-03 | G5 | not started | |
+| GTE-04 | G5 | not started | |
+| GTE-05 | G5 | not started | |
+| CEL-01 | G5 | not started | |
+| CEL-02 | G5 | not started | |
+| CEL-03 | G5 | not started | |
+| CEL-04 | G5 | not started | |
+| CEL-05 | G5 | not started | |
+| WCH-01 | G4 | not started | |
+| WCH-02 | G5 | not started | |
+| LED-01 | G2 | not started | |
+| LED-02 | G5 | not started | |
+| LED-03 | G2 | not started | |
+| OPS-01 | G6 | not started | |
+| OPS-02 | G6 | not started | |
