@@ -17,4 +17,4 @@ Why Mandate is built the way it is. Written together in G1-01 (9 Dec 2026) from 
 | [ADR-009](ADR-009-hiring-rights-tool-profiles-and-persona-overrides.md) | Hiring, rights, effective tool-profile checks and persona overrides | D3, D5, D7 | C1 to C4, F1 to F3 |
 | [ADR-010](ADR-010-policy-escalation-and-the-org-ceiling.md) | Policy, escalation and the org ceiling: gateway approvals, trust-rule guard, timers, the pin check on a person's answer | D20, D24, D25 | D1 to D6, E2, I1 |
 | [ADR-011](ADR-011-ledger-and-database.md) | The ledger and the database: a schema per capability, insert and select only on the ledger, migrations by script and applied by a human | D26 | D1, D6, G6, J1 |
-| [ADR-012](ADR-012-testing-with-real-agents.md) | Testing with real agents: nothing faked, confirmable journey briefs, black-box verification | D4, D6 | I1, I2, J2, J3 |
+| [ADR-012](ADR-012-testing-with-real-agents.md) | Testing with real agents: nothing faked, confirmable scenario briefs, unit, integration and black-box verify through the operator ingress | D4, D6 | I1, I2, J2, J3 |

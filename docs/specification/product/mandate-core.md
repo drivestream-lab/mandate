@@ -11,7 +11,7 @@ All of Mandate, as one Python service in one image with two processes (ADR-001):
 | Document | Holds |
 | --- | --- |
 | [`INIT-MANDATE-001.md`](INIT-MANDATE-001.md) | Product PRD: problem, actors, outcome, scope, success measures, and the requirements with their acceptance |
-| [`INIT-MANDATE-001-engineering.md`](INIT-MANDATE-001-engineering.md) | Engineering-ready PRD: components, seams (CTR), data, flows, rules (ER) and decisions (EOQ) |
+| [`INIT-MANDATE-001-engineering.md`](INIT-MANDATE-001-engineering.md) | Engineering-ready PRD: components, seams (CTR-01 to CTR-09), data, flows, rules (ER) and decisions (EOQ) |
 | [`../adr/`](../adr/README.md) | Why it is built this way: ADR-001 to ADR-012 |
 | [`../as-built/requirements.md`](../as-built/requirements.md) | What is live, per requirement |
 | `docs/plan/implementation-plan.md`, `docs/plan/todo.md` | Waves, the WorkManifest (section 14) and the tracker |
@@ -28,6 +28,6 @@ All of Mandate, as one Python service in one image with two processes (ADR-001):
 | C6 Policy and ceiling | `CEL` | G5 |
 | C7 Watcher | `WCH` | G4 (the lane watchdog), G5 (timers) |
 | C8 Ledger | `LED` | G2, G5 |
-| C9 Operator API | `OPS` | G6 |
+| C9 Operator API | `OPS` | G2 (the ingress), growing to G6 |
 
-Every test carries its `@pytest.mark.req("<id>")` marker (ADR-012).
+Tests (ADR-012): `tests/unit/` (run by `make test`), `tests/integration/` and the black-box `tests/verify/` scenarios, which drive Mandate only through the operator ingress (both run by `make verify`). Every test carries its `@pytest.mark.req("<id>")` marker.

@@ -21,7 +21,7 @@ Ports come from those tags, one task at a time.
 ```bash
 make setup     # .venv and packages
 make check     # Black, Ruff, pyright, import-linter, vulture
-make test      # unit tests (a smoke test and the requirement-coverage helper)
+make test      # tests/unit/ only (a smoke test and the requirement-coverage helper)
 ```
 
-`make journeys`, `make deploy`, `make verify`, `make run` and `make integration` run nothing yet and say so. There are no journeys until G2.
+`make deploy`, `make verify`, `make run` and `make integration` run nothing yet and say so. From G2, `make verify` runs `tests/integration/` and then the black-box `tests/verify/` scenarios, which drive Mandate only through its operator API ingress (ADR-012).

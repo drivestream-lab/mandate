@@ -107,7 +107,7 @@ def requirements_with_marker(
 ) -> set[str]:
     """Requirement ids marked on tests pytest would collect under tests_root.
 
-    A static scan, so journeys and other suites count without being run. Only files matching
+    A static scan, so integration tests and verify scenarios count without being run. Only files matching
     pytest's python_files patterns count, and only markers pytest applies: decorators of
     test* functions and Test* classes, and pytestmark assignments.
     """

@@ -25,7 +25,7 @@ What is missing is the trust layer between them. Without it, agents need GitHub 
 | --- | --- | --- |
 | Persona agents | The pin's personas, one agent each, hired per programme (product-manager, tech-lead, quality-engineer, the deciders and the rest) | Tools to hand off a step, ask an owner, authorise a pull request and sign a gate, answered in the same turn; their work published under Mandate's Apps; the next step opened for them |
 | Ceiling person | A named person per programme (KD during bootstrap) | Approve or reject, in Paperclip, only what changes the method's limits: capped loops, overrides, budget, an escalation no agent could resolve, an action the pin has no step for |
-| Operator | Whoever runs Mandate (KD during bootstrap) | Start an initiative, see where it stands, pause, resume or stop it, and see Mandate's health |
+| Operator | Whoever runs Mandate (KD during bootstrap), and the verifier's black-box scenarios | Start an initiative, see where it stands, pause, resume or stop it, and see Mandate's health, all through the operator API ingress |
 
 People come in only at the org ceiling. Owners answer inside the team, as the pin assigns decisions. On the sandbox programme the deciders sign their gates as agents (D22); escalations still go to a person.
 
@@ -45,7 +45,7 @@ On the sandbox programme, a brief becomes a merged PRD and then a merged spec, w
 - Typed policy and the org ceiling (C6).
 - Watching lanes and escalating stale work (C7).
 - The append-only ledger (C8).
-- A minimal operator API (C9).
+- A minimal operator API (C9): the authenticated ingress through which people and the black-box verify scenarios trigger and observe Mandate, built in G2.
 
 **Out of scope, because Paperclip, the pin or GitHub does it natively.** Running, waking, retrying and recovering agents; classifying a stalled step; relaying answers between agents; the board, inbox, threads and cards; step logic, validators, decision ownership, loop caps and the readiness and review loops; the question record; branch roles and merge rules.
 
@@ -77,7 +77,7 @@ Each requirement is a "shall" statement and its acceptance. Prefixes follow the 
 | `CEL` | C6 Policy and ceiling | G5 |
 | `WCH` | C7 Watcher | G4, G5 |
 | `LED` | C8 Ledger | G2, G5 |
-| `OPS` | C9 Operator API | G6 |
+| `OPS` | C9 Operator API | G2, growing to G4 |
 
 ### HIR: hiring (C1)
 
@@ -105,14 +105,14 @@ Each requirement is a "shall" statement and its acceptance. Prefixes follow the 
 | HND-02 | Mandate shall refuse and record a tool call without the connector's bearer token, or from a caller not entitled to it: `handoff` only from the step's assignee, `ask` only from the asking step's assignee, `authorise` only from the pin's authoriser at that node | A call from another agent, or without the token, is refused with a typed answer and a ledger entry | G4 |
 | HND-03 | After an accepted handoff, Mandate shall commit with the forge App exactly the paths the pin's forge policy and the manifest handoff name, naming the role agent, and refuse the commit when the desk holds any other change | The commit holds only the resolved paths and names the agent; an extra changed path refuses the commit and nothing is pushed | G4 |
 | HND-04 | Mandate shall open a pull request at an `open_pr` node at once where the pin says `automated`, and only after the pin's authoriser calls `authorise` where it says `explicit`, with the title from the handoff and a body naming the authoriser | No pull request exists at an `explicit` node before `authorise`; the opened pull request is by the forge App and names its authoriser | G4 |
-| HND-05 | Mandate shall create each `ask` as a child of the asking step, assigned to the persona the pin names as owner of that decision kind, and record who asked whom and the answer | In the PM lane journey every question and confirmation is a child of its step, assigned to its owner, with ask and answer in the ledger | G4 |
+| HND-05 | Mandate shall create each `ask` as a child of the asking step, assigned to the persona the pin names as owner of that decision kind, and record who asked whom and the answer | In the PM lane verify scenario every question and confirmation is a child of its step, assigned to its owner, with ask and answer in the ledger | G4 |
 
 ### RTE: router (C4)
 
 | Id | Requirement | Acceptance | Wave |
 | --- | --- | --- | --- |
 | RTE-01 | Mandate shall take steps, lanes, outcomes, next steps, forge paths, authorisers, gates and deciders from the pin at its pinned commit, keep no table of its own for them, and refuse a pin version it does not know | The pin reader resolves the PM and spec lanes from rc.7 content, and an unknown pin version is refused | G2 |
-| RTE-02 | After an accepted handoff, Mandate shall, without human action, sync the desk, update the lane facts and open the next step under its lane for the persona the pin's `Next:` line names, with its declared deliverable kind, or start a gate visit | The PM lane journey walks from brief to PRD pull request with no person touching a step, and the lane issue shows the current step, branch and pull request | G4 |
+| RTE-02 | After an accepted handoff, Mandate shall, without human action, sync the desk, update the lane facts and open the next step under its lane for the persona the pin's `Next:` line names, with its declared deliverable kind, or start a gate visit | The PM lane verify scenario walks from brief to PRD pull request with no person touching a step, and the lane issue shows the current step, branch and pull request | G4 |
 | RTE-03 | Mandate shall route the refused, held and sent-back outcomes as the pin defines and make no transition the pin does not define | Each outcome routes per the pin in unit tests over rc.7's workflow, and an undefined transition is refused | G4 |
 | RTE-04 | Mandate shall close a lane at its gate merge, open the next lane the pin names (`spec-lane` after `prd`), and close the initiative after its last lane | In KD's walk the `spec-lane` issue opens at the PRD merge and the `pm-lane` issue closes | G6 |
 | RTE-05 | While Paperclip or GitHub is unreachable, Mandate shall advance nothing from stale state and decide no gate, and resume when they return | The pure rule refuses to advance on an unreachable source in unit tests, and a step resumes after the source returns | G5 |
@@ -149,15 +149,16 @@ Each requirement is a "shall" statement and its acceptance. Prefixes follow the 
 | Id | Requirement | Acceptance | Wave |
 | --- | --- | --- | --- |
 | LED-01 | Mandate shall keep an append-only, hash-chained ledger that its runtime role can only insert into and read, where a correction is a new entry referencing the original | The database refuses update and delete, and property tests show the chain detects any edit or deletion | G2 |
-| LED-02 | Mandate shall record every act (check, commit, pull request, ask and answer, authorisation, signature, attestation, merge, approval, escalation, override, hire) keyed to programme, initiative, lane and step, with its actor, any authoriser or approver and approval id, and the version stamp | After the G5 journeys, the ledger for the initiative holds an entry per act, each naming its actor | G5 |
+| LED-02 | Mandate shall record every act (check, commit, pull request, ask and answer, authorisation, signature, attestation, merge, approval, escalation, override, hire) keyed to programme, initiative, lane and step, with its actor, any authoriser or approver and approval id, and the version stamp | After the G5 verify scenarios, the ledger for the initiative holds an entry per act, each naming its actor | G5 |
 | LED-03 | Mandate shall give every outward write and ledger entry an idempotency key, so a repeated tool call or activity, or a restart of the worker, has one effect and loses or skips nothing | A repeated `handoff` yields one commit and one entry, and a step in flight completes once after a worker restart | G2 |
 
 ### OPS: operator API (C9)
 
 | Id | Requirement | Acceptance | Wave |
 | --- | --- | --- | --- |
-| OPS-01 | Mandate shall offer the operator its health and each initiative's and lane's position, read from Temporal queries and the ledger | The status call shows the current lane, step and pull request of KD's walk | G6 |
-| OPS-02 | Mandate shall let the operator start an intake, and pause, resume or stop an initiative cleanly with a tree hold, recorded with the reason | A stopped initiative's tree is held, no step wakes, and the stop and its reason are in the ledger | G6 |
+| OPS-01 | Mandate shall offer an operator API ingress that refuses any call without the operator token (read from a secret file) and answers `GET /health` | A call without the token is refused; `/health` answers on the deployed stack | G2 |
+| OPS-02 | Mandate shall answer, through the ingress, each initiative's and lane's position read from Temporal queries and the ledger | In G2 the position of a started initiative workflow is read; in KD's walk it shows the current lane, step and pull request | G2 |
+| OPS-03 | Mandate shall accept triggers through the ingress to hire a programme and to start, pause, resume or stop an initiative, recording each with its reason; in G2 they act on the initiative workflow skeleton, hiring is real from G3, and intake and the tree hold from G4 | A verify scenario starts an initiative through the ingress only; a stopped initiative's tree is held, no step wakes, and the stop and its reason are in the ledger | G4 |
 
 ## 7. Later
 

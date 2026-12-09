@@ -39,8 +39,8 @@ def test_blank_or_unknown_status_is_refused_naming_the_row() -> None:
 
 
 def test_marker_in_any_test_directory_counts(tmp_path: Path) -> None:
-    (tmp_path / "journeys").mkdir()
-    (tmp_path / "journeys" / "test_flow.py").write_text(
+    (tmp_path / "verify").mkdir()
+    (tmp_path / "verify" / "test_flow.py").write_text(
         'import pytest\n\n\n@pytest.mark.req("GTE-04")\ndef test_flow() -> None: ...\n',
         encoding="utf-8",
     )
@@ -85,7 +85,7 @@ def test_markers_that_are_not_on_collected_tests_do_not_count(tmp_path: Path) ->
 def test_markers_on_collected_tests_count(tmp_path: Path) -> None:
     _write(
         tmp_path,
-        "journeys/test_x.py",
+        "verify/test_x.py",
         'import pytest\n\n\n@pytest.mark.req("GTE-01")\nasync def test_flow() -> None: ...\n',
     )
     _write(

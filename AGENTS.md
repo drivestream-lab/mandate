@@ -70,7 +70,7 @@ Active work: board issue **Spec path** → product initiative spec (from PRD han
 
 - Setup/run source: [`README.md`](README.md)
 - Canonical build/check/test commands: repository Makefile or package scripts
-- Live verification and prerequisites: none yet (greenfield; journeys arrive in G2)
+- Live verification and prerequisites: none yet (greenfield; `make verify` runs `tests/integration/` and the black-box `tests/verify/` scenarios from G2)
 
 Use the repository commands exactly as documented; do not invent environment
 activation, test, or verify commands.

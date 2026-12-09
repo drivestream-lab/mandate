@@ -123,6 +123,7 @@ KD, 9 Dec 2026: the product PRD predated the greenfield. Renumber from scratch, 
 - [x] G1b-03 Make `mandate-core.md` a short index
 - [x] G1b-04 Re-point the ADRs, the WorkManifest, this tracker, as-built (reset, all not started), `CLAUDE.md`, the builder role and the requirement coverage check to the new ids
 - [x] G1b-05 This section and its row in the phase table
+- [x] G1b-06 Tests layout and black-box verify through the API ingress (KD, 9 Dec 2026): `tests/unit/`, `tests/integration/`, `tests/verify/`; `make verify` runs integration then verify; no `make journeys`; the operator ingress moves to G2 (G2-13, OPS-01 to OPS-03)
 - [ ] **Exit:** KD signs off
 
 ## Phase 3: G2 Foundation
@@ -141,38 +142,39 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 - [ ] G2-10 The read-only GitHub front (HIR-04)
 - [ ] G2-11 The native-behaviour suite
 - [ ] G2-12 Clean up the G0 scratch
-- [ ] **Exit:** Unit tests pass, and contract tests and the native-behaviour suite run against real GitHub, Paperclip and Temporal
+- [ ] G2-13 The operator API ingress (OPS-01, OPS-02, OPS-03)
+- [ ] **Exit:** Unit tests pass; the integration tests and the native-behaviour checks run against real GitHub, Paperclip and Temporal; a verify scenario reads health and starts and reads the initiative workflow skeleton through the operator ingress
 
 ## Phase 4: G3 Hiring (C1)
 
-Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify`.
 
 - [ ] G3-01 The hiring manifest per pin (HIR-01)
 - [ ] G3-02 The persona override layer (HIR-02)
-- [ ] G3-03 Company, agents, skills and rights (HIR-01)
+- [ ] G3-03 Company, agents, skills and rights, started by the hire trigger (HIR-01, OPS-03)
 - [ ] G3-04 Connections, tool profiles and policies (HIR-03, HIR-04)
 - [ ] G3-05 Effective-profile checks and drift (HIR-05, CEL-02)
 - [ ] G3-06 Model check, App installation check and readiness (HIR-06)
 - [ ] G3-07 Askers without assign rights
-- [ ] G3-08 Journey: a fresh programme hired and ready (HIR-06)
-- [ ] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey on the ephemeral stack; KD sees it on 3190
+- [ ] G3-08 Verify scenario: a fresh programme hired and ready (HIR-06)
+- [ ] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a verify scenario on the ephemeral stack; KD sees it on 3190
 
 ## Phase 5: G4 Intake, handoff, ask and routing (C2, C3, C4, C7 watchdog)
 
-Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify`.
 
-- [ ] G4-01 Intake (INT-01, INT-02)
+- [ ] G4-01 Intake, through the start trigger (INT-01, INT-02, OPS-03)
 - [ ] G4-02 The ask tool (HND-02, HND-05)
 - [ ] G4-03 The handoff, end to end (HND-01, HND-02, HND-03, LED-02)
 - [ ] G4-04 Authorisation and the pull request at open_pr nodes (HND-02, HND-04)
 - [ ] G4-05 The router (RTE-02, RTE-03, RTE-05)
 - [ ] G4-06 A watchdog per lane (WCH-01)
-- [ ] G4-07 Journey: brief to PRD pull request (INT-01, INT-02, HND-05, RTE-02)
-- [ ] **Exit:** Journey: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree
+- [ ] G4-07 Verify scenario: brief to PRD pull request (INT-01, INT-02, HND-05, RTE-02)
+- [ ] **Exit:** Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree
 
 ## Phase 6: G5 Gates and ceiling (C5, C6, C7 timers)
 
-Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify`.
 
 - [ ] G5-01 The gate-visit child workflow and sign_gate (GTE-01, GTE-02)
 - [ ] G5-02 Drop, then sign, and merge (GTE-03, RTE-05)
@@ -181,16 +183,16 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [ ] G5-05 The pin check on a person's answer, and person-authorised actions (CEL-04, CEL-05)
 - [ ] G5-06 Durable timers and escalation (WCH-02, CEL-03)
 - [ ] G5-07 The required check on the sandbox repos (GTE-05)
-- [ ] G5-08 Journeys: PRD merged, override approved and rejected, stale step escalated (GTE-03, CEL-02, CEL-03, WCH-02, LED-02)
-- [ ] **Exit:** Journeys: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling
+- [ ] G5-08 Verify scenarios: PRD merged, override approved and rejected, stale step escalated (GTE-03, CEL-02, CEL-03, WCH-02, LED-02)
+- [ ] **Exit:** Verify scenarios: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling
 
-## Phase 7: G6 Spec lane and W2 acceptance (C9)
+## Phase 7: G6 Spec lane and W2 acceptance (C9 completed)
 
-Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify && make journeys`.
+Tasks, files, exits and verify commands: plan section 14. Phase verify: `make deploy && make verify`.
 
 - [ ] G6-01 The spec lane on mandate-sandbox-svc (RTE-04)
-- [ ] G6-02 The operator API (OPS-01, OPS-02)
-- [ ] G6-03 KD's live walk (RTE-04, OPS-01)
+- [ ] G6-02 The operator API, completed for both lanes (OPS-02, OPS-03)
+- [ ] G6-03 KD's live walk (RTE-04, OPS-02)
 - [ ] G6-04 Branch rules for develop and main
 - [ ] **Exit:** KD's live walk: outline, then PRD merged, then spec merged, all under one initiative tree
 

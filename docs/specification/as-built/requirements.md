@@ -39,5 +39,6 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | LED-01 | G2 | not started | |
 | LED-02 | G5 | not started | |
 | LED-03 | G2 | not started | |
-| OPS-01 | G6 | not started | |
-| OPS-02 | G6 | not started | |
+| OPS-01 | G2 | not started | |
+| OPS-02 | G2 | not started | |
+| OPS-03 | G4 | not started | |

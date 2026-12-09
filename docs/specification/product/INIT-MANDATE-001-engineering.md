@@ -29,7 +29,7 @@ Mandate is the trust layer between a team of agents working natively in Papercli
 | Hiring | A hiring manifest per pin; effective-profile checks after every change; the persona override layer | ADR-009 | D5, D7 |
 | Ceiling | Typed policy; gateway approvals; trust-rule guard; timers; the pin check on a person's answer | ADR-010 | D20, D24, D25 |
 | Ledger | Append-only, hash-chained, keyed to initiative and lane; a schema per capability; migrations by script, applied by a human | ADR-011 | D26 |
-| Testing | Nothing faked; real agents on Haiku 5.5; confirmable journey briefs; black-box verification | ADR-012 | D4, D6 |
+| Testing | Nothing faked; real agents on Haiku 5.5; confirmable scenario briefs; `tests/unit/`, `tests/integration/` and black-box `tests/verify/` through the operator ingress | ADR-012 | D4, D6 |
 
 ## 2. System context and components
 
@@ -63,7 +63,7 @@ Mandate is the trust layer between a team of agents working natively in Papercli
 | C6 | Policy and ceiling | Typed policy; ceiling tools under gateway approval with the approval id required; trust-rule guard; waits bounded by timers; the pin check on a person's answer; person-authorised actions | `engine/policy/`, `business_services/ceiling/` | ADR-010 | G5 |
 | C7 | Watcher | Paperclip's native task watchdog on each lane issue (G4); durable timers per step that escalate to the owner, then to the ceiling person (G5) | `workflows/`, `infra_services/paperclip_service.py` | ADR-006, ADR-003, ADR-010 | G4, G5 |
 | C8 | Ledger | Append-only, hash-chained, every entry keyed to programme, initiative and lane, with actor, authoriser or approver, approval id and version stamp | `database/postgres/`, `business_services/ledger/`, `engine/ledger/` | ADR-011 | G2 |
-| C9 | Operator surface | A minimal API: health, initiative and lane status read from Temporal queries and the ledger, and the operator calls the plan names (for example starting an intake) | `api/` | ADR-002 | G6 |
+| C9 | Operator API | The ingress through which the operator and the black-box verify scenarios trigger and observe Mandate: authenticated with the operator token; `GET /health`; initiative and lane position read from Temporal queries and the ledger; triggers to hire a programme and to start, pause, resume and stop an initiative, which grow as the waves deliver them | `api/v1/`, `business_services/operator/` | ADR-002, ADR-012 | G2, growing to G6 |
 
 The foundation (G2) builds the skeleton, the clients in `infra_services/` (Paperclip, the GitHub Apps, Temporal, the desk, the check runner), the pin reader, the MCP interface, the read-only GitHub front, the initiative workflow skeleton and the native-behaviour suite.
 
@@ -81,6 +81,7 @@ Every seam has contract tests against the real system (ADR-012). Field-level sch
 | CTR-06 | Mandate's API and Temporal | Update-with-start to the initiative workflow; child workflows per gate visit; timers; programme workflows; queries for status | A tool call has one effect however often it is repeated (idempotency key per programme, initiative, step and attempt) |
 | CTR-07 | Mandate and Postgres | Ledger inserts and selects (`mandate_app`); capability schemas | The ledger cannot be updated or deleted at runtime; one ledger entry per idempotency key |
 | CTR-08 | Launchpad configuration to Mandate | The programme's meta repo configuration (repos, stacks) at a commit | Read only; used by hiring and repo checks (G3); repo onboarding is G8 |
+| CTR-09 | The operator and the verify scenarios to Mandate's ingress (HTTP, operator token) | `GET /health`; the position read; the hire, start, pause, resume and stop triggers with a reason | A call without the operator token is refused and recorded; every trigger is a recorded act with its reason; the scenarios use nothing else of Mandate |
 
 ## 4. Conceptual data model
 
@@ -109,7 +110,7 @@ Every seam has contract tests against the real system (ADR-012). Field-level sch
 
 ### Intake (C2, G4)
 
-The operator API (C9) or the lead's brief starts an intake: the initiative id, the branch, the desk, the initiative workflow, the root issue, the `pm-lane` issue with its watchdog, and the first step (`write-outline`) under the lane, assigned to the product manager.
+The start trigger on the operator ingress (C9), carrying the lead's brief, starts an intake: the initiative id, the branch, the desk, the initiative workflow, the root issue, the `pm-lane` issue with its watchdog, and the first step (`write-outline`) under the lane, assigned to the product manager.
 
 ### A step and its handoff (C3, C4, G4)
 
@@ -172,7 +173,7 @@ Scope is W1 and W2 (greenfield waves G2 to G6). Requirement text and acceptance 
 | CEL-01 to CEL-05 | C6 Policy and ceiling | A ceiling action without a person's approval id; a ceiling tool run under a standing trust rule; a wait that turns into a yes on timeout; a person's answer relayed against the pin's rules |
 | WCH-01, WCH-02 | C7 Watcher | An escalation dropped silently; an agent answering for the ceiling person; a stuck-step classifier of Mandate's own |
 | LED-01 to LED-03 | C8 Ledger | An entry changed or deleted at runtime; an act without its actor; two entries for one idempotency key; a step lost, repeated or skipped across a restart |
-| OPS-01, OPS-02 | C9 Operator API | A status read from anything but Temporal and the ledger; a stop that leaves a step able to wake |
+| OPS-01 to OPS-03 | C9 Operator API | A call accepted without the operator token; a status read from anything but Temporal and the ledger; a trigger left unrecorded; a stop that leaves a step able to wake |
 
 ## 8. Quality attributes: how the design meets them
 
@@ -189,13 +190,13 @@ Scope is W1 and W2 (greenfield waves G2 to G6). Requirement text and acceptance 
 
 ## 9. Test strategy
 
-ADR-012: nothing faked; `make test` runs unit, property and simulation tests on pure rules; `make verify` runs contract tests and the native-behaviour suite against the deployed local stack; `make journeys` runs real agents on Haiku 5.5 against the sandbox programme. The verifier deploys and verifies as a black box from G2. Every test carries its `@pytest.mark.req("<id>")` marker with a product PRD requirement id, such as `GTE-03`.
+ADR-012: nothing faked. `make test` runs `tests/unit/` only: pure rules, properties and simulation with an injected clock. `make verify` runs, against the stack `make deploy` brought up, `tests/integration/` (each seam live: the pinned Paperclip with the native-behaviour checks, the GitHub sandbox repos with the Apps, Temporal and Postgres) and then `tests/verify/`: black-box scenarios, the end-to-end ones by real agents on Haiku 5.5, that trigger Mandate only through the operator ingress (C9, CTR-09) and judge only by the API's answers, the Paperclip issue tree and agent runs, GitHub pull requests and checks, and the ledger as the API shows it. They never import `src/`. The verifier runs them as a black box from G2 and watches Paperclip while they run. Every test carries its requirement marker (`@pytest.mark.req("<id>")`) with a product PRD requirement id, such as `GTE-03`.
 
 ## 10. Impact per repo
 
 | Repo | Change |
 | --- | --- |
-| `mandate` | The service (ADR-001), its Compose stack (Postgres, Temporal, the `github-mcp-server` sidecar, a pinned Paperclip for journeys), the hiring manifest and policy files, the specification, plan and vision |
+| `mandate` | The service (ADR-001), its Compose stack (Postgres, Temporal, the `github-mcp-server` sidecar, a pinned Paperclip for the verify scenarios), the hiring manifest and policy files, the specification, plan and vision |
 | `mandate-sandbox-meta`, `mandate-sandbox-svc` | The sandbox programme: the PM lane in G4 and G5, the spec lane in G6 |
 | prayog-skills, launchpad | No change; pinned at rc.7. Gaps are Mandate's declared overrides and upstream reports (plan section 12) |
 | Paperclip fork | No code change; a pinned build per environment |
@@ -214,7 +215,7 @@ The questions raised in G1 were settled by KD on 9 Dec 2026; each answer is writ
 | EOQ-06 | Capped loops: owner agent or person | The owner agent decides; `accept` and `extend` need the ceiling person's approval through `override_cap` | ADR-010 |
 | EOQ-07 | The required check on programme repos in G5 | The pin's `mandate` ruleset on the sandbox repos only; Mandate's own repos stay without branch rules until after the lane walks | ADR-008 |
 | EOQ-08 | How Mandate sees pushes and reviews on gate pull requests | A durable timer per open gate visit; webhooks later | ADR-008 |
-| EOQ-09 | Where journeys run | An ephemeral pinned stack from `make deploy`; 3190 for KD's live walks | ADR-012 |
+| EOQ-09 | Where the verify scenarios run | An ephemeral pinned stack from `make deploy`; 3190 for KD's live walks | ADR-012 |
 | EOQ-10 | The ledger checkpoint repo | Deferred to the audit export wave; W2 keeps the hash chain only | ADR-011 |
 
 Also settled: lane facts are a block in the lane issue's description (ADR-006); Temporal holds an initiative's working state with no mirror table (ADR-003); the gate App commits the drop (ADR-008); askers drop assign rights if the G3 proof holds (ADR-009).
