@@ -16,6 +16,8 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY src/ ./src/
 COPY postgres_migrations/ ./postgres_migrations/
 RUN chmod -R go-w src postgres_migrations
+# The desks volume takes this folder's owner when Docker first creates it.
+RUN mkdir /desk && chown app:app /desk
 USER app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 EXPOSE 8000

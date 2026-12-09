@@ -8,6 +8,7 @@ extra="forbid" must name every key to refuse unknown ones (ER-09). Regenerate th
 
 # Named by string or read by a tool vulture does not scan.
 # ORM columns and the ledger record's format.
+_.accepted_risks
 _.answers
 _.api_version
 _.APPROVED
@@ -34,6 +35,7 @@ _.defaults
 _.description
 _.dispatch
 _.DONE
+_.drop
 _.drop_at
 _.effect
 _.enabled
@@ -63,9 +65,10 @@ _.n_max
 _.number
 _.of
 _.on_exhausted
-_.OPTIONAL
 _.optional
+_.OPTIONAL
 _.ORCHESTRATED
+_.original_path
 _.owner
 _.paperclip_build
 _.PENDING
@@ -84,6 +87,7 @@ _.RewritePermitSchema
 _.role
 _.roles
 _.root_issue_id
+_.schema_version
 _.selector_type
 _.SKILL
 _.sync_board

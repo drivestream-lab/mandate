@@ -56,3 +56,7 @@ def write_github_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> N
         (app_dir / "github-app-installation-id").write_text("2\n", encoding="utf-8")
         (app_dir / "unit-test.pem").write_text("not a key\n", encoding="utf-8")
         monkeypatch.setenv(f"GITHUB_{role.upper()}_APP_DIR", str(app_dir))
+
+
+def write_desk_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DESK_ROOT", str(directory / "desks"))

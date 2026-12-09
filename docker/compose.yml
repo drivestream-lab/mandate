@@ -22,6 +22,9 @@ x-mandate: &mandate
     GITHUB_GATE_APP_DIR: /run/secrets/github-gate-app
     GITHUB_READ_APP_DIR: /run/secrets/github-read-app
     GITHUB_HELD_APP_DIR: /run/secrets/github-held-app
+    DESK_ROOT: /desk
+  volumes:
+    - desks:/desk
   extra_hosts:
     - "host.docker.internal:host-gateway"
   secrets:
@@ -59,6 +62,11 @@ services:
     image: ghcr.io/github/github-mcp-server@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6
     command: ["http", "--read-only", "--toolsets=repos,pull_requests,issues,actions"]
     restart: "no"
+
+volumes:
+  # The desks; Paperclip's agents mount it too from G3 (ADR-006).
+  desks:
+    name: mandate-${MANDATE_ENV}-desks
 
 secrets:
   operator-token:
