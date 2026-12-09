@@ -14,6 +14,8 @@ from src.engine.intake.intake_rules import (
 from src.engine.pin.pin_reader import read_pin
 from src.engine.pin.pin_routes import PinRouteError
 from src.engine.routing.step_rules import (
+    authorise_body,
+    stale_desk,
     deliverable_kind,
     entry_node,
     lane_owner,
@@ -23,6 +25,7 @@ from src.engine.routing.step_rules import (
     watcher,
 )
 from src.models.hiring_models import HiringManifest
+from src.models.desk_models import DeskChanges
 from src.models.initiative_models import DeliverableKindType, LaneFacts
 from src.models.pin_models import Pin
 from tests._helpers.pin_content import PIN_COMMIT, PIN_DIR, PIN_TAG, pin_file
@@ -110,3 +113,15 @@ def test_a_step_body_names_the_desk_the_check_and_the_handoff() -> None:
     assert "check.py write-outline INIT-X-1" in body
     assert "`handoff`" in body and "`ask`" in body
     assert "Mind the brief." in body
+
+
+def test_an_authorise_step_names_the_branch_and_the_authorise_tool() -> None:
+    body = authorise_body("INIT-X-1", "prd-pr-action", 1, "initiative/INIT-X-1", "MAN-1", None)
+    assert "`initiative/INIT-X-1`" in body and "`authorise`" in body and "`hold`" in body
+
+
+@pytest.mark.req("RTE-05")
+def test_a_step_never_wakes_on_a_desk_with_changes_nobody_handed_off() -> None:
+    assert stale_desk(DeskChanges(written=(), deleted=())) is None
+    refusal = stale_desk(DeskChanges(written=("docs/x.md",), deleted=("docs/y.md",)))
+    assert refusal is not None and "docs/x.md" in refusal and "docs/y.md (deleted)" in refusal

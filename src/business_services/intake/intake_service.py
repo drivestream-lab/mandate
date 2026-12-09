@@ -23,12 +23,15 @@ from src.engine.intake.intake_rules import (
     step_title,
 )
 from src.engine.ledger.idempotency_key import idempotency_key
+from src.engine.pin.pin_routes import node
 from src.engine.routing.step_rules import (
+    authorise_body,
     deliverable_kind,
     entry_node,
     lane_owner,
     node_lane,
     step_body,
+    stale_desk,
     step_persona,
 )
 from src.infra_services.desk_service import DeskService, initiative_branch
@@ -44,6 +47,7 @@ from src.models.initiative_models import (
     OpenStep,
 )
 from src.models.ledger_models import LedgerEntryDraft, LedgerEntryType
+from src.models.pin_models import WorkflowNodeType
 from src.models.paperclip_models import (
     IssueDraft,
     IssueStatusType,
@@ -53,6 +57,7 @@ from src.models.paperclip_models import (
 from src.models.workflow_models import (
     CloseInitiativeRequest,
     InitiativeInput,
+    LaneMoveRequest,
     OpenInitiativeRequest,
     OpenStepRequest,
 )
@@ -175,16 +180,27 @@ class IntakeService(BaseBusinessService):
         if agent is None:
             raise IntakeError(f"no hired agent for {persona}; the programme is not ready")
         deliverable = deliverable_kind(pin, request.node)
-        body = step_body(
-            initiative.initiative,
-            request.node,
-            request.round,
-            tree.desk,
-            tree.branch,
-            tree.root.identifier,
-            deliverable,
-            request.note,
-        )
+        await self._sync_desk(initiative, tree)
+        if node(pin, request.node).type is WorkflowNodeType.EXTERNAL_ACTION:
+            body = authorise_body(
+                initiative.initiative,
+                request.node,
+                request.round,
+                tree.branch,
+                tree.root.identifier,
+                request.note,
+            )
+        else:
+            body = step_body(
+                initiative.initiative,
+                request.node,
+                request.round,
+                tree.desk,
+                tree.branch,
+                tree.root.identifier,
+                deliverable,
+                request.note,
+            )
         issue = await self._paperclip.child_titled(
             tree.lane.issue_id,
             IssueDraft(
@@ -247,6 +263,72 @@ class IntakeService(BaseBusinessService):
             "mandate",
             {"root_issue_id": tree.root.issue_id, "reason": request.reason},
         )
+
+    async def hold_lane(self, request: LaneMoveRequest) -> None:
+        """Hold the lane at a node (a blocking gate, a loop at its cap, the lane's end in this
+        wave): the facts say where, the lane issue says why, the ledger records it."""
+        tree = request.tree
+        at = request.decision.node
+        await self.write_lane_facts(request.initiative, tree, held_at=at)
+        await self._paperclip.add_comment(tree.lane.issue_id, f"Held at {at}: {request.reason}")
+        await self._record(
+            request.initiative,
+            at,
+            tree.lane.lane,
+            request.decision.round,
+            "lane-held",
+            LedgerEntryType.LANE_HELD,
+            "mandate",
+            {
+                "root_issue_id": tree.root.issue_id,
+                "held_at": at,
+                "decision": request.decision.kind.value,
+                "reason": request.reason,
+            },
+        )
+
+    async def close_lane(self, request: LaneMoveRequest) -> None:
+        """Close the lane where the pin stops it: the lane and the root issue go done."""
+        tree = request.tree
+        await self.write_lane_facts(request.initiative, tree, closed=True)
+        for issue_id in (tree.lane.issue_id, tree.root.issue_id):
+            issue = await self._paperclip.issue(issue_id)
+            if issue.status not in (IssueStatusType.DONE, IssueStatusType.CANCELLED):
+                await self._paperclip.add_comment(issue_id, f"Closed: {request.reason}")
+                await self._paperclip.set_issue_status(issue_id, IssueStatusType.DONE)
+        await self._record(
+            request.initiative,
+            None,
+            tree.lane.lane,
+            1,
+            "lane-closed",
+            LedgerEntryType.LANE_CLOSED,
+            "mandate",
+            {"root_issue_id": tree.root.issue_id, "reason": request.reason},
+        )
+
+    async def _sync_desk(self, initiative: InitiativeInput, tree: InitiativeTree) -> None:
+        """Before a step wakes, its desk is at the branch's head with nothing left over (RTE-05):
+        a desk behind the branch follows it; a desk with changes stops the step."""
+        token = await self._github.client(GitHubAppRoleType.READ).token()
+        desk = await self._desks.prepare(
+            initiative.programme,
+            initiative.owner,
+            tree.repo,
+            initiative.initiative,
+            initiative.base_branch,
+            token,
+        )
+        remote = await self._github.client(GitHubAppRoleType.READ).branch_ref(
+            tree.repo, tree.branch
+        )
+        if remote is None:
+            raise IntakeError(f"{tree.repo} has no {tree.branch}")
+        if remote.object.sha != desk.head:
+            desk = await self._desks.follow(desk, token)
+        refusal = stale_desk(await self._desks.changes(desk))
+        if refusal is not None:
+            raise IntakeError(refusal)
 
     async def write_lane_facts(
         self,

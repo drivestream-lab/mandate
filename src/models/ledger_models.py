@@ -29,6 +29,9 @@ class LedgerEntryType(StrEnum):
     HANDOFF_REFUSED = "handoff-refused"
     FORGE_COMMIT = "forge-commit"
     STEP_FINISHED = "step-finished"
+    LANE_ROUTED = "lane-routed"
+    LANE_HELD = "lane-held"
+    LANE_CLOSED = "lane-closed"
 
 
 class VersionStamp(BaseModel):

@@ -172,7 +172,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [x] G4-02 The ask tool (HND-02, HND-05)
 - [x] G4-03 The handoff, end to end (HND-01, HND-02, HND-03, LED-02)
 - [ ] G4-04 Authorisation and the pull request at open_pr nodes (HND-02, HND-04)
-- [ ] G4-05 The router (RTE-02, RTE-03, RTE-05)
+- [x] G4-05 The router (RTE-02, RTE-03, RTE-05)
 - [ ] G4-06 A watchdog per step (WCH-01)
 - [ ] G4-07 Verify scenario: brief to PRD pull request (INT-01, INT-02, HND-05, RTE-02)
 - [ ] **Exit:** Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree

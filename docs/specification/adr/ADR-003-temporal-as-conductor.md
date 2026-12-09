@@ -18,7 +18,7 @@ Mandate reacts to tool calls, GitHub events and timers (ADR-002), and some react
 - **Slow work is queued.** The forge commit, the re-check at the new head, opening a pull request and a gate visit run after the answer. Their result is posted as a comment on the caller's step issue, and the next step is opened by the router (C4).
 - If inline work cannot finish inside the timeout budget, the Update answers `queued` and reports on the issue; it never leaves the caller without an answer.
 
-**Outcomes are typed** (H2): accepted, refused with findings, held on a named condition, or sent back to an earlier step by the pin's own rule. The router takes the next step from the pin's `Next:` line and outcomes (H1), never from a table in Mandate.
+**Outcomes are typed** (H2): accepted, refused with findings, held on a named condition, or sent back to an earlier step by the pin's own rule. The router takes the next step from the pin's `Next:` line and outcomes (H1), never from a table in Mandate. The router (G4) reads the node the pin's `workflow.yaml` names for the step's outcome, after the manifest's `next` is held equal to it: a skill node of the lane opens a step (its next round when it ran before; a node with `loop.max-rounds` at its cap escalates to its owner instead), a non-blocking gate whose outcomes all lead to one node is passed on the way (its visit is ADR-008's), a blocking gate holds the lane, an explicit external action opens an authorise step for the lane's owner, `stop` closes the lane and the root, and a skill node of another lane holds the lane until that lane's wave. Before a step wakes, its desk follows the branch head.
 
 **Each gate visit is a child workflow** (ADR-008).
 

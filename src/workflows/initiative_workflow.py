@@ -23,7 +23,13 @@ from src.models.handoff_models import (
     StepCommit,
     StepCommitRequest,
 )
-from src.models.initiative_models import InitiativeOpening, InitiativeTree, OpenStep
+from src.models.initiative_models import (
+    InitiativeOpening,
+    InitiativeTree,
+    OpenStep,
+    RouteDecision,
+    RouteKindType,
+)
 from src.models.tool_models import (
     Finding,
     HandoffAnswer,
@@ -35,11 +41,13 @@ from src.models.workflow_models import (
     CloseInitiativeRequest,
     InitiativeInput,
     InitiativePosition,
+    LaneMoveRequest,
     OpenInitiativeRequest,
     OpenStepRequest,
     OperatorTrigger,
     OperatorTriggerType,
     RecordedTrigger,
+    RouteRequest,
     StepCheckRequest,
     ToolCall,
     TriggerRecord,
@@ -55,10 +63,13 @@ step (INT-01) before it takes any call."""
 HANDOFF_END_TO_END = "handoff-end-to-end"
 """A handoff is reviewed for the open step only (entitlement, check.py, manifest, pin paths); an
 accepted one is committed by the forge, the step closed and the lane moved on (HND-01 to HND-03)."""
+LANE_ROUTER = "lane-router"
+"""After a step closes, the router moves the lane by the pin (RTE-02, RTE-03)."""
 WORKFLOW_PATCHES: tuple[str, ...] = (
     TOOL_CALL_WAITS_WHILE_PAUSED,
     INITIATIVE_INTAKE,
     HANDOFF_END_TO_END,
+    LANE_ROUTER,
 )
 """Patch ids in force, oldest first; workflow_version is how many are applied."""
 
@@ -141,6 +152,61 @@ class InitiativeWorkflow:
                 continue
             await self._finish(tree, step, f"Handed off and committed: {review.outcome}.")
             self._open = None
+            if review.outcome is not None and workflow.patched(LANE_ROUTER):
+                await self._route(tree, step, review.outcome)
+
+    async def _route(self, tree: InitiativeTree, step: OpenStep, outcome: str) -> None:
+        """Move the lane where the pin says: open the next step, hold, or close the lane."""
+        rounds: dict[str, int] = {}
+        for opened in self._steps:
+            rounds[opened.node] = rounds.get(opened.node, 0) + 1
+        decision = await workflow.execute_activity(
+            ActivityNameType.ROUTE_STEP.value,
+            RouteRequest(
+                initiative=self._input, tree=tree, step=step, outcome=outcome, rounds=rounds
+            ),
+            result_type=RouteDecision,
+            start_to_close_timeout=_ACTIVITY_TIMEOUT,
+            retry_policy=_RETRY,
+        )
+        passed = (
+            f"Passed the non-blocking gate(s) {', '.join(decision.passed_gates)}; their visit "
+            "comes with the gates wave."
+            if decision.passed_gates
+            else None
+        )
+        if decision.kind in (RouteKindType.OPEN_STEP, RouteKindType.AUTHORISE):
+            await self._open_step(tree, decision.node, passed)
+            return
+        if decision.kind is RouteKindType.CLOSE_LANE:
+            await self._move_lane(
+                ActivityNameType.CLOSE_LANE, tree, decision, f"{step.node} ended {outcome}"
+            )
+            return
+        reasons = {
+            RouteKindType.HOLD_AT_GATE: f"the blocking gate {decision.node} decides next",
+            RouteKindType.ESCALATE: (
+                f"{decision.node} ran {decision.round} rounds, its cap: its owner decides"
+            ),
+            RouteKindType.LEAVE_LANE: f"{decision.node} is the next lane's; it opens later",
+            RouteKindType.RUN_ACTION: f"{decision.node} runs without authorisation",
+        }
+        self._held = reasons[decision.kind]
+        await self._move_lane(ActivityNameType.HOLD_LANE, tree, decision, self._held)
+
+    async def _move_lane(
+        self,
+        activity_name: ActivityNameType,
+        tree: InitiativeTree,
+        decision: RouteDecision,
+        reason: str,
+    ) -> None:
+        await workflow.execute_activity(
+            activity_name.value,
+            LaneMoveRequest(initiative=self._input, tree=tree, decision=decision, reason=reason),
+            start_to_close_timeout=_ACTIVITY_TIMEOUT,
+            retry_policy=_RETRY,
+        )
 
     async def _finish(self, tree: InitiativeTree, step: OpenStep, reason: str) -> None:
         await workflow.execute_activity(

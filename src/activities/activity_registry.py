@@ -24,16 +24,18 @@ from src.models.handoff_models import (
     StepCommit,
     StepCommitRequest,
 )
-from src.models.initiative_models import InitiativeOpening, OpenStep
+from src.models.initiative_models import InitiativeOpening, OpenStep, RouteDecision
 from src.models.workflow_models import (
     ActivityNameType,
     CloseInitiativeRequest,
     HireStepRequest,
+    LaneMoveRequest,
     OpenInitiativeRequest,
     OpenStepRequest,
     ProgrammeInput,
     ProgrammeTriggerRecord,
     ReadinessRecord,
+    RouteRequest,
     RecordedTrigger,
     StepCheckRequest,
     TriggerRecord,
@@ -54,6 +56,8 @@ type ActivityHandler = (
     | Callable[[HandoffReviewRequest], Awaitable[HandoffReview]]
     | Callable[[StepCommitRequest], Awaitable[StepCommit]]
     | Callable[[FinishStepRequest], Awaitable[None]]
+    | Callable[[RouteRequest], Awaitable[RouteDecision]]
+    | Callable[[LaneMoveRequest], Awaitable[None]]
 )
 
 
@@ -77,4 +81,7 @@ def activity_handlers(container: Injector) -> dict[ActivityNameType, ActivityHan
         ActivityNameType.OPEN_INITIATIVE: intake.open_initiative,
         ActivityNameType.OPEN_STEP: intake.open_step,
         ActivityNameType.CLOSE_INITIATIVE: intake.close_initiative,
+        ActivityNameType.ROUTE_STEP: intake.route_step,
+        ActivityNameType.HOLD_LANE: intake.hold_lane,
+        ActivityNameType.CLOSE_LANE: intake.close_lane,
     }

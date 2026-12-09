@@ -82,3 +82,25 @@ class LaneFacts(InitiativeModel):
     pull_request: str | None = None
     held_at: str | None = None
     closed: bool = False
+
+
+class RouteKindType(StrEnum):
+    """What the router does after a step (RTE-02, RTE-03)."""
+
+    OPEN_STEP = "open-step"
+    ESCALATE = "escalate"
+    AUTHORISE = "authorise"
+    RUN_ACTION = "run-action"
+    HOLD_AT_GATE = "hold-at-gate"
+    CLOSE_LANE = "close-lane"
+    LEAVE_LANE = "leave-lane"
+
+
+class RouteDecision(InitiativeModel):
+    """The router's decision: its kind, the node it names, the node's round, and the
+    non-blocking gates passed on the way."""
+
+    kind: RouteKindType
+    node: str
+    round: int = 1
+    passed_gates: tuple[str, ...] = ()

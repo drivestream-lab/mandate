@@ -5,7 +5,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.models.initiative_models import InitiativeTree, IntakeBrief, OpenStep
+from src.models.initiative_models import InitiativeTree, IntakeBrief, OpenStep, RouteDecision
 from src.models.ledger_models import StoredLedgerEntry
 
 
@@ -26,6 +26,9 @@ class ActivityNameType(StrEnum):
     REVIEW_HANDOFF = "review_handoff"
     COMMIT_STEP = "commit_step"
     FINISH_STEP = "finish_step"
+    ROUTE_STEP = "route_step"
+    HOLD_LANE = "hold_lane"
+    CLOSE_LANE = "close_lane"
 
 
 class WorkflowStateType(StrEnum):
@@ -82,6 +85,25 @@ class OpenStepRequest(WorkflowModel):
     node: str = Field(min_length=1)
     round: int = Field(ge=1)
     note: str | None = None
+
+
+class RouteRequest(WorkflowModel):
+    """Where the lane goes after a step's outcome (RTE-02): decided from the pin."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    step: OpenStep
+    outcome: str = Field(min_length=1)
+    rounds: dict[str, int]
+
+
+class LaneMoveRequest(WorkflowModel):
+    """Hold the lane at a node, or close it, with the reason; the lane facts follow."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    decision: RouteDecision
+    reason: str = Field(min_length=1)
 
 
 class ToolCall(WorkflowModel):

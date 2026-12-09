@@ -8,6 +8,7 @@ a node the pin and the manifest do not settle is refused.
 """
 
 from src.engine.pin.pin_routes import PinRouteError, node
+from src.models.desk_models import DeskChanges
 from src.models.hiring_models import HiringManifest, StanceType
 from src.models.initiative_models import DeliverableKindType
 from src.models.pin_models import Pin, WorkflowNodeType
@@ -142,3 +143,40 @@ def decision_owner(pin: Pin, manifest: HiringManifest, kind: str) -> str:
     if len(owners) != 1:
         raise PinRouteError(f"decision kind {kind} has {len(owners)} owner personas: {owners}")
     return owners[0]
+
+
+def authorise_body(
+    initiative: str,
+    node_id: str,
+    round_number: int,
+    branch: str,
+    root_identifier: str,
+    note: str | None,
+) -> str:
+    """The brief of an external action the pin's authoriser authorises (`authorization:
+    explicit`): what Mandate will do, and how to authorise or hold it."""
+    lines = [
+        f"Initiative: **{initiative}**. Step: **{node_id}**, round {round_number}.",
+        "",
+        f"Mandate is ready to open the pull request of branch `{branch}` with its forge App. The "
+        f"brief is on {root_identifier}; the artifacts are on the branch. You are the pin's "
+        "authoriser for this action: it runs only on your decision.",
+        "",
+        f"- Read what the pull request would carry (the artifacts on `{branch}` and the steps "
+        "under this lane), then call Mandate's `authorise` tool with initiative "
+        f"`{initiative}`, step `{node_id}`, decision `authorise` or `hold`, and your reason.",
+        "- On `authorised`, Mandate opens the pull request and closes this issue: end your turn. "
+        "On `held`, say in a comment what must change; Mandate holds the lane.",
+        "- Never open a pull request or run git yourself.",
+    ]
+    if note:
+        lines.extend(["", "## Note from Mandate", "", note])
+    return "\n".join(lines)
+
+
+def stale_desk(changes: DeskChanges) -> str | None:
+    """Why a desk may not be woken on (RTE-05): changes no step handed off, or None."""
+    left = [*changes.written, *(f"{path} (deleted)" for path in changes.deleted)]
+    if not left:
+        return None
+    return f"the desk has changes no step handed off: {', '.join(left[:10])}"
