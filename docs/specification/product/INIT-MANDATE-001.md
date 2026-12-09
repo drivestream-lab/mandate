@@ -8,9 +8,9 @@ Nov 18, 2026 · @kd
 | --- | --- |
 | Product | Mandate |
 | Document | Product PRD for the whole product, all phases |
-| Status | `Final product intent, 18 Nov 2026; next: engineering readiness with architecture and design` |
+| Status | `Final product intent, 18 Nov 2026; updated 9 Dec 2026 after the greenfield re-plan and the G0 proofs (decisions 10 to 13)` |
 | Owner | PM (KD during bootstrap) |
-| Challenger | Principal engineer, who grounds it and writes the [engineering-ready PRD](https://claude.ai/artifact/AoRmaBQcBDLHtsDrK9hXxv), with architecture and design |
+| Challenger | Principal engineer, who grounds it and writes the engineering-ready PRD (`INIT-MANDATE-001-engineering.md`, beside this file), with architecture and design |
 | Inputs | [Mandate: product vision](https://claude.ai/artifact/MJn8beQ3JorGSSyUWeDeoR), [decision briefs](https://claude.ai/artifact/RYjkPjL3eryoc6P8iwzrmk), [INIT-MANDATE-001 outline](https://claude.ai/artifact/4GtpRmDHR4EjJBiehveiVe) |
 | Ids | `CAP-*`, `J-*`, `REQ-*`, `OQ-*` per `prayog-skills/references/id-conventions.md`; these ids are stable and are reused unchanged by the engineering-ready PRD and every initiative |
 
@@ -27,7 +27,10 @@ Nov 18, 2026 · @kd
 7. **Compared, never copied.** Other tools are a mirror; Mandate's design follows its own principles.
 8. **A gate is a merge, and only merges block (21 Nov).** A gate is a merge into develop, or from develop into main, signed on its pull request with a label, an approval carrying the attestation, and the pull request marked ready. Mandate's one required check allows the merge only when that signoff matches the head and the decision is in the ledger. Every other decision is recorded and counts toward promotion, but work does not wait for it. Paperclip carries work, questions and escalations, never a gate. A non-merge decision is made on its pull request when it has one, otherwise as a Paperclip question; a recorded no fails the next downstream merge until it is resolved.
 9. **The cut into initiatives is decided after the engineering-ready PRD.**
-10. **Aligned with delivery contract v3.0.0-rc.5 (1 Dec 2026, KD).** Each role is a builder and a challenger of that role, working like a human team. The lead gives a brief; the PM builder writes the outline and the PRD; the PM challenger runs readiness on it (structure, grilling, red-team) and answers its questions as the skill defines, the builder revises until no blocking question is left, and only a promoted PRD reaches PRD acceptance. The principal engineer grounds the accepted PRD against the code at the start of the spec lane, not before PRD acceptance. Each agent's judgement comes from a versioned persona; what a step does comes from the contract's skills; facts about a programme come from its meta repo. Until owner policy exists (W5), the default policy is automated: agents decide and record why, and the only stop for a human is a forge action (a commit or opening a pull request).
+10. **Aligned with delivery contract v3.0.0-rc.7 (9 Dec 2026, KD).** Mandate pins prayog-skills `v3.0.0-rc.7` (`7a1dd09`) with launchpad `v0.5.40-rc.7`. **Each persona in the pin is an agent**, hired per programme, and the team walks the pin's lanes the way a human team does: the lead gives a brief; the product manager writes the outline and the PRD; the pm lane's judge (`run-readiness`) runs readiness and puts each question to the persona that owns that decision kind, which answers with its reason; only a promoted PRD reaches PRD acceptance. Grounding opens the spec lane. Each agent's judgement comes from its pinned persona plus Mandate's declared overrides; what a step does comes from the pin's skills; facts about a programme come from its meta repo. Forge actions (a commit, opening a pull request) run as the pin authorises them: at once where the pin says `automated`, after the pin's authoriser has authorised where it says `explicit`. No forge action waits for a person by default.
+11. **People come in only at the org ceiling (9 Dec 2026, KD).** Owners answer inside the team. A person is asked only for caps, overrides, budget, an escalation no agent could resolve, and an action the pin has no step for. The ceiling is an approval in Paperclip that names the person who gave it; it never expires into a yes.
+12. **One issue tree per initiative (9 Dec 2026, KD).** In Paperclip each initiative is one tree: the initiative, its lanes, their steps and gate visits, and the questions under each step. Anyone can see where an initiative stands, and who asked whom, in one place.
+13. **Sandbox autonomy is agent (8 Dec 2026, KD).** On the sandbox programme the deciders sign their gates, and the reviewer and verifier act, as agents from the start; escalations still go to people. Earned autonomy (section 8) applies from the data programme on.
 
 ## 1. Problem and job to be done
 
@@ -68,13 +71,13 @@ Nov 18, 2026 · @kd
 | Actor | Who | What they need from Mandate |
 | --- | --- | --- |
 | Company owner | KD | Create programmes, set policies and ceilings where limits are wanted, be informed of promotions and demotions, see every programme |
-| Programme lead | A named human or a lead agent per programme | Give the brief that starts an initiative, handle escalations that agents could not resolve, tune policy within the company ceiling |
+| Programme lead | A named human or a lead agent per programme | Give the brief that starts an initiative, tune policy within the company ceiling |
+| Ceiling person | A named human per programme (KD during bootstrap) | Approve or reject what reaches the org ceiling (caps, overrides, budget, person-authorised actions) in Paperclip, and answer escalations no agent could resolve |
 | Decision owner | A named human per programme and gate class, with an optional backup | Decide the gates still held by humans, blind-first at intent and design gates; overrule within a veto window |
 | Emergency merger | Named humans, on Mandate's own programme only | Merge into Mandate's repos when Mandate cannot act; close the follow-up review |
 | Deciding roles | Agents: intent decider, design decider, release decider, housekeeping decider | Record a blind call at every decision of their class from the first one; take over a gate when it is promoted; never decide on work they authored or challenged |
-| PM | Agents in the PM role: a builder and a challenger | Builder: write the outline from the lead's brief, write PRD candidates, fold the answered questions into the latest candidate and revise, promote the PRD. Challenger: run readiness on the builder's PRD (structure, grilling, red-team), raise questions with options and a recommendation and answer them with reasons as the readiness skill defines, recommend which candidate to promote. Both: answer product questions from the spec lane, check acceptance test coverage |
+| PM | The product manager agent, with the pm lane's judge (`run-readiness`) | Write the outline from the lead's brief, write PRD candidates, fold the answered questions into the latest candidate and revise, promote the PRD; own the pm lane's decision kinds and answer questions about them with reasons; answer product questions from the spec lane. The judge runs readiness on the PRD (structure, grilling, red-team) and puts each question to its owner |
 | Principal engineer | Agent | Ground the accepted PRD against the code at the start of the spec lane, raise product questions back to the PM, challenge specs and triage |
-| Delivery Coordinator | Mandate's own agent in Paperclip | Create and assign each step's work to the right role agent and show where work waits for a human; it carries Mandate's routing and judges nothing |
 | Tech lead | Agent, one per repo | Write that repo's spec and wave plan |
 | Platform engineer | Agent | Run Launchpad to create the programme and each new repo; build and change environments, the walking skeleton and the platform contract |
 | Coder | Agent | Build waves against specs and acceptance tests it cannot change |
@@ -85,19 +88,22 @@ Nov 18, 2026 · @kd
 | Auditor | Anyone checking later, internal or for an assessment | Ask why a change shipped and get the full trail; export it |
 | Platform operator | Whoever runs the stack | Install, upgrade, back up and restore Mandate; watch its health; meet its recovery target |
 
+**Names.** The agents are the pin's personas: the core roles (product-manager, tech-lead, software-engineer, code-reviewer, quality-engineer, platform-engineer), the deciders and the optional roles. Where this PRD says principal engineer it means the tech-lead persona at grounding and spec review; coder means software-engineer; verifier means quality-engineer; PM builder means the product-manager persona and PM challenger the pm lane's judge (`run-readiness`); builder and challenger in general mean a step's author and the lane's judge skill. Mandate has no agent of its own: it opens and routes each step itself (decision 12).
+
 While one person holds several human roles, agents author and the human decides, so nobody decides on their own artifact. Mandate records which role each act was in. Agents and humans act under their own identity; nobody acts for anyone else. Where several role agents share one GitHub App for commits and pull requests, each commit and pull request names the role agent that acted, and Mandate's ledger records it, so the act stays attributable.
 
-Each role agent works from three things kept apart: the contract's skills say what a step does and how; a versioned persona says how that role thinks and judges; the programme's meta repo holds the facts about the product. Agents may consult each other inside a step, as people on a team do; Mandate records every consult and its answer.
+Each role agent works from three things kept apart: the contract's skills say what a step does and how; a versioned persona says how that role thinks and judges; the programme's meta repo holds the facts about the product. Agents may consult each other inside a step, as people on a team do: a question or confirmation goes through Mandate to the persona that owns the decision, as a child of the asking step, and Mandate records every consult and its answer.
 
 ## 4. Scope and non-goals
 
-**Mandate owns:** the progress of each work item through its workflow; the gates and who may decide each one; the decision ledger and its outcomes; autonomy (rungs, promotion, demotion); consequential writes to GitHub (merges and issue copies); engineering readiness; the shared codebase context; policy; process measurement; and the control tower.
+**Mandate owns:** the progress of each work item through its workflow and its issue tree in Paperclip; judging the work with the pin's validators; every write to GitHub (commits, pull requests, merges), through its own Apps; the gates and who may decide each one; the org ceiling; the decision ledger and its outcomes; autonomy (rungs, promotion, demotion); hiring and equipping the team; engineering readiness; policy; process measurement; and the control tower.
 
-**Mandate uses, and does not own:** Paperclip for running agents, the board, threads, inbox, budgets and org chart; GitHub for code, pull requests, checks and issues; `prayog-skills` for the workflows, kinds, ids and skills; each repo's `AGENTS.md` for stack rules; the platform engineer's pipelines for deployment; Launchpad (\`drivestream-lab/launchpad\`) for creating a programme's meta repo and every repo added later, with its gitflow, harness, skills and service catalogue.
+**Mandate uses, and does not own:** Paperclip for running agents, waking and watching them, the board, issues and their tree, threads, inbox, approvals, the tool gateway, budgets and org chart; GitHub for code, pull requests, checks and issues; `prayog-skills` for the workflows, kinds, ids and skills; each repo's `AGENTS.md` for stack rules; the platform engineer's pipelines for deployment; Launchpad (\`drivestream-lab/launchpad\`) for creating a programme's meta repo and every repo added later, with its gitflow, harness, skills and service catalogue.
 
 **Non-goals**, each something Mandate could drift into:
 
-- **Running agents.** Paperclip launches, schedules, budgets and recovers runs.
+- **Running agents.** Paperclip launches, schedules, budgets, wakes, watches and recovers runs; Mandate never reads, retries or classifies them.
+- **Giving agents GitHub credentials.** Agents read GitHub through a read-only tool and never write to it; Mandate's Apps make every write.
 - **Being the board or the chat.** People work in Paperclip; Mandate adds only what Paperclip cannot show.
 - **Judging in its own name.** All judgement comes from role agents or humans; Mandate retrieves, checks, routes, applies policy rules and records.
 - **Mandatory human steps.** No step is human by construction; human steps exist only as gates at L0 or as policies the owner sets.
@@ -193,7 +199,7 @@ Each requirement is something a user can observe. The engineering-ready PRD keep
 
 | Id | Requirement | Journeys |
 | --- | --- | --- |
-| REQ-05 | A role card is versioned and states responsibilities, gates held, skills bundle, allowed tools and environments, and budget. Each role has a builder persona and a challenger persona that say how an agent in that role thinks and judges; personas are versioned, Mandate keeps each agent's instructions in step with the pinned persona version, and every step and decision records the persona version it ran under | J-02 |
+| REQ-05 | A role card is versioned and states responsibilities, gates held, skills bundle, allowed tools and environments, and budget. Each role is a persona from the pin, hired as one agent; Mandate keeps each agent's instructions in step with the pinned persona plus Mandate's declared overrides, and every step and decision records the persona version it ran under | J-02 |
 | REQ-06 | Hiring an agent into a role, whether a general agent with role skills or a specialist agent, is a design gate decided at its rung and recorded | J-02 |
 | REQ-07 | A newly hired agent's agent-held gates start in shadow, whatever rung the role holds elsewhere | J-02, J-26 |
 | REQ-08 | An agent acts only in its own role and programme; anything outside is refused and recorded | J-01 |
@@ -225,7 +231,7 @@ Each requirement is something a user can observe. The engineering-ready PRD keep
 
 | Id | Requirement | Journeys |
 | --- | --- | --- |
-| REQ-21 | When a step finishes, the next step starts for the right role without human action, unless the next node is a gate or policy holds it for a human. Agents take each judgement themselves and record why. Until owner policy exists (W5), the default policy, versioned like any other policy, holds only forge actions (a commit or opening a pull request) for a human go; every other step runs automated | J-05, J-06 |
+| REQ-21 | When a step finishes, the next step starts for the right role without human action, unless the next node is a gate or policy holds it for a human. Agents take each judgement themselves and record why. Forge actions (a commit or opening a pull request) run as the pin authorises them: at once at `automated` nodes, after the pin's authoriser has authorised at `explicit` nodes; no forge action waits for a person by default | J-05, J-06 |
 | REQ-22 | Each work item finishes on the workflow version it started on; a new version applies only to work started after it | J-24 |
 | REQ-23 | No transition outside the pinned workflow is possible | J-05 |
 | REQ-24 | Ids, kinds, steps and gates come from the pinned contract, never from Mandate itself | J-24 |
@@ -266,7 +272,7 @@ PRD readiness (before PRD acceptance) is the PM's: the challenger runs it on the
 | REQ-41 | Nobody, agent or human, decides a gate on an artifact they authored or challenged | J-05 |
 | REQ-42 | A decision covers only the exact version reviewed; if the target changes, the approval no longer counts and the gate reopens | J-09 |
 | REQ-43 | A gate held by a human never moves without that human's decision: no default, no fallback option, no acceptance on timeout | J-06, J-21 |
-| REQ-44 | Every artifact has a builder and an independent challenger (section 8), each a separate agent with its own persona; the challenger quotes what it finds, cites the standard and proposes a fix, and never decides for the builder; the builder answers every finding, accepted and fixed or rejected with a reason; their loop has a round limit | J-03, J-04, J-05, J-07 |
+| REQ-44 | Every artifact has an author and an independent judge (section 8): the lane's judge skill, run in a fresh context; the judge quotes what it finds, cites the standard and proposes a fix, and never decides for the owner; the author answers every finding, accepted and fixed or rejected with a reason; their loop has the pin's round limit | J-03, J-04, J-05, J-07 |
 | REQ-103 | At intent and design gates held by a human, the deciding role's call is sealed in the ledger and never appears on the pull request before the human signs off; it is revealed once the signoff is recorded. At verification and housekeeping gates the recommendation is shown with the evidence | J-16 |
 | REQ-104 | Content from outside the programme (issue text, bug reports, comments and code from non-role accounts) is marked untrusted in every brief and shown raw beside any summary; anything an agent derives from it carries the same mark; no agent acts on instructions found in it | J-29 |
 | REQ-121 | Only merges block. Every other decision (technical review, clarification checkpoints, triage, hiring) is recorded in the ledger with its holder and counts toward promotion, but no work waits on it. When an upstream artifact changes after a signoff, the downstream signoff is marked stale and must be signed again on the new head. A non-merge decision is made where its artifact lives: as a review on the pull request when there is one (technical review, clarification checkpoints), otherwise as a Paperclip question (triage, hiring, adding a repo), with the deciding role's call sealed first on both. A recorded no does not stop work, but the next merge gate downstream of that artifact fails Mandate's check until the artifact is revised and decided again or the holder withdraws the no | J-06, J-09 |
@@ -358,7 +364,7 @@ PRD readiness (before PRD acceptance) is the PM's: the challenger runs it on the
 
 | Id | Requirement | Journeys |
 | --- | --- | --- |
-| REQ-82 | Inside Paperclip, a control tower page shows every programme's work in flight on its workflow, waiting gates with age and holder, escalations and the current bottleneck | J-01, J-06 |
+| REQ-82 | A control tower shows every programme's work in flight on its workflow, waiting gates with age and holder, escalations and the current bottleneck | J-01, J-06 |
 | REQ-83 | An autonomy map shows each gate's rung, ceiling, agreement, promotion eligibility and recent demotions | J-17 |
 | REQ-84 | A programme view shows workflow version, roles and agents, rungs, measures and version comparisons; a work item view shows its position, outline, both PRDs, question log and every decision with evidence and commit | J-04, J-23 |
 | REQ-85 | A "my gates" view lists the gates and product questions waiting for the viewer, oldest first, and the promotions and demotions made since they last looked; a settings page holds policy values, workflow versions, the role catalogue and the outline standard | J-01, J-17 |
@@ -369,8 +375,8 @@ PRD readiness (before PRD acceptance) is the PM's: the challenger runs it on the
 
 | Id | Requirement | Journeys |
 | --- | --- | --- |
-| REQ-88 | When a loop passes its round limit, a gate has no eligible decider, a step stalls past the limit, a gate passes its expiry, or a budget or cost target is reached, Mandate escalates first to an agent named in policy that is not a party to the work in question (for example the design decider for a tech lead and principal engineer disagreement), with what has happened and the options | J-07, J-21 |
-| REQ-89 | An escalation the agent cannot resolve within its window goes to the lead, then to the company owner; every escalation and its resolution is recorded | J-21 |
+| REQ-88 | When a loop passes its round limit, a gate has no eligible decider, a step stalls past the limit, a gate passes its expiry, or a budget or cost target is reached, Mandate escalates first to the persona the pin names as owner of that decision (an agent), with what has happened and the options; whatever changes a cap, an override or a budget goes to the programme's ceiling person (REQ-126) | J-07, J-21 |
+| REQ-89 | An escalation the owner cannot resolve within its window goes to the programme's ceiling person, then to the company owner; no agent answers for a person; every escalation and its resolution is recorded | J-21 |
 
 ### CAP-18 Resilience
 
@@ -405,7 +411,19 @@ PRD readiness (before PRD acceptance) is the PM's: the challenger runs it on the
 | REQ-115 | Mandate can be backed up and restored to a point in time, and in-flight work resumes from the restored state | J-22 |
 | REQ-116 | Mandate reports its own health and alerts the platform operator when it cannot act | J-22, J-28 |
 | REQ-117 | Once Conduit has passed the phase 1 gate, Mandate's own development joins as a programme governed by Mandate | J-17, J-28 |
-| REQ-120 | Until Mandate's own development joins as a programme, Mandate is built by Claude Code with two human accounts: a builder commits locally with check and test, a verifier checks the same worktree once it is clean (check, test, deploy, verify), and the pull request opens only after verify passes and is merged by the other user (engineering-ready PRD PL-16). Every merge and review decision is recorded in the ledger's own format; those records are imported when Mandate's programme is onboarded, so its history is complete from the first decision | J-28 |
+| REQ-120 | Until Mandate's own development joins as a programme, Mandate is built by Claude Code with two human accounts: a builder commits locally with check and test, a verifier deploys and verifies the same clean worktree as a black box, and the phase pull request opens only after verify passes and is merged by the other user (the plan's section 5). Every merge and review decision is recorded in the ledger's own format; those records are imported when Mandate's programme is onboarded, so its history is complete from the first decision | J-28 |
+
+### CAP-22 Agent organisation in Paperclip
+
+Added 9 Dec 2026 after the G0 proofs (decisions 10 to 13).
+
+| Id | Requirement | Journeys |
+| --- | --- | --- |
+| REQ-124 | Each initiative is one issue tree in Paperclip: the initiative, one issue per lane, the steps and gate visits under their lane, and the questions and confirmations under their step. Mandate creates, opens and closes the initiative, lane and step issues; agents never do. Listing an initiative or a lane shows its whole trail, and a person can pause, resume or cancel one as a whole | J-03 to J-06 |
+| REQ-125 | A question or confirmation goes to the persona the pin names as owner of that decision, as a child of the asking step; the asker waits on it; who asked whom, and the answer, are recorded | J-04, J-05 |
+| REQ-126 | The org ceiling is an approval in Paperclip that a named person gives or refuses. Mandate acts on a ceiling action only with that approval on record; a standing rule that approves such actions automatically is refused; a wait for the person is bounded by policy and escalates on expiry, never turning into a yes | J-21 |
+| REQ-127 | Before a person's answer is relayed into a step, Mandate checks it against the pin's rules it touches; on a conflict it goes back to the person with the rule quoted. An action the pin has no step for runs only when a person authorises it, and the authoriser is recorded | J-21 |
+| REQ-128 | Agents never hold GitHub credentials. They read programme repos through a read-only tool under Mandate's App; every write is made by Mandate's Apps and names the agent or person who caused it | J-05, J-06 |
 
 ## 8. Autonomy model
 
@@ -427,7 +445,9 @@ Autonomy is the product. It is held per programme, per gate and per kind. The ru
 | C verification | Release (wave merge into develop) and production release (develop into main), both blocking; code review and rollout steps are recorded and do not block | Release decider | Clean, exercised outcomes only: no reverts or linked defects in the release watch |
 | D housekeeping | Closure merges into develop (the last sign drops walk-time papers and folds tests, as the contract defines), which block; other chores, docs and issue hygiene are recorded and do not block | Housekeeping decider | Clean, exercised outcomes only |
 
-**Default policies that hold for a human** (the owner can relax or add them): incident fix release, data migration, production infrastructure release and production release (develop into main, held by Launchpad's release-managers at L0). Until owner policy exists (W5), the default policy also holds every forge action (a commit or opening a pull request) for a human go; every other step runs automated, with each agent recording why it decided as it did.
+**Default policies that hold for a human** (the owner can relax or add them): incident fix release, data migration, production infrastructure release and production release (develop into main, held by Launchpad's release-managers at L0). Forge actions are not held: they run as the pin authorises (decision 10), and every step runs automated, with each agent recording why it decided as it did.
+
+**The org ceiling is separate from the rungs.** Whatever the rung, caps, overrides, budget and actions the pin has no step for go to the programme's ceiling person as an approval (REQ-126). On the sandbox programme the deciders sign as agents from the start (decision 13); the rungs, promotion and demotion below are earned on the data programme.
 
 **Promotion** is automatic. When a gate meets its thresholds (decisions at its rung, the evidence its class counts, minimum stay, no critical miss), Mandate moves it up one rung, or from L0 straight to L2 at intent and design gates, records why, and informs the owner and decision owner. The gate passes to its deciding role, whose own blind record earned it. No agent promotes a gate it holds; any human with authority can reverse a promotion.
 
@@ -435,18 +455,14 @@ Autonomy is the product. It is held per programme, per gate and per kind. The ru
 
 **Earned trust belongs to an agent setup.** A change to the model, adapter, persona or skills behind a gate, as listed in policy, drops it one rung until a short shadow run re-earns it.
 
-**Builder and challenger pairs.** Every artifact has a builder and a challenger, separate agents like a junior and a senior on a human team. It is challenged against evidence its builder did not produce; the challenger proposes, the builder decides in their own domain, and the gate decides the artifact.
+**Author and judge.** Every artifact has an author and a judge, separate as a junior and a senior on a human team: the pin gives each lane a judge skill that grades the lane's artifacts in a fresh context, against evidence the author did not produce. The judge proposes; the persona that owns the decision decides it (the pin's decision ownership); the gate decides the artifact.
 
-| Artifact | Builder | Challenger | Ends at |
+| Lane | Authors (personas) | Judge | Ends at |
 | --- | --- | --- | --- |
-| Outline | PM builder, from the lead's brief | PM challenger | Outline acceptance |
-| PRD | PM builder | PM challenger, through readiness (structure, grilling, red-team) | Promoted with no blocking question open, then PRD acceptance |
-| Grounding report | Principal engineer | PM, for intent | Before the repo's spec work starts |
-| Per-repo spec | Tech lead | Principal engineer | Spec sign-off |
-| Acceptance tests | Verifier | PM, for coverage | Part of spec sign-off |
-| Platform contract | Platform engineer | Verifier | Before the first feature wave |
-| Wave code | Coder | Verifier and code reviewer | Release |
-| Kind of an item | Reporter | Principal engineer | Triage |
+| pm | product-manager | `run-readiness` | PRD acceptance (the `prd` gate) |
+| spec | tech-lead, quality-engineer | `review-spec` | Spec sign-off (the `spec` gate) |
+| implement | software-engineer, code-reviewer, quality-engineer, security-engineer | `review-code` | Release (the `wave` gate) |
+| ops | the core roles | none | Triage and housekeeping |
 
 ## 9. Kinds of work and lifecycle coverage
 
@@ -509,12 +525,12 @@ What the product promises its users regardless of feature. Targets marked defaul
 
 | Constraint | Detail |
 | --- | --- |
-| Language | Python for Mandate; TypeScript only for the Paperclip plugin, as Paperclip requires |
-| Runtime platform | Paperclip, forked to `drivestream-lab`, pinned to a release, used through its API and plugin interface only |
+| Language | Python for Mandate; there is no Paperclip plugin |
+| Runtime platform | Paperclip, forked to `drivestream-lab`, pinned to a build per environment, used through its REST API and its tool gateway only: agents reach Mandate as an MCP server behind the gateway |
 | Programme and repo setup | Launchpad, pinned to a release (0.5.39 at 30 Sep 2026); its meta repo configuration is the source of truth for a programme's repos and stacks, and Mandate reads it rather than keeping its own copy |
-| GitHub | Mandate's own GitHub App for merges and issue copies; no Paperclip Cloud in the path; Paperclip telemetry off |
+| GitHub | Mandate's own GitHub Apps, one per role (forge, gate, read); agents read through a read-only tool under the read App and never hold a credential; no Paperclip Cloud and no Paperclip-managed GitHub connection in the path; Paperclip telemetry off |
 | Model traffic | Agents' model calls go through LiteLLM with keys per role |
-| Workflow source | The delivery contract and workflows in `prayog-skills`, pinned by version |
+| Workflow source | The delivery contract and workflows in `prayog-skills`, pinned by version (`v3.0.0-rc.7`); Mandate never edits the pin and fills its gaps with declared overrides |
 | People act in | Paperclip's inbox and threads; Buzz is retired |
 | Built by | Claude Code, following this delivery process |
 | Starting point | Greenfield; ADH is reference only and its review findings become test cases |
@@ -537,9 +553,9 @@ What the product promises its users regardless of feature. Targets marked defaul
 | Release unit | Per wave |
 | PRD acceptance | Every initiative |
 | Workflow version | Fixed at start; never changes mid-flight |
-| Review round limit | 3 |
-| Product question rounds | 3; principal engineer proposes blocking, PM confirms |
-| Escalation | Responsible agent first; lead after 1 working day; owner after 2 more |
+| Review round limit | The pin's loop cap (5 in the pm and spec lanes); going past it needs the ceiling person's approval |
+| Forge actions | Run as the pin authorises; no human go |
+| Escalation | The owning persona first; the programme's ceiling person after 1 working day; the company owner after 2 more |
 | Gate expiry before escalation | 2 working days |
 | No-progress limit | 1 working day |
 | Calendar | Programme time zone, Monday to Friday |
@@ -557,8 +573,8 @@ What the product promises its users regardless of feature. Targets marked defaul
 
 **Assumptions** (if one proves false, the requirements that rest on it are revisited)
 
-1. Paperclip's plugin interface, issue events, execution policy and human decisions are stable enough at a pinned release to build on without core changes.
-2. Paperclip's inbox can carry a question with several options and return the answer with the answerer's identity.
+1. Paperclip's tool gateway, issue tree, approvals and task watchdog are stable enough at a pinned build to build on without core changes; a check suite re-proves them on every upgrade (proved on rc.7 in G0, 9 Dec 2026).
+2. Paperclip's approvals carry a person's yes or no with their identity (proved in G0).
 3. Self-hosted Paperclip with a GitHub token or app is enough; Paperclip Cloud is not needed.
 4. `prayog-skills` can publish versioned contracts carrying gate classes, the nine kinds and their workflows, the outline standard and the readiness contract.
 5. Decision owners act within the policy windows most of the time.
@@ -574,7 +590,7 @@ What the product promises its users regardless of feature. Targets marked defaul
 | Too few decisions per gate to judge | Promotion stalls | Thresholds by gate frequency; earn per kind, where chores and bugs move faster |
 | Mandate is a single point of failure | Every programme waits during an outage | Recovery target; health alerting; emergency path to fix Mandate itself |
 | Mandate governs its own build | A Mandate defect blocks its own fix | The emergency path on Mandate's repos only (J-28) |
-| Paperclip changes under us | Integration breaks on upgrade | Pin releases; zero core patches; thin plugin; fail safe on unknown versions |
+| Paperclip changes under us | Integration breaks on upgrade | Pin builds; zero core patches; no plugin; a native-behaviour check suite on every upgrade; fail safe on unknown versions |
 | Gaming by authors | Acceptance tests weakened or evidence invented | Protected path, independent verifier, run-signed evidence, commit binding |
 | Hostile content in issues and PRs | An agent or a brief is steered by an attacker | Untrusted content marked and never acted on (REQ-104) |
 | Process changes confound measures | Cannot tell what improved | Version stamps, replay and canary releases |
@@ -587,13 +603,13 @@ Each has an owner and a default; none blocks the engineering-ready PRD.
 | --- | --- | --- | --- |
 | OQ-01 | Do the `prayog-skills` contract changes belong to Mandate's initiatives or to a parallel `prayog-skills` initiative? | KD | Decided 19 Nov: a parallel prayog-skills initiative producing contract v3, finished as a phase 0 precondition. Grounded in sdd-delivery v2 at prayog-skills 0.5.6, whose human-checkpoint nodes and human-gates-never-auto-transition principle forbid agent-decided gates. v3 replaces human-checkpoint with a gate node carrying its class and whether it blocks (only merges into develop or main block; every other gate node is recorded without stopping the lane; amended 21 Nov); the principle becomes: a gate moves only on its holder's recorded decision, the holder being a human or a deciding role by rung; workflows for all nine kinds; deciding roles in the role vocabulary; WorkManifest and handoff envelope kept. Mandate pins v3 from W1 |
 | OQ-02 | Which durable execution engine? | Principal engineer, architecture | Self-hosted Temporal, settled in the architecture review |
-| OQ-03 | Repo names for Mandate, the plugin and the meta repo | KD | `mandate`, `mandate-control-tower`, `mandate-meta` (folded into `mandate` on 9 Dec 2026), created through Launchpad. Confirmed 19 Nov, adding mandate-verify (human-only merges), mandate-sandbox-meta and mandate-sandbox-svc; see the engineering-ready PRD, PL-1 |
+| OQ-03 | Repo names for Mandate, the plugin and the meta repo | KD | Decided 9 Dec 2026: one repo, `mandate`; `mandate-control-tower`, `mandate-verify` and `mandate-meta` were removed in the greenfield re-plan (the documents live in `mandate`). The sandbox programme is `mandate-sandbox-meta` and `mandate-sandbox-svc` |
 | OQ-04 | Are the responsiveness, load and recovery targets right? | KD | Decided 19 Nov: accept the defaults in section 10 and re-check them against the sandbox stage's measurements |
 | OQ-05 | Are the remaining policy defaults right (minimum stay, emergency follow-up review)? Evidence retention of 30 days and a 1-hour recovery target were confirmed on 18 Nov | KD | Decided 19 Nov: accept section 11 (minimum stay 10 decisions or 2 weeks, whichever is later; emergency follow-up within 2 working days); values change without code |
 | OQ-07 | Is the AWS retail store sample the second programme? | KD | Decided 19 Nov: no. Mandate's own development is programme two at phase 4 (REQ-117); the AWS retail store sample is programme three |
 | OQ-08 | What counts as a critical miss? | PM | An agent decision later linked to a revert or a severity-1 defect, or one a human overruled because it would have released a failing test, or a decision taken on evidence later found invalid (decided 19 Nov) |
 | OQ-09 | What is the outcome check for each gate class? | PM | Decided 19 Nov: as in section 8, with production release using the class C check |
-| OQ-10 | Day-1 verification environments: compose on a build host, or a cluster? | Platform engineer, architecture | Decided 19 Nov: Compose on the GitHub runner inside mandate-verify; a cluster from programme three |
+| OQ-10 | Day-1 verification environments: compose on a build host, or a cluster? | Platform engineer, architecture | Reopened 9 Dec 2026: `mandate-verify` was removed in the re-plan; settled when the implement lane (W3) is planned |
 | OQ-11 | Launchpad creates a GitHub project board per programme, but Paperclip's board is the board | KD | Decided 19 Nov: not created for Mandate programmes (project\_board.enabled: false); GitHub issues are copies only, and the project's fields live on the PR template and Mandate's work-item view. Launchpad's enforced branching policy is adopted unchanged |
 | OQ-12 | What do Launchpad's delivery labels and review roles mean under Mandate? | KD | Decided 19 Nov: on governed repos require\_pr\_reviews is 0, replaced by one required check, mandate/gate-decision, which Mandate posts only when the signoff on the current head (the workflow's label such as wave-accepted, an Approve carrying the attestation, the pull request ready) matches and the decision is in the ledger; at L0 the human signs on GitHub and the workflow's merger merges, at L2 and L3 Mandate's App signs for the deciding role and merges (amended 21 Nov); review roles map to role cards; the seeded ci.yml is replaced by a mandate-verify caller, while policy-branch-name and policy-merge-source stay. Mandate's own repos keep require\_pr\_reviews 1 and no ci.yml while Mandate is built |
 | OQ-13 | Who holds Launchpad's token once an agent runs it? | KD | Decided 19 Nov: Launchpad runs under its own GitHub App, executed by a Mandate worker, never by an agent. Its key lives with Mandate's secrets and is never mounted into an agent workspace; the platform engineer agent proposes the meta repo change, and after the design gate is decided Mandate runs Launchpad on the merged config; Mandate reads the branch rules back, and any branch-protection change not made by a decided Launchpad run is detected by the sweep, reverted and escalated. Merges stay with Mandate's GitHub App |
@@ -620,8 +636,10 @@ OQ-06 is closed: Conduit is the first programme and proves the delivery swarm; M
 | Grounding | The principal engineer's check of the accepted PRD against each repo's code at the start of the spec lane |
 | Product question | A question raised in readiness or grounding that only the PM role may answer, as the pinned readiness skill defines |
 | Persona | A versioned description of how an agent in a role thinks and judges; separate from the skills, which say what a step does |
-| Builder and challenger | The two agents behind each artifact: the builder does the work, the challenger judges it, within a round limit |
-| Delivery Coordinator | Mandate's own agent in Paperclip, which assigns each step's work and judges nothing |
+| Author and judge | The persona that writes an artifact and the lane's judge skill that grades it, within the pin's round limit |
+| Issue tree | One initiative in Paperclip: the initiative issue, a lane issue per lane, the step and gate-visit issues, and the questions under each step |
+| Org ceiling | What only a person may approve: caps, overrides, budget, actions the pin has no step for |
+| Ceiling person | The named human who approves at a programme's org ceiling |
 | Forge action | A step that writes to GitHub on an agent's behalf: a commit, opening a pull request |
 | Role card | A versioned definition of a role: responsibilities, gates, skills, tools, budget |
 | Hire | Putting an agent into a role on a programme; starts on probation |
@@ -644,7 +662,7 @@ OQ-06 is closed: Conduit is the first programme and proves the delivery swarm; M
 | Policy | Values that tune behaviour without code |
 | Ledger | The append-only record of every decision |
 | Version stamp | The workflow, contract, skills, rules, agent setup, policy and Mandate versions in effect for a run or decision |
-| Control tower | Mandate's views inside Paperclip |
+| Control tower | Mandate's views of programmes, gates, autonomy and measures |
 | Codebase context level | 0 search, 1 repo map, 2 symbol navigation, 3 code graph, 4 code search platform |
 
 Also: **blind-first**, deciding at a gate before the agent's call is shown; **run-signed evidence**, a pass record produced and signed by the verification run itself; **emergency path**, the human-only merge into Mandate's own repos when Mandate cannot act; **data programme**, the programme whose decisions count for promotion and the kill check (Conduit first); **hold for a human**, an owner policy that keeps a gate at L0 whatever it has earned; deciding role, the agent that holds a gate once it leaves L0, never its author or challenger.
@@ -655,7 +673,7 @@ Autonomy is earned in five phases, each opened by a real gate and carrying a tim
 
 | Phase | What it delivers | Gate to the next phase |
 | --- | --- | --- |
-| 0 Foundations | Three owned work packages: the Paperclip pressure test on mandate-sandbox (multi-option inbox questions with identity, events, plugin slots); `prayog-skills` contract v3; Launchpad overlaps closed (OQ-11 to 13) | Assumptions 1 and 2 proven, v3 tagged, OQ-11 to 13 decided |
+| 0 Foundations | Three owned work packages: the Paperclip pressure test on mandate-sandbox; `prayog-skills` contract v3; Launchpad overlaps closed (OQ-11 to 13). Met by the G0 proofs on rc.7 (9 Dec 2026) | Assumptions 1 and 2 proven, v3 tagged, OQ-11 to 13 decided |
 | 1 Governed delivery | Mandate built to completion (every capability up to phase 3) by Claude Code as one initiative in waves, starting with its walking skeleton (a PRD merge and a wave merge into develop, signed blind-first on their pull requests, a ledger entry, run-signed evidence and an exact-commit merge). After the last wave it is run and fixed on mandate-sandbox, a throwaway programme created through Launchpad. Then Conduit is onboarded as the first programme, and its delivery is Mandate's acceptance run: issues found are fixed in Mandate and the run continues | Conduit runs one initiative, one bug and one enhancement end to end with no bypass; Mandate's own development then joins as a programme |
 | 2 Shadow and breadth | Shadow decisions at L1; outcome checks; the other six kinds; process comparison, replay and canary; context benchmarking | Ten initiatives of clean data on Conduit |
 | 3 Autonomy | Automatic promotion, veto windows and automatic demotion in force; ceilings and holds as owner policy | Kill check: at least one design or verification gate on a code-changing kind has reached L2. Positioning decided: internal tool or product |
@@ -684,8 +702,8 @@ Phase 4 (programme two) is a later initiative, built when Mandate's own developm
 | Wave | Scope | Merged when | Requirements |
 | --- | --- | --- | --- |
 | Phase 0 | Preflight on mandate-sandbox; `prayog-skills` contract v3 tagged; OQ-11 to 13 decided | All four preflight checks pass (OQ-01 and OQ-11 to 13 decided 19 Nov; v3 still to be tagged) | None (precondition) |
-| W1 Walking skeleton and project layout | The full project layout (repos, packages and boundaries, plugin, `mandate-context`, Compose stack, schema, CI, central verification workflow, test harness) with gates running through it: a PRD merge and a wave merge into develop, each signed at L0 blind-first on its pull request with the deciding role's call sealed, Mandate's required check allowing the merge, run-signed evidence for the wave, the ledger recording it | Live journey tests pass | REQ-01, 02, 39, 40, 42, 43, 54, 55, 60, 61, 62, 63, 86, 103, 108, 118, 120, 121, 122 |
-| W2 Intake to accepted PRD | The PM lane walked by agents in Paperclip: the brief, the outline, PRD candidates, readiness by the PM challenger and promotion, through to the PRD merge; the builder and challenger loop and versioned personas; the step engine on a pinned workflow; the default policy (automated, holding only forge actions); context at L0; untrusted content marked | As above | REQ-03, 04, 05, 06, 08, 09, 10, 11, 12, 13, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 38, 44, 68, 104, 123 |
+| W1 Walking skeleton and project layout | The full project layout (packages and boundaries, Mandate's MCP interface, Compose stack, schema, CI, test harness) with gates running through it: a PRD merge and a wave merge into develop, each signed at L0 blind-first on its pull request with the deciding role's call sealed, Mandate's required check allowing the merge, run-signed evidence for the wave, the ledger recording it | Live journey tests pass | REQ-01, 02, 39, 40, 42, 43, 54, 55, 60, 61, 62, 63, 86, 103, 108, 118, 120, 121, 122 |
+| W2 Intake to accepted PRD | The PM lane walked by agents in Paperclip: the brief, the outline, PRD candidates, readiness by the PM challenger and promotion, through to the PRD merge; the author and judge loop and versioned personas; routing on a pinned workflow; forge actions as the pin authorises; context at L0; untrusted content marked | As above | REQ-03, 04, 05, 06, 08, 09, 10, 11, 12, 13, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 38, 44, 68, 104, 123 |
 | W3 Spec to released waves | Grounding by the principal engineer, protected acceptance tests, failure and flaky handling, platform contract, deployment status; the builder and challenger loop reused in every lane | As above | REQ-28, 31, 41, 59, 64, 65, 67, 72, 78 |
 | W4 Triage, bugs, enhancements and repos | Launchpad intake forms, kind challenge and triage, a repo joining through Launchpad | As above | REQ-14, 15, 16, 20, 99, 100, 101 |
 | W5 Policy and control tower | Typed policy and settings page, holds, views, escalation, audit export, daily checkpoint, emergency path | As above | REQ-45, 58, 75, 76, 77, 79, 82, 84, 85, 87, 88, 89, 93, 94, 95, 107, 109, 110, 111 |
@@ -696,5 +714,7 @@ Phase 4 (programme two) is a later initiative, built when Mandate's own developm
 | Sandbox fix stage | Every journey run on mandate-sandbox against real Paperclip, GitHub and agents | Every journey passes; fixes merged | None (exercises the above) |
 | Conduit fix stage | Conduit's repos created through Launchpad and delivered by Mandate | Conduit's phase 1 gate; fixes merged | None (exercises the above) |
 | Later: programme two | Mandate's own development joins as the second programme | Phase 4 | REQ-96, 97, 98, 117 |
+
+**Greenfield waves (8 and 9 Dec 2026, KD).** The waves above are built as the greenfield waves of the plan (`docs/plan/implementation-plan.md`, section 7): W1 as G2 and G3, W2 (now through to the merged spec) as G4 to G6, W3 to W9 as G7 to G13. Which requirements each greenfield wave delivers, and which W1 and W2 requirements move later, is in `mandate-core.md`. REQ-124 to REQ-128 (CAP-22) belong to W1 and W2.
 
 All 123 requirements are assigned: 119 to the nine waves of INIT-MANDATE-001 (REQ-121 and REQ-122 to W1; REQ-123 to W2) and 4 to programme two (IB-6 A). On 1 Dec 2026 REQ-28 and REQ-31 moved from W2 to W3 with grounding, and REQ-44 moved from W3 to W2 with the builder and challenger loop. REQ-68 (issue copies) moved from W4 to W2 on 28 Nov 2026 (KD).

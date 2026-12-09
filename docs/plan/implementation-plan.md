@@ -66,9 +66,11 @@ Mandate built to completion (every capability up to phase 3) as one initiative, 
 
 Revised 9 Dec 2026 (KD): building Mandate uses two human accounts. There are no build Apps, no external runner and no challenger. Verification is local, as in the abhilekh project.
 
-- **Builder (`0xbeefdead`).** Builds a whole phase of `docs/plan/todo.md` on one branch in its own local worktree, one local commit per task, and runs `make check` and `make test` on every commit through pre-commit. It does not push until the phase verify passes.
-- **Verifier (`nikd10x`), once per phase, not per task** (KD, 9 Dec 2026). When the builder has committed the phase's last task and handed over, works in the builder's own worktree path (no clone). It first confirms the tree is clean (`git status` empty) and HEAD is the sha it was given, then runs `make check`, `make test`, `make deploy` and `make verify`. It also checks the phase's exit and each ticked item. It edits nothing. It reports issues back to the builder, who fixes and commits locally until verify passes.
-- **Pull request, one per phase.** The builder pushes and opens the phase's PR only after verify passes. The other user (not the author) merges it.
+- **Builder (`0xbeefdead`).** Builds a whole phase of `docs/plan/todo.md` by following the plan, on one branch in its own local worktree, one local commit per task, and runs `make check` and `make test` on every commit through pre-commit. It shows all unit tests passing (the test count in the commit or the hand-over), then tells the verifier the head sha. It does not push until the phase verify passes.
+- **Verifier (`nikd10x`), once per phase, not per task** (KD, 9 Dec 2026). Works in the builder's own worktree path (no clone), after confirming the tree is clean (`git status` empty) and HEAD is the sha it was given. It runs `make deploy` and then `make verify` as a black box: it judges only by what the deployed system does, not by reading the code. It edits nothing.
+- **Monitor loop.** While verify runs, the verifier posts progress on whether the work is running in Paperclip (the journey's step issues and agent runs) until it is done or an error occurs. On an error it sends the builder an error report: the first real error, where it was seen (issue, run or log) and the exit criterion involved. The builder fixes and commits locally, and the loop repeats until verify passes.
+- **Pull request, one per phase.** The builder pushes and opens the phase's PR only after verify passes. The other user (not the author) merges it before the next phase's work starts.
+- **Before G2.** The verifier's black-box verify and monitor loop start in G2, when `make deploy` and `make verify` first run something. Phases before G2 (G-1, G0, G1) close on `make check`, `make test` and KD's review, with no verifier step.
 - **No ruleset while building** (KD, 9 Dec 2026). `develop` and `main` have no branch rules; the verify step is the control. Branch rules are discussed again after the PM lane and spec lane walks. The PR's `ci` job runs `make setup` and the pre-commit hooks.
 - **Model per task** as the task needs; one PR per phase into `develop`, with one commit per task. Each wave closes with a PR from `develop` into `main`.
 - **Inner loop:** fix, unit tests, deploy to the probe Paperclip (127.0.0.1:3190), and KD verifies live. Full journeys run before the PR.
@@ -145,12 +147,12 @@ Scratch services only; nothing goes into `src/`. The learnings are in `docs/plan
 
 ## 11. Waves G2 to G6
 
-Task detail is added in G1-03, after the proofs.
+Task detail is in the WorkManifest (section 14), added in G1-03. The requirements each wave delivers are in `docs/specification/product/mandate-core.md`.
 
 | Wave | Scope | Exit |
 | --- | --- | --- |
 | G2 Foundation | The new `src/` skeleton (service, config, auth, database, ledger and outbox). Ported after review: the GitHub App clients, the desk (a worktree per initiative), the pin tree and the `check.py` runner. New: the native Paperclip client (issue tree, tree holds, connector and tool-profile APIs), Mandate's MCP interface, the read-only GitHub front (D23), the Temporal worker and the initiative workflow skeleton, and the native-behaviour check suite (D6), which also proves D26 on the pinned build (a nested question through `ask`, a tree hold on a lane, an unassigned lane issue stays quiet, a lane watchdog does not misfire between steps). | Unit tests pass, and contract tests run against real GitHub, Paperclip and Temporal. |
-| G3 Hiring | C1 complete. | A fresh programme on 3190 is hired and ready, with every agent's effective tool profile checked, by a journey. |
+| G3 Hiring | C1 complete. | A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey on the ephemeral stack (`make journeys`); KD sees it on 3190 (ADR-012). |
 | G4 Intake, handoff, ask and routing | C2, C3 (`handoff` and `ask`), C4, and C7's watchdog per lane. | Journey: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree. |
 | G5 Gates and ceiling | C5, C6 and C7's durable timers and escalation, including what G0 did not prove: the gate App's drop, attestation and signature, `sign_gate`, dismissal and re-review, merge, and the ceiling's reject branch. | Journeys: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling. |
 | G6 Spec lane and W2 acceptance | The spec lane on sandbox-svc (its first walk), and the operator API (C9). | KD's live walk: outline, then PRD merged, then spec merged. |
@@ -190,8 +192,9 @@ initiative: INIT-MANDATE-001
 metadata:
   title: Mandate, the trust layer for an autonomous agent delivery organisation on native Paperclip
   summary: |
-    Greenfield re-plan of 8 Dec 2026, revised after G0 on 9 Dec 2026. This revision covers G-1 (clear the decks),
-    G0 (proofs) and G1 (documents). G2 to G6 are detailed in G1-03.
+    Greenfield re-plan of 8 Dec 2026, revised after G0 on 9 Dec 2026. Covers G-1 (clear the decks), G0 (proofs),
+    G1 (documents) and, task by task since G1-03, G2 to G6. Each task lists its files (its scope), ADRs, requirements,
+    exit and verify command. KD settled the engineering questions (EOQ-01 to EOQ-10) on 9 Dec 2026; a task whose exit names a proof runs it on 3190 before its code.
   playbook:
     - docs/specification/product/mandate-core.md
 
@@ -233,4 +236,358 @@ work:
     exit: "KD signs off"
     stop_conditions:
       - "Any agent holding a GitHub credential, a forge skill run by an agent, a merge without the gate, an escalation answered by anyone but a person, or untrusted text acted on: stop and report"
+  - id: G2
+    kind: wave
+    title: "Foundation"
+    depends_on: [G1]
+    tasks: [G2-01, G2-02, G2-03, G2-04, G2-05, G2-06, G2-07, G2-08, G2-09, G2-10, G2-11, G2-12]
+    verify_command: make check && make test && make deploy && make verify
+    exit: "Unit tests pass, and contract tests and the native-behaviour suite run against real GitHub, Paperclip and Temporal"
+  - id: G2-01
+    kind: task
+    title: "The src/ skeleton and the layer contracts"
+    adr: [ADR-001, ADR-005]
+    files: [src/main.py, src/worker_main.py, src/app.py, src/configs/, src/logging/, src/di/, src/exceptions/, src/models/, src/api/health/, .importlinter, tests/unit/]
+    exit: "Both entry points start through one DI container and fail fast when a secret file is missing; health answers; import-linter enforces every contract in ADR-001"
+    verify_command: make check && make test
+  - id: G2-02
+    kind: task
+    title: "Database, roles and the ledger"
+    depends_on: [G2-01]
+    adr: [ADR-011]
+    requirements: [REQ-55]
+    files: [src/infra_services/postgres_service.py, src/database/postgres/, postgres_migrations/, scripts/create_postgres_migration.sh, scripts/run_postgres_migration.sh, src/engine/ledger/, src/business_services/ledger/, src/models/ledger_models.py, tests/unit/, tests/properties/, tests/verify/]
+    exit: "A schema per capability; mandate_app may only insert and select on ledger.entries and the trigger refuses update and delete; the hash chain detects any edit or deletion (property tests); one entry per idempotency key; the migration is created by script and applied by a human"
+    verify_command: make test && make deploy && make verify
+  - id: G2-03
+    kind: task
+    title: "The local stack, make deploy and make verify"
+    depends_on: [G2-01]
+    adr: [ADR-012]
+    files: [docker/, Makefile, tests/verify/, tests/README.md, README.md]
+    exit: "make deploy brings up Mandate, Postgres, Temporal, a pinned Paperclip and the github-mcp-server sidecar from secrets under ~/.mandate/secrets/<env>/; make verify runs the live checks; make deploy-down removes the stack"
+    verify_command: make deploy && make verify && make deploy-down
+  - id: G2-04
+    kind: task
+    title: "PaperclipService, the native REST client"
+    depends_on: [G2-03]
+    adr: [ADR-002, ADR-006]
+    files: [src/infra_services/paperclip_service.py, src/models/paperclip_models.py, tests/verify/]
+    exit: "Issues and the tree (children, descendantOf, tree holds), comments, watchdogs, companies and agents, instruction bundles with a base hash, connections, tool profiles, installs, effective profiles, trust rules and approval state, each with a contract test against the pinned build; an unknown build stops"
+    verify_command: make deploy && make verify
+  - id: G2-05
+    kind: task
+    title: "GitHub App clients per role, ported"
+    depends_on: [G2-03]
+    adr: [ADR-005]
+    files: [src/infra_services/github_app_service.py, src/models/github_models.py, tests/verify/]
+    exit: "One client per App role (forge, gate, read, held); installation tokens minted in process; an empty token stops; contract tests on the sandbox repos"
+    verify_command: make deploy && make verify
+  - id: G2-06
+    kind: task
+    title: "DeskService and CheckRunnerService, ported"
+    depends_on: [G2-03]
+    adr: [ADR-006, ADR-007]
+    files: [src/infra_services/desk_service.py, src/infra_services/check_runner_service.py, src/models/desk_models.py, tests/unit/, tests/verify/]
+    exit: "A worktree per initiative and repo; porcelain read with -z, unstripped (unit test on the parser); check.py run on a desk returns a typed result"
+    verify_command: make test && make deploy && make verify
+  - id: G2-07
+    kind: task
+    title: "The pin reader, ported"
+    depends_on: [G2-01]
+    adr: [ADR-002, ADR-007]
+    requirements: [REQ-24]
+    files: [src/engine/pin/, src/models/pin_models.py, tests/unit/]
+    exit: "Reads workflow.yaml, the contract, each step's forge policy and paths, outcomes, authorisation and the manifest handoff from content handed to it; an unknown pin version is refused"
+    verify_command: make test
+  - id: G2-08
+    kind: task
+    title: "The Temporal worker and the initiative workflow skeleton"
+    depends_on: [G2-02, G2-03]
+    adr: [ADR-003]
+    files: [src/infra_services/temporal_client_service.py, src/workflows/, src/activities/, src/models/workflow_models.py, src/worker_main.py, tests/unit/, tests/verify/]
+    exit: "The initiative workflow takes its input in @workflow.init and accepts a tool call as an update-with-start; every activity name is registered (registry test); workflow versioning in place"
+    verify_command: make test && make deploy && make verify
+  - id: G2-09
+    kind: task
+    title: "Mandate's MCP interface"
+    depends_on: [G2-04, G2-06, G2-08]
+    adr: [ADR-004]
+    files: [src/api/mcp/, src/business_services/handoff/, src/models/tool_models.py, tests/unit/, tests/verify/]
+    exit: "Streamable HTTP at /mcp behind the connector's bearer token; caller headers read into a typed model; tools declared with annotations and an explicit gateway policy; handoff answers a check through an Update inside the gateway timeout"
+    verify_command: make deploy && make verify
+  - id: G2-10
+    kind: task
+    title: "The read-only GitHub front"
+    depends_on: [G2-05, G2-09]
+    adr: [ADR-004, ADR-005]
+    files: [src/api/github_front/, src/business_services/github_front/, docker/, tests/verify/]
+    exit: "/github/mcp forwards every mcp-* header, swaps in a mandate-test-3 token, and a write is refused by the server and by the gateway"
+    verify_command: make deploy && make verify
+  - id: G2-11
+    kind: task
+    title: "The native-behaviour suite"
+    depends_on: [G2-04, G2-09]
+    adr: [ADR-012, ADR-006]
+    files: [tests/verify/native/]
+    exit: "On the pinned build: the gateway timeout; an ask-first call executed on approve with its id; effective profiles; a nested question through ask; a tree hold pauses and resumes a lane; an unassigned lane issue stays quiet; a lane watchdog does not misfire between steps"
+    verify_command: make deploy && make verify
+  - id: G2-12
+    kind: task
+    title: "Clean up the G0 scratch"
+    depends_on: [G2-11]
+    files: [poc/]
+    exit: "poc/ deleted; the scratch MCP service and the mandate-poc-github-mcp container stopped"
+    verify_command: make check && make test
+  - id: G3
+    kind: wave
+    title: "Hiring"
+    depends_on: [G2]
+    tasks: [G3-01, G3-02, G3-03, G3-04, G3-05, G3-06, G3-07, G3-08]
+    verify_command: make deploy && make verify && make journeys
+    exit: "A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey on the ephemeral stack; KD sees it on 3190"
+  - id: G3-01
+    kind: task
+    title: "The hiring manifest per pin"
+    adr: [ADR-009]
+    files: [config/pins/v3.0.0-rc.7/hiring.yaml, src/models/hiring_models.py, src/business_services/hiring/, tests/unit/]
+    exit: "Persona, model, skills, rights, tool profile per connection and overrides per persona, validated at load; its hash is recorded with every hire"
+    verify_command: make test
+  - id: G3-02
+    kind: task
+    title: "The persona override layer"
+    depends_on: [G3-01]
+    adr: [ADR-009, ADR-007]
+    files: [config/pins/v3.0.0-rc.7/overrides/, src/business_services/hiring/, tests/unit/, tests/verify/]
+    exit: "Turn contract, ask for questions and confirmations, the handoff call, a declared deliverable kind per step and role tools, applied through the instruction bundle with a base hash and recorded with the hashes before and after"
+    verify_command: make test && make deploy && make verify
+  - id: G3-03
+    kind: task
+    title: "Company, agents, skills and rights"
+    depends_on: [G3-02]
+    adr: [ADR-009]
+    requirements: [REQ-01, REQ-05]
+    files: [src/workflows/, src/activities/, src/business_services/hiring/, tests/verify/]
+    exit: "The programme workflow creates the company and one agent per persona, syncs skills from the pin and grants rights by skill"
+    verify_command: make deploy && make verify
+  - id: G3-04
+    kind: task
+    title: "Connections, tool profiles and policies"
+    depends_on: [G3-03]
+    adr: [ADR-004, ADR-009]
+    requirements: [REQ-08, REQ-128]
+    files: [src/business_services/hiring/, tests/verify/]
+    exit: "Both connections registered; a profile per role, default deny, bound with installs; every tool's gateway policy set; the write block on the GitHub connection"
+    verify_command: make deploy && make verify
+  - id: G3-05
+    kind: task
+    title: "Effective-profile checks and drift"
+    depends_on: [G3-04]
+    adr: [ADR-009, ADR-010]
+    files: [src/engine/hiring/, src/business_services/hiring/, tests/unit/, tests/verify/]
+    exit: "After every catalog refresh and install every agent's effective profile is compared with the manifest; extra entries removed and recorded; no trust rule on a ceiling tool"
+    verify_command: make test && make deploy && make verify
+  - id: G3-06
+    kind: task
+    title: "Model check, App installation check and readiness"
+    depends_on: [G3-05]
+    adr: [ADR-009, ADR-005]
+    requirements: [REQ-02]
+    files: [src/business_services/hiring/, tests/verify/]
+    exit: "A test-open per persona; the Apps installed with their role's permissions on the programme repos; readiness recorded, each failure with its cause"
+    verify_command: make deploy && make verify
+  - id: G3-07
+    kind: task
+    title: "Askers without assign rights"
+    depends_on: [G3-06]
+    adr: [ADR-009]
+    files: [tests/verify/native/, config/pins/v3.0.0-rc.7/hiring.yaml]
+    exit: "Proof on the pinned build whether askers can drop canAssignTasks once questions go through ask; the manifest follows the result"
+    verify_command: make deploy && make verify
+  - id: G3-08
+    kind: task
+    title: "Journey: a fresh programme hired and ready"
+    depends_on: [G3-07]
+    adr: [ADR-012]
+    files: [tests/journeys/hiring/]
+    exit: "A fresh programme is hired and ready, every effective profile checked"
+    verify_command: make journeys
+  - id: G4
+    kind: wave
+    title: "Intake, handoff, ask and routing"
+    depends_on: [G3]
+    tasks: [G4-01, G4-02, G4-03, G4-04, G4-05, G4-06, G4-07]
+    verify_command: make deploy && make verify && make journeys
+    exit: "Journey: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree"
+  - id: G4-01
+    kind: task
+    title: "Intake"
+    adr: [ADR-006, ADR-003]
+    requirements: [REQ-13, REQ-124]
+    files: [src/business_services/intake/, src/workflows/, src/activities/, src/api/, tests/verify/]
+    exit: "A brief becomes an initiative: id, branch, desk, initiative workflow, root issue, pm-lane issue and the first step under it; the same brief twice makes one initiative"
+    verify_command: make deploy && make verify
+  - id: G4-02
+    kind: task
+    title: "The ask tool"
+    depends_on: [G4-01]
+    adr: [ADR-007, ADR-004]
+    requirements: [REQ-125]
+    files: [src/api/mcp/, src/business_services/handoff/, tests/verify/]
+    exit: "A question or confirmation created under the asking step, assigned to the owner the pin names, recorded with who asked whom"
+    verify_command: make deploy && make verify
+  - id: G4-03
+    kind: task
+    title: "The handoff, end to end"
+    depends_on: [G4-01]
+    adr: [ADR-007, ADR-003]
+    requirements: [REQ-21, REQ-23, REQ-25]
+    files: [src/business_services/handoff/, src/engine/pin/, src/workflows/, src/activities/, tests/unit/, tests/verify/]
+    exit: "Check in the same turn; the manifest handoff read; forge paths from the pin only; commit with the forge App after the answer; re-check at H; ledger entries for each"
+    verify_command: make test && make deploy && make verify
+  - id: G4-04
+    kind: task
+    title: "Authorisation and the pull request at open_pr nodes"
+    depends_on: [G4-03]
+    adr: [ADR-007, ADR-004]
+    files: [src/api/mcp/, src/business_services/handoff/, tests/verify/]
+    exit: "A proof on 3190 that the authorise tool carries the authoriser through the gateway first (EOQ-03); then the authoriser's call opens the PR with the forge App, title from the handoff, body composed from the artifact, changes, checks and authoriser"
+    verify_command: make deploy && make verify
+  - id: G4-05
+    kind: task
+    title: "The router"
+    depends_on: [G4-03]
+    adr: [ADR-003, ADR-006]
+    requirements: [REQ-22]
+    files: [src/engine/routing/, src/workflows/, src/activities/, tests/unit/, tests/verify/]
+    exit: "The next step from the pin's Next line with its deliverable kind; accepted, refused, held and sent-back outcomes; lane facts updated; desk synced before a wake; lanes opened and closed"
+    verify_command: make test && make deploy && make verify
+  - id: G4-06
+    kind: task
+    title: "A watchdog per lane"
+    depends_on: [G4-01]
+    adr: [ADR-006]
+    files: [src/business_services/intake/, tests/verify/]
+    exit: "A task watchdog configured on each lane issue re-wakes a step at rest"
+    verify_command: make deploy && make verify
+  - id: G4-07
+    kind: task
+    title: "Journey: brief to PRD pull request"
+    depends_on: [G4-02, G4-04, G4-05, G4-06]
+    adr: [ADR-012]
+    requirements: [REQ-10, REQ-11, REQ-12, REQ-27, REQ-29, REQ-32, REQ-44, REQ-123]
+    files: [tests/journeys/pm_lane/]
+    exit: "By real agents on Haiku with a confirmable brief: outline, write-prd, readiness rounds and promotion, the PR opened by the forge App, every issue under the initiative's tree"
+    verify_command: make journeys
+  - id: G5
+    kind: wave
+    title: "Gates and ceiling"
+    depends_on: [G4]
+    tasks: [G5-01, G5-02, G5-03, G5-04, G5-05, G5-06, G5-07, G5-08]
+    verify_command: make deploy && make verify && make journeys
+    exit: "Journeys: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling"
+  - id: G5-01
+    kind: task
+    title: "The gate-visit child workflow and sign_gate"
+    adr: [ADR-008, ADR-003]
+    requirements: [REQ-09, REQ-40]
+    files: [src/workflows/, src/activities/, src/business_services/gates/, src/api/mcp/, tests/verify/]
+    exit: "A gate-visit issue under the lane, assigned to the holder; sign_gate accepted only from the holder; refuse follows the gate's failed outcome"
+    verify_command: make deploy && make verify
+  - id: G5-02
+    kind: task
+    title: "Drop, then sign, and merge"
+    depends_on: [G5-01]
+    adr: [ADR-008]
+    requirements: [REQ-39, REQ-42, REQ-63]
+    files: [src/business_services/gates/, tests/verify/]
+    exit: "Facts at H; the drop commit H'; re-check at H; the attestation from attest.py as an Approve on H'; labels; mandate/gate-decision on H'; merge pinned to H'; each step in the ledger"
+    verify_command: make deploy && make verify
+  - id: G5-03
+    kind: task
+    title: "Dismissal and re-review on push"
+    depends_on: [G5-02]
+    adr: [ADR-008]
+    files: [src/business_services/gates/, src/workflows/, src/engine/, tests/unit/, tests/verify/]
+    exit: "A push after the approval is seen by a durable timer per open gate visit (EOQ-08); re-signed only when every gated artifact is byte-identical to the facts head, otherwise refused and sent back"
+    verify_command: make test && make deploy && make verify
+  - id: G5-04
+    kind: task
+    title: "Policy and the ceiling"
+    depends_on: [G5-01]
+    adr: [ADR-010, ADR-004]
+    requirements: [REQ-126]
+    files: [config/policy/, src/engine/policy/, src/business_services/ceiling/, src/api/mcp/, tests/unit/, tests/verify/]
+    exit: "The versioned policy file; ceiling tools require an approval id; a ceiling tool under a standing trust rule refused; a proof on 3190 that the wait timer reads a rejection from the card's state (EOQ-03), then approve and reject branches"
+    verify_command: make test && make deploy && make verify
+  - id: G5-05
+    kind: task
+    title: "The pin check on a person's answer, and person-authorised actions"
+    depends_on: [G5-04]
+    adr: [ADR-010, ADR-007]
+    requirements: [REQ-127]
+    files: [src/engine/policy/, src/business_services/ceiling/, tests/unit/, tests/verify/]
+    exit: "A person's answer checked against the pin's typed rules and sent back with the rule quoted on a conflict; un-promote runs only through the ceiling with the authoriser recorded"
+    verify_command: make test && make deploy && make verify
+  - id: G5-06
+    kind: task
+    title: "Durable timers and escalation"
+    depends_on: [G5-04]
+    adr: [ADR-003, ADR-010]
+    requirements: [REQ-43, REQ-88, REQ-89]
+    files: [src/workflows/, src/business_services/ceiling/, tests/unit/, tests/verify/]
+    exit: "A timer per step and per approval wait escalates to the owner, then to the ceiling person; nothing is accepted on timeout"
+    verify_command: make test && make deploy && make verify
+  - id: G5-07
+    kind: task
+    title: "The required check on the sandbox repos"
+    depends_on: [G5-02]
+    adr: [ADR-008]
+    files: [tests/verify/, tests/journeys/prd_gate/]
+    exit: "The pin's mandate ruleset on the sandbox repos only (EOQ-07, KD 9 Dec 2026), and a merge without mandate/gate-decision refused; Mandate's own repos stay without branch rules"
+    verify_command: make deploy && make verify
+  - id: G5-08
+    kind: task
+    title: "Journeys: PRD merged, override approved and rejected, stale step escalated"
+    depends_on: [G5-03, G5-05, G5-06]
+    adr: [ADR-012]
+    requirements: [REQ-30, REQ-54, REQ-86, REQ-121]
+    files: [tests/journeys/prd_gate/, tests/journeys/ceiling/]
+    exit: "The PRD merged into sandbox-meta develop through the gate; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling"
+    verify_command: make journeys
+  - id: G6
+    kind: wave
+    title: "Spec lane and W2 acceptance"
+    depends_on: [G5]
+    tasks: [G6-01, G6-02, G6-03, G6-04]
+    verify_command: make deploy && make verify && make journeys
+    exit: "KD's live walk: outline, then PRD merged, then spec merged, all under one initiative tree"
+  - id: G6-01
+    kind: task
+    title: "The spec lane on mandate-sandbox-svc"
+    adr: [ADR-006, ADR-007, ADR-008]
+    files: [src/engine/routing/, src/business_services/, config/pins/v3.0.0-rc.7/, tests/journeys/spec_lane/]
+    exit: "The spec-lane issue opened at the prd merge; the svc desk; ground-prd, write-spec, write-tests, review-spec; the spec gate merges into sandbox-svc develop"
+    verify_command: make journeys
+  - id: G6-02
+    kind: task
+    title: "The operator API"
+    adr: [ADR-002]
+    requirements: [REQ-26]
+    files: [src/api/v1/, src/business_services/, src/models/, tests/verify/]
+    exit: "Health; initiative and lane status from Temporal queries and the ledger; start an intake; stop an initiative cleanly with a tree hold, recorded with the reason"
+    verify_command: make deploy && make verify
+  - id: G6-03
+    kind: task
+    title: "KD's live walk"
+    depends_on: [G6-01, G6-02]
+    files: []
+    exit: "KD walks outline, PRD merged, spec merged on 3190, under one initiative tree"
+    verify_command: make journeys
+  - id: G6-04
+    kind: task
+    title: "Branch rules for develop and main"
+    depends_on: [G6-03]
+    files: []
+    exit: "KD decides branch rules for Mandate's repos after the PM and spec lane walks"
 ```

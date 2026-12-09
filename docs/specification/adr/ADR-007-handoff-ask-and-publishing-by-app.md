@@ -1,0 +1,42 @@
+# ADR-007: The handoff, ask, and publishing by App
+
+- Date: 9 Dec 2026
+- Plan: D1, D5, D25, D26; components C3, C4
+- Learnings: A4, D5, D6, F1 to F3, G2, G3, G5, G6, H1, H2, J3
+
+## Context
+
+In G0 the `handoff` tool ran `check.py` in the same turn (A4), and the forge committed after every accepted handoff. Two forge refusals came from Mandate's own hand-written path table, never from the pin (G2); one came from a stripped porcelain line (G3). Every persona that asks needed a native way to ask its owner (F1), and the same for confirmations and holds (F2). `prd-pr-action` needed an authoriser (G6). A person authorised a revert the pin has no step for (D6).
+
+## Decision
+
+**`ask` (`step`, `owner`, `question`, `options`).** Mandate creates the question or confirmation as a child of the asking step issue, assigned to the owner persona the pin names for that decision kind, and records who asked whom. The asking agent then blocks on it natively; Paperclip wakes it when the question is done. A confirmation or hold ("held, waiting on X") is an `ask` too (F2).
+
+**`handoff` (`initiative`, `step`, `handoff path`)** is a Temporal Update on the initiative workflow (ADR-003). The workflow:
+
+1. **Checks** with `check.py <step> <id>` on the desk at the current state and answers in the same turn: `accepted`, or a typed refusal with the validator's findings.
+2. **Reads** the manifest `handoff` (`stage`, `outcome`, `next`, and at a pull-request step `forge`) from the artifact the pin's `handoff_from` names.
+3. **Resolves forge paths from the pin**: the step's `forge` policy and the manifest's `handoff.forge.includable`. Mandate holds no path table (G2). Git status is read with porcelain `-z`, unstripped (G3). A path outside the resolved set refuses the commit and fails closed.
+4. **Commits** the resolved paths with the forge App after the answer (queued work), naming the role agent in the commit.
+5. **Re-checks** at the new head H.
+6. **Opens the pull request** at an `open_pr` node only after the pin's authoriser has authorised (`authorization: explicit`), or at once where the pin says `automated`. The title comes from the manifest's `handoff.forge`; the body is composed from the live artifact, the changes, the check result and the authoriser. Labels and draft state are the pin's.
+7. **Writes the ledger** for each of the above (ADR-011).
+
+The router (C4) then opens the next step under the lane for the persona the pin's `Next:` line names, with the step's declared deliverable kind (a file, a decision comment, or none; D5, F3), or starts a gate visit (ADR-008). It handles every outcome: accepted, refused, held on a named condition, or sent back by the pin's own rule (H2).
+
+**Authorisation at an `open_pr` node** is given by the pin's authoriser with a Mandate tool call (`authorise`, with `initiative`, `step`, `decision` authorise or hold, and a reason), offered only to that persona. Mandate opens a confirmation under the step to ask for it.
+
+**Person-authorised forge actions** (D25). A forge action the pin has no step for (for example un-promoting a PRD after promote, the pin gap G5) runs only as a declared action in Mandate's override layer, through the org ceiling (ADR-010), with the authorising person recorded in the commit and the ledger.
+
+**Recording answers** (KD, 9 Dec 2026). The authorisation is a dedicated `authorise` tool, because it triggers an external action and the gateway records the caller. There is no `answer` tool: an owner's answer to `ask` is recorded by reading the question issue's resolution when the asker next calls a tool, or on a timer (ADR-004).
+
+## Consequences
+
+- A forge refusal can come only from the pin or from a desk that does not match it, and it always fails closed.
+- No agent commits, pushes or opens a pull request; the forge skills stay with human walkers.
+- The persona override layer (ADR-009) tells every asker to use `ask` and every step to end with `handoff`, finish, or block.
+
+## Out of scope
+
+- Gate visits, attestation and merge (ADR-008); the pin check on a person's answer (ADR-010).
+- `sync_board`: Mandate does not keep a GitHub project board for its programmes.
