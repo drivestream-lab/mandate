@@ -160,3 +160,42 @@ class OverrideResult(BaseModel):
     hash_before: str
     hash_after: str
     changed: bool
+
+
+class WantedAgent(BaseModel):
+    """What one persona's agent must hold in Paperclip, from the manifest (HIR-01)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    persona: str
+    name: str
+    title: str
+    paperclip_role: str
+    reports_to: str | None = Field(description="The superior's agent id")
+    adapter_type: str
+    adapter_config: dict[str, str]
+    budget_monthly_cents: int
+    metadata: dict[str, str]
+    skill_keys: tuple[str, ...]
+    can_assign_tasks: bool
+
+
+class HiredAgent(BaseModel):
+    """One persona's agent after the hire: created or found, and what was put back."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    persona: str
+    agent_id: str
+    created: bool
+    changed: tuple[str, ...]
+    instructions_hash: str
+
+
+class HireReport(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    programme: str
+    company_id: str
+    manifest_hash: str
+    agents: tuple[HiredAgent, ...]

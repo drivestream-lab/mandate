@@ -14,6 +14,8 @@ class LedgerEntryType(StrEnum):
 
     OPERATOR_TRIGGER = "operator-trigger"
     PERSONA_OVERRIDE_APPLIED = "persona-override-applied"
+    PROGRAMME_TRIGGER = "programme-trigger"
+    AGENT_HIRED = "agent-hired"
 
 
 class VersionStamp(BaseModel):

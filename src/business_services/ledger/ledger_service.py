@@ -21,6 +21,9 @@ class LedgerService(BaseBusinessService):
     async def entries(self, initiative: str | None = None) -> list[StoredLedgerEntry]:
         return await self._repository.entries(initiative)
 
+    async def programme_entries(self, programme: str) -> list[StoredLedgerEntry]:
+        return await self._repository.programme_entries(programme)
+
     async def verify(self) -> ChainVerification:
         """Walk the whole chain and report anything wrong with it."""
         return verify_chain(await self._repository.entries())

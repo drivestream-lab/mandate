@@ -13,6 +13,8 @@ class ActivityNameType(StrEnum):
 
     RECORD_OPERATOR_TRIGGER = "record_operator_trigger"
     RUN_STEP_CHECK = "run_step_check"
+    RECORD_PROGRAMME_TRIGGER = "record_programme_trigger"
+    HIRE_AGENTS = "hire_agents"
 
 
 class WorkflowStateType(StrEnum):
@@ -88,3 +90,49 @@ class InitiativePosition(WorkflowModel):
 
 class RecordedTrigger(WorkflowModel):
     entry: StoredLedgerEntry
+
+
+class ReadinessStateType(StrEnum):
+    """A programme's hire, as the programme workflow shows it (HIR-06)."""
+
+    NOT_HIRED = "not-hired"
+    HIRING = "hiring"
+    READY = "ready"
+    NOT_READY = "not-ready"
+
+
+class ProgrammeInput(WorkflowModel):
+    """The programme workflow's input, taken in @workflow.init."""
+
+    programme: str = Field(min_length=1)
+    pin: str = Field(min_length=1)
+    paperclip_build: str = Field(min_length=1)
+
+
+class ProgrammeTrigger(WorkflowModel):
+    """A hire trigger from the operator ingress (OPS-03)."""
+
+    operator: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
+class ProgrammeTriggerRecord(WorkflowModel):
+    programme: ProgrammeInput
+    trigger: ProgrammeTrigger
+    sequence: int = Field(ge=1)
+
+
+class HireStepResult(WorkflowModel):
+    """One step of a hire as the workflow keeps it: what it found, or why it failed."""
+
+    step: str = Field(min_length=1)
+    passed: bool
+    detail: str
+
+
+class ProgrammeReadiness(WorkflowModel):
+    programme: str
+    state: ReadinessStateType
+    hires: int = Field(description="How many hires have run")
+    manifest_hash: str | None = None
+    steps: list[HireStepResult] = Field(default_factory=list[HireStepResult])

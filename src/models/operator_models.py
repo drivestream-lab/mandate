@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.models.ledger_models import LedgerEntryType
-from src.models.workflow_models import InitiativePosition
+from src.models.workflow_models import InitiativePosition, ProgrammeReadiness
 
 
 class TriggerRequest(BaseModel):
@@ -34,4 +34,13 @@ class InitiativePositionView(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     workflow: InitiativePosition
+    ledger: list[LedgerEntryView]
+
+
+class ProgrammeReadinessView(BaseModel):
+    """A programme's readiness: the programme workflow's own answer and its ledger entries."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    workflow: ProgrammeReadiness
     ledger: list[LedgerEntryView]

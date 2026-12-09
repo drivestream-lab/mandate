@@ -18,6 +18,11 @@ from src.models.paperclip_models import (
     ActionRequest,
     ActivePauseHold,
     Agent,
+    AgentRun,
+    AgentSkills,
+    AiConnection,
+    CompanySkill,
+    InteractionPermissions,
     Approval,
     Comment,
     Company,
@@ -111,6 +116,75 @@ class PaperclipService(BaseInfraService):
 
     async def agent(self, agent_id: str) -> Agent:
         return await self._get(Agent, f"/agents/{agent_id}")
+
+    async def create_agent(self, body: JsonBody) -> Agent:
+        """A direct hire by the board (the company does not require hire approvals)."""
+        return await self._send(Agent, "POST", f"/companies/{self.company_id}/agents", body)
+
+    async def update_agent(self, agent_id: str, body: JsonBody) -> Agent:
+        return await self._send(Agent, "PATCH", f"/agents/{agent_id}", body)
+
+    async def terminate_agent(self, agent_id: str) -> None:
+        await self._request("POST", f"/agents/{agent_id}/terminate", body={})
+
+    async def set_agent_permissions(
+        self, agent_id: str, can_assign_tasks: bool, can_create_agents: bool
+    ) -> None:
+        await self._request(
+            "PATCH",
+            f"/agents/{agent_id}/permissions",
+            body={
+                "canAssignTasks": can_assign_tasks,
+                "canCreateAgents": can_create_agents,
+                "canCreateSkills": False,
+            },
+        )
+
+    async def interaction_permissions(self, agent_id: str) -> InteractionPermissions:
+        return await self._get(
+            InteractionPermissions, f"/agents/{agent_id}/interaction-permissions"
+        )
+
+    async def set_interaction_permissions(
+        self, agent_id: str, can_assign_tasks_to_agents: bool
+    ) -> None:
+        await self._request(
+            "PATCH",
+            f"/agents/{agent_id}/interaction-permissions",
+            body={
+                "canAssignTasksToAgents": can_assign_tasks_to_agents,
+                "canConfigureOtherAgents": False,
+            },
+        )
+
+    async def ai_connections(self) -> list[AiConnection]:
+        return await self._get_listed(
+            AiConnection, f"/companies/{self.company_id}/ai-connections", "connections"
+        )
+
+    # Skills
+
+    async def company_skills(self) -> list[CompanySkill]:
+        return await self._get(list[CompanySkill], f"/companies/{self.company_id}/skills")
+
+    async def import_skills(self, source: str) -> None:
+        await self._request(
+            "POST", f"/companies/{self.company_id}/skills/import", body={"source": source}
+        )
+
+    async def agent_skills(self, agent_id: str) -> AgentSkills:
+        return await self._get(AgentSkills, f"/agents/{agent_id}/skills")
+
+    async def sync_agent_skills(self, agent_id: str, keys: list[str]) -> None:
+        """Replace the agent's desired skills with exactly these keys."""
+        await self._request(
+            "POST",
+            f"/agents/{agent_id}/skills/sync",
+            body={"mode": "replace", "desiredSkills": list[JsonValue](keys)},
+        )
+
+    async def issue_runs(self, issue_id: str) -> list[AgentRun]:
+        return await self._get(list[AgentRun], f"/issues/{issue_id}/runs")
 
     # Issues and the tree
 

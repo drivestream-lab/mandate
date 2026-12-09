@@ -6,7 +6,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 
 | Requirement | Wave | Status | Evidence (PR, test, run) |
 | --- | --- | --- | --- |
-| HIR-01 | G3 | not started | |
+| HIR-01 | G3 | implemented | G3-01, G3-03: tests/unit/test_hiring_manifest.py, tests/unit/test_agent_rules.py; tests/integration/hiring/test_hiring.py (run on 3190, 9 Dec 2026: ten agents put back to the manifest, a second hire changes nothing, a missing persona created) |
 | HIR-02 | G3 | implemented | G3-02: tests/unit/test_persona_overrides.py; tests/integration/hiring/test_persona_overrides.py (run on 3190, 9 Dec 2026: applied to the product-manager with a base hash, a stale base hash refused) |
 | HIR-03 | G3 | not started | |
 | HIR-04 | G3 | not started | |

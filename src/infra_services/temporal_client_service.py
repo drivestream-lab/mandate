@@ -20,16 +20,20 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.service import RPCError, RPCStatusCode
 
 from src.configs.temporal_settings import TemporalSettings
-from src.engine.workflow_rules import initiative_workflow_id
+from src.engine.workflow_rules import initiative_workflow_id, programme_workflow_id
 from src.infra_services.base_infra_service import BaseInfraService
 from src.models.tool_models import HandoffAnswer
 from src.models.workflow_models import (
     InitiativeInput,
     InitiativePosition,
     OperatorTrigger,
+    ProgrammeInput,
+    ProgrammeReadiness,
+    ProgrammeTrigger,
     ToolCall,
 )
 from src.workflows.initiative_workflow import InitiativeWorkflow
+from src.workflows.programme_workflow import ProgrammeWorkflow
 
 
 class TemporalNotOpenError(RuntimeError):
@@ -119,6 +123,36 @@ class TemporalClientService(BaseInfraService):
             return await self._handle(programme, initiative).query(InitiativeWorkflow.position)
         except RPCError as error:
             raise self._not_found(error, initiative) from error
+
+    async def send_hire(
+        self, programme: ProgrammeInput, trigger: ProgrammeTrigger
+    ) -> ProgrammeReadiness:
+        """The hire trigger as an update-with-start on the programme's workflow."""
+        start = WithStartWorkflowOperation(
+            ProgrammeWorkflow.run,
+            programme,
+            id=programme_workflow_id(programme.programme),
+            task_queue=self.task_queue,
+            id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        )
+        try:
+            return await self.client.execute_update_with_start_workflow(
+                ProgrammeWorkflow.hire, trigger, start_workflow_operation=start
+            )
+        except WorkflowUpdateFailedError as error:
+            raise InitiativeUpdateRefusedError(str(error.cause or error)) from error
+
+    async def readiness(self, programme: str) -> ProgrammeReadiness | None:
+        """The programme's readiness, or None when it was never hired."""
+        handle = self.client.get_workflow_handle_for(
+            ProgrammeWorkflow.run, programme_workflow_id(programme)
+        )
+        try:
+            return await handle.query(ProgrammeWorkflow.readiness)
+        except RPCError as error:
+            if error.status is RPCStatusCode.NOT_FOUND:
+                return None
+            raise
 
     @staticmethod
     def _not_found(error: RPCError, initiative: str) -> Exception:

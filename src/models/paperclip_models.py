@@ -7,7 +7,7 @@ not break the client; a field Mandate needs that is missing does. Paperclip spea
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from pydantic.alias_generators import to_camel
 
 
@@ -44,6 +44,12 @@ class Company(PaperclipModel):
     status: str
 
 
+class AgentPermissions(PaperclipModel):
+    can_assign_tasks: bool | None = None
+    can_create_agents: bool | None = None
+    can_create_skills: bool | None = None
+
+
 class Agent(PaperclipModel):
     id: str
     company_id: str
@@ -52,6 +58,51 @@ class Agent(PaperclipModel):
     status: str
     title: str | None = None
     reports_to: str | None = None
+    adapter_type: str | None = None
+    adapter_config: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    runtime_config: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    budget_monthly_cents: int = 0
+    permissions: AgentPermissions = Field(default_factory=AgentPermissions)
+    metadata: dict[str, JsonValue] | None = None
+
+
+class InteractionFlags(PaperclipModel):
+    can_assign_tasks_to_agents: bool
+    can_configure_other_agents: bool
+
+
+class InteractionPermissions(PaperclipModel):
+    agent_id: str
+    effective: InteractionFlags
+
+
+class CompanySkill(PaperclipModel):
+    id: str
+    key: str
+    slug: str
+    source_type: str
+    source_ref: str | None = None
+
+
+class AgentSkills(PaperclipModel):
+    desired_skills: list[str]
+
+
+class AiConnection(PaperclipModel):
+    id: str
+    grant_id: str | None = None
+    provider: str
+    method: str
+    ownership: str
+    status: str
+
+
+class AgentRun(PaperclipModel):
+    run_id: str
+    agent_id: str
+    status: str
+    error: str | None = None
+    error_code: str | None = None
 
 
 class Issue(PaperclipModel):

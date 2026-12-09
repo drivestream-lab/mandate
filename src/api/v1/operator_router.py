@@ -5,10 +5,15 @@ import hmac
 
 from fastapi import APIRouter, Depends, Header
 
-from src.api.dependencies import get_operator_service, get_operator_token
+from src.api.dependencies import get_operator_service, get_operator_token, get_programme_service
+from src.business_services.hiring.programme_service import ProgrammeService
 from src.business_services.operator.operator_service import OperatorService
 from src.exceptions.app_exceptions import UnauthorizedError
-from src.models.operator_models import InitiativePositionView, TriggerRequest
+from src.models.operator_models import (
+    InitiativePositionView,
+    ProgrammeReadinessView,
+    TriggerRequest,
+)
 from src.models.workflow_models import OperatorTriggerType
 
 
@@ -37,3 +42,20 @@ async def initiative_position(
     initiative: str, service: OperatorService = Depends(get_operator_service)
 ) -> InitiativePositionView:
     return await service.position(initiative)
+
+
+@router.post("/programmes/{programme}/hire")
+async def hire_programme(
+    programme: str,
+    request: TriggerRequest,
+    service: ProgrammeService = Depends(get_programme_service),
+) -> ProgrammeReadinessView:
+    """Hire the programme from the pin's manifest; the answer does not wait for the hire."""
+    return await service.hire(programme, request)
+
+
+@router.get("/programmes/{programme}/readiness")
+async def programme_readiness(
+    programme: str, service: ProgrammeService = Depends(get_programme_service)
+) -> ProgrammeReadinessView:
+    return await service.readiness(programme)

@@ -10,11 +10,11 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 
 ## Decision
 
-**A hiring manifest per pin.** Mandate keeps, per pin version, a declared and versioned file that lists for each persona: its model (D7), the pin's skills it syncs, its Paperclip rights, its tool profile on each connection (ADR-004), and its override layer. It is validated by Pydantic at load, and every hire records the manifest's hash in the ledger.
+**A hiring manifest per pin.** Mandate keeps, per pin version, a declared and versioned file that lists for each persona: its model (D7), the pin's skills it syncs, its Paperclip rights, its tool profile on each connection (ADR-004), and its override layer. The pin has roles, not personas, so each persona's job description (prose) is a file beside the manifest (`config/pins/<pin>/personas/`), ported from the persona library. It is validated by Pydantic at load, and every hire records the manifest's hash in the ledger.
 
 **Hiring is a programme workflow** (ADR-003) that:
 
-1. creates the Paperclip company for the programme and one agent per persona in the manifest;
+1. takes the programme's existing Paperclip company, named in the deployment's settings, and creates one agent per persona in the manifest, superiors first, or puts an existing one back to the manifest in place (G3, 9 Dec 2026: a company's AI connection is a person's subscription login, so Mandate does not create companies; the company is infrastructure, like the database);
 2. syncs the persona's skills from the pin;
 3. applies the override layer;
 4. grants rights by skill: personas that ask get the rights asking needs, nothing more;

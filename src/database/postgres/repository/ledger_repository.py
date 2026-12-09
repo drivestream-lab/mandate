@@ -71,6 +71,18 @@ class LedgerRepository:
             rows = (await session.scalars(query)).all()
         return [_to_model(row) for row in rows]
 
+    async def programme_entries(self, programme: str) -> list[StoredLedgerEntry]:
+        """A programme's own entries (hiring and readiness), not its initiatives'."""
+        query = (
+            select(LedgerEntrySchema)
+            .where(LedgerEntrySchema.programme == programme)
+            .where(LedgerEntrySchema.initiative.is_(None))
+            .order_by(LedgerEntrySchema.sequence)
+        )
+        async with self._session_factory() as session:
+            rows = (await session.scalars(query)).all()
+        return [_to_model(row) for row in rows]
+
     async def count(self) -> int:
         async with self._session_factory() as session:
             found = await session.scalar(select(func.count()).select_from(LedgerEntrySchema))

@@ -7,10 +7,14 @@ from collections.abc import Awaitable, Callable
 from injector import Injector
 
 from src.activities.handoff_activities import HandoffActivities
+from src.activities.hiring_activities import HiringActivities
+from src.models.hiring_models import HireReport
 from src.activities.operator_activities import OperatorActivities
 from src.models.desk_models import CheckRun
 from src.models.workflow_models import (
     ActivityNameType,
+    ProgrammeInput,
+    ProgrammeTriggerRecord,
     RecordedTrigger,
     StepCheckRequest,
     TriggerRecord,
@@ -19,13 +23,18 @@ from src.models.workflow_models import (
 type ActivityHandler = (
     Callable[[TriggerRecord], Awaitable[RecordedTrigger]]
     | Callable[[StepCheckRequest], Awaitable[CheckRun]]
+    | Callable[[ProgrammeTriggerRecord], Awaitable[RecordedTrigger]]
+    | Callable[[ProgrammeInput], Awaitable[HireReport]]
 )
 
 
 def activity_handlers(container: Injector) -> dict[ActivityNameType, ActivityHandler]:
     operator = container.get(OperatorActivities)
     handoff = container.get(HandoffActivities)
+    hiring = container.get(HiringActivities)
     return {
         ActivityNameType.RECORD_OPERATOR_TRIGGER: operator.record_operator_trigger,
         ActivityNameType.RUN_STEP_CHECK: handoff.run_step_check,
+        ActivityNameType.RECORD_PROGRAMME_TRIGGER: hiring.record_programme_trigger,
+        ActivityNameType.HIRE_AGENTS: hiring.hire_agents,
     }

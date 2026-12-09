@@ -12,6 +12,11 @@ def initiative_workflow_id(programme: str, initiative: str) -> str:
     return f"initiative-{programme}-{initiative}"
 
 
+def programme_workflow_id(programme: str) -> str:
+    """One programme workflow per programme: it hires and holds the readiness."""
+    return f"programme-{programme}"
+
+
 def state_after(state: WorkflowStateType, trigger: OperatorTriggerType) -> WorkflowStateType:
     """The state an operator trigger moves the workflow to; a trigger that does not apply is
     refused. A stopped workflow takes no trigger."""

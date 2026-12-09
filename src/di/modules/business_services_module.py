@@ -6,6 +6,9 @@ from src.business_services.github_front.github_front_service import GitHubFrontS
 from src.business_services.handoff.handoff_service import HandoffService
 from src.business_services.hiring.hiring_manifest_service import HiringManifestService
 from src.business_services.hiring.persona_override_service import PersonaOverrideService
+from src.business_services.hiring.hiring_service import HiringService
+from src.business_services.hiring.programme_hire_service import ProgrammeHireService
+from src.business_services.hiring.programme_service import ProgrammeService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
@@ -24,3 +27,6 @@ class BusinessServicesModule(Module):
         binder.bind(OperatorService, scope=singleton)
         binder.bind(HiringManifestService, scope=singleton)
         binder.bind(PersonaOverrideService, scope=singleton)
+        binder.bind(HiringService, scope=singleton)
+        binder.bind(ProgrammeHireService, scope=singleton)
+        binder.bind(ProgrammeService, scope=singleton)

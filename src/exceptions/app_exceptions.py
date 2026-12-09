@@ -24,3 +24,8 @@ class InitiativeNotFoundError(BaseAppException):
 class TriggerRefusedError(BaseAppException):
     def __init__(self, message: str) -> None:
         super().__init__("TRIGGER_REFUSED", message, 409)
+
+
+class ProgrammeNotFoundError(BaseAppException):
+    def __init__(self, programme: str) -> None:
+        super().__init__("PROGRAMME_NOT_FOUND", f"this deployment does not serve {programme}", 404)
