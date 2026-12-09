@@ -19,7 +19,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | HND-03 | G4 | not started | |
 | HND-04 | G4 | not started | |
 | HND-05 | G4 | not started | |
-| RTE-01 | G2 | not started | |
+| RTE-01 | G2 | unit-tested | G2-07: tests/unit/test_pin_reader.py |
 | RTE-02 | G4 | not started | |
 | RTE-03 | G4 | not started | |
 | RTE-04 | G6 | not started | |

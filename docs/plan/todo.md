@@ -136,7 +136,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 - [ ] G2-04 PaperclipService, the native REST client
 - [ ] G2-05 GitHub App clients per role, ported
 - [ ] G2-06 DeskService and CheckRunnerService, ported
-- [ ] G2-07 The pin reader, ported (RTE-01)
+- [x] G2-07 The pin reader, ported (RTE-01)
 - [ ] G2-08 The Temporal worker and the initiative workflow skeleton (LED-03)
 - [ ] G2-09 Mandate's MCP interface (HND-01, HIR-03)
 - [ ] G2-10 The read-only GitHub front (HIR-04)

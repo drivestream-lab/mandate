@@ -27,11 +27,11 @@ opentelemetry-instrumentation-fastapi = "^0.63b0"
 opentelemetry-instrumentation-httpx = "^0.63b0"
 opentelemetry-instrumentation-sqlalchemy = "^0.63b0"
 temporalio = "^1.8.0"
+pyyaml = "^6.0.2"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.5"
 pytest-asyncio = "^0.26.0"
-pyyaml = "^6.0.2"
 black = "^25.1.0"
 ruff = "^0.11.6"
 pyright = "^1.1.402"
@@ -64,9 +64,9 @@ target-version = "py312"
 "scripts/*.py" = ["E402"]
 
 [tool.vulture]
-# make deadcode (KD chose vulture for dead code). Everything is scanned. Greenfield: the old
-# whitelists were deleted with the old code; add one here when a finding must stay.
-paths = ["src", "tests", "scripts"]
+# make deadcode (KD chose vulture for dead code). Everything is scanned. A finding that must stay
+# (a field of a format Mandate reads) goes in vulture_whitelist.py.
+paths = ["src", "tests", "scripts", "vulture_whitelist.py"]
 ignore_names = [
   "model_config", "pytestmark", "pytest_*",
   # Alembic reads these from every revision file.
