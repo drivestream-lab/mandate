@@ -141,5 +141,44 @@ ASK_TOOL = ToolDeclaration(
     gateway_policy=GatewayPolicyType.ALLOW,
 )
 
-MANDATE_TOOLS: tuple[ToolDeclaration, ...] = (HANDOFF_TOOL, ASK_TOOL)
+
+class AuthoriseDecisionType(StrEnum):
+    AUTHORISE = "authorise"
+    HOLD = "hold"
+
+
+class AuthoriseStatusType(StrEnum):
+    AUTHORISED = "authorised"
+    HELD = "held"
+    REFUSED = "refused"
+
+
+class AuthoriseAnswer(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: AuthoriseStatusType
+    initiative: str
+    step: str
+    reason: str | None = Field(default=None, description="Why a call was refused")
+    next_lines: list[str] = Field(default_factory=list[str])
+
+
+AUTHORISE_TOOL = ToolDeclaration(
+    name="authorise",
+    title="Authorise or hold an external action through Mandate",
+    description=(
+        "Authorise, or hold, the external action of the step you are assigned (for example "
+        "opening the pull request at prd-pr-action), as the pin's authoriser. Give the "
+        "initiative id, the step (the workflow node), the decision `authorise` or `hold`, and "
+        "your reason. Mandate answers status=authorised (it runs the action with its own App and "
+        "closes the step), status=held, or status=refused with the reason (not your step)."
+    ),
+    read_only=False,
+    destructive=False,
+    idempotent=True,
+    open_world=True,
+    gateway_policy=GatewayPolicyType.ALLOW,
+)
+
+MANDATE_TOOLS: tuple[ToolDeclaration, ...] = (HANDOFF_TOOL, ASK_TOOL, AUTHORISE_TOOL)
 """Every tool Mandate serves at /mcp; each carries its annotations and its gateway policy."""

@@ -22,8 +22,9 @@ from temporalio.service import RPCError, RPCStatusCode
 from src.configs.temporal_settings import TemporalSettings
 from src.engine.workflow_rules import initiative_workflow_id, programme_workflow_id
 from src.infra_services.base_infra_service import BaseInfraService
-from src.models.tool_models import HandoffAnswer
+from src.models.tool_models import AuthoriseAnswer, HandoffAnswer
 from src.models.workflow_models import (
+    AuthoriseCall,
     InitiativeInput,
     InitiativePosition,
     OperatorTrigger,
@@ -96,6 +97,19 @@ class TemporalClientService(BaseInfraService):
         try:
             return await self._handle(initiative.programme, initiative.initiative).execute_update(
                 InitiativeWorkflow.tool_call, call
+            )
+        except WorkflowUpdateFailedError as error:
+            raise InitiativeUpdateRefusedError(str(error.cause or error)) from error
+        except RPCError as error:
+            raise self._not_found(error, initiative.initiative) from error
+
+    async def send_authorise_call(
+        self, initiative: InitiativeInput, call: AuthoriseCall
+    ) -> AuthoriseAnswer:
+        """The authoriser's decision as an Update on the initiative's running workflow."""
+        try:
+            return await self._handle(initiative.programme, initiative.initiative).execute_update(
+                InitiativeWorkflow.authorise_call, call
             )
         except WorkflowUpdateFailedError as error:
             raise InitiativeUpdateRefusedError(str(error.cause or error)) from error

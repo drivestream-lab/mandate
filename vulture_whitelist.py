@@ -137,3 +137,4 @@ _.validate_tool_call
 _.validator
 _.block_parent_until_done
 _.owner_persona
+_.validate_authorise_call

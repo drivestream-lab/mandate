@@ -26,7 +26,7 @@ Only the open step's assignee, from that step's issue and for that step's node, 
 
 The router (C4) then opens the next step under the lane for the persona the pin's `Next:` line names, with the step's declared deliverable kind (a file, a decision comment, or none; D5, F3), or starts a gate visit (ADR-008). It handles every outcome: accepted, refused, held on a named condition, or sent back by the pin's own rule (H2).
 
-**Authorisation at an `open_pr` node** is given by the pin's authoriser with a Mandate tool call (`authorise`, with `initiative`, `step`, `decision` authorise or hold, and a reason), offered only to that persona. Mandate opens a confirmation under the step to ask for it.
+**Authorisation at an `open_pr` node** is given by the pin's authoriser with a Mandate tool call (`authorise`, with `initiative`, `step`, `decision` authorise or hold, and a reason), offered only to that persona (the lane's owner, which holds the tool in the hiring manifest). The router opens the external action as a step under the lane, assigned to the authoriser, whose brief says what the pull request would carry; that step is the confirmation. Only its assignee, from its issue, may authorise; the gateway's forwarded caller is recorded as the authoriser. On `authorise` the forge App opens the pull request (an open one for the branch is reused), the step closes and the lane moves on by the action's `pass`; on `hold` the lane is held at the action.
 
 **Person-authorised forge actions** (D25). A forge action the pin has no step for (for example un-promoting a PRD after promote, the pin gap G5) runs only as a declared action in Mandate's override layer, through the org ceiling (ADR-010), with the authorising person recorded in the commit and the ledger.
 

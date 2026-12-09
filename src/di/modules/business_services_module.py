@@ -16,6 +16,7 @@ from src.business_services.hiring.readiness_service import ReadinessService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.intake.intake_service import IntakeService
+from src.business_services.handoff.authorise_service import AuthoriseService
 from src.business_services.handoff.handoff_review_service import HandoffReviewService
 from src.business_services.handoff.step_commit_service import StepCommitService
 from src.business_services.ledger.initiative_recorder import InitiativeRecorder
@@ -42,6 +43,7 @@ class BusinessServicesModule(Module):
         binder.bind(HandoffReviewService, scope=singleton)
         binder.bind(StepCommitService, scope=singleton)
         binder.bind(RouterService, scope=singleton)
+        binder.bind(AuthoriseService, scope=singleton)
         binder.bind(HiringManifestService, scope=singleton)
         binder.bind(PersonaOverrideService, scope=singleton)
         binder.bind(HiringService, scope=singleton)

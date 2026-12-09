@@ -183,7 +183,8 @@ class IntakeService(BaseBusinessService):
             raise IntakeError(f"no hired agent for {persona}; the programme is not ready")
         deliverable = deliverable_kind(pin, request.node)
         await self._sync_desk(initiative, tree)
-        if node(pin, request.node).type is WorkflowNodeType.EXTERNAL_ACTION:
+        external_action = node(pin, request.node).type is WorkflowNodeType.EXTERNAL_ACTION
+        if external_action:
             body = authorise_body(
                 initiative.initiative,
                 request.node,
@@ -221,6 +222,7 @@ class IntakeService(BaseBusinessService):
             persona=persona,
             agent_id=agent.id,
             deliverable=deliverable,
+            external_action=external_action,
         )
         await self.write_lane_facts(
             initiative, tree, current_step=f"{step.node} ({step.identifier})"

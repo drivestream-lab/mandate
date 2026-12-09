@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.models.initiative_models import InitiativeTree, OpenStep
 from src.models.tool_models import HandoffAnswer
-from src.models.workflow_models import InitiativeInput, ToolCall
+from src.models.workflow_models import AuthoriseCall, InitiativeInput, ToolCall
 
 
 class HandoffModel(BaseModel):
@@ -57,3 +57,33 @@ class FinishStepRequest(HandoffModel):
     tree: InitiativeTree
     step: OpenStep
     reason: str = Field(min_length=1)
+
+
+class AuthorisationRecord(HandoffModel):
+    """The authoriser's decision as the ledger records it, with the gateway's caller."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    step: OpenStep
+    call: AuthoriseCall
+    refusal: str | None = None
+
+
+class PullRequestRequest(HandoffModel):
+    """Open the initiative branch's pull request at an open_pr node (HND-04): the title the
+    step's handoff named, the body composed by Mandate, draft as the pin says."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    step: OpenStep
+    title: str = Field(min_length=1)
+    artifact_path: str = Field(min_length=1, description="The handoff path the PR carries")
+    source_node: str = Field(min_length=1, description="The skill node whose artifact it carries")
+    authoriser: str = Field(min_length=1, description="The authoriser's agent id")
+    authoriser_persona: str
+    reason: str
+
+
+class PullRequestRef(HandoffModel):
+    number: int
+    url: str

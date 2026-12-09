@@ -18,9 +18,12 @@ from src.models.hiring_models import (
 from src.activities.operator_activities import OperatorActivities
 from src.models.desk_models import CheckRun
 from src.models.handoff_models import (
+    AuthorisationRecord,
     FinishStepRequest,
     HandoffReview,
     HandoffReviewRequest,
+    PullRequestRef,
+    PullRequestRequest,
     StepCommit,
     StepCommitRequest,
 )
@@ -58,6 +61,8 @@ type ActivityHandler = (
     | Callable[[FinishStepRequest], Awaitable[None]]
     | Callable[[RouteRequest], Awaitable[RouteDecision]]
     | Callable[[LaneMoveRequest], Awaitable[None]]
+    | Callable[[AuthorisationRecord], Awaitable[None]]
+    | Callable[[PullRequestRequest], Awaitable[PullRequestRef]]
 )
 
 
@@ -72,6 +77,8 @@ def activity_handlers(container: Injector) -> dict[ActivityNameType, ActivityHan
         ActivityNameType.REVIEW_HANDOFF: handoff.review_handoff,
         ActivityNameType.COMMIT_STEP: handoff.commit_step,
         ActivityNameType.FINISH_STEP: handoff.finish_step,
+        ActivityNameType.RECORD_AUTHORISATION: handoff.record_authorisation,
+        ActivityNameType.OPEN_PULL_REQUEST: handoff.open_pull_request,
         ActivityNameType.RECORD_PROGRAMME_TRIGGER: hiring.record_programme_trigger,
         ActivityNameType.HIRE_AGENTS: hiring.hire_agents,
         ActivityNameType.SET_TOOL_ACCESS: hiring.set_tool_access,

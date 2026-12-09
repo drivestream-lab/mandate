@@ -52,6 +52,7 @@ personas:
     model: claude-haiku-5-5
     budget_monthly_cents: 2000
     asks: false
+    tools: {mandate: [authorise], github_reads: true}
     persona_file: personas/senior-product-manager.md
     overrides: [overrides/owner.md]
   product-manager:

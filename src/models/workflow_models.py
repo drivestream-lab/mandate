@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.models.initiative_models import InitiativeTree, IntakeBrief, OpenStep, RouteDecision
 from src.models.ledger_models import StoredLedgerEntry
+from src.models.tool_models import AuthoriseDecisionType
 
 
 class ActivityNameType(StrEnum):
@@ -29,6 +30,8 @@ class ActivityNameType(StrEnum):
     ROUTE_STEP = "route_step"
     HOLD_LANE = "hold_lane"
     CLOSE_LANE = "close_lane"
+    RECORD_AUTHORISATION = "record_authorisation"
+    OPEN_PULL_REQUEST = "open_pull_request"
 
 
 class WorkflowStateType(StrEnum):
@@ -116,6 +119,19 @@ class ToolCall(WorkflowModel):
     agent_id: str | None = None
     issue_id: str | None = None
     run_id: str | None = None
+
+
+class AuthoriseCall(WorkflowModel):
+    """The authoriser's decision on an external action, from the gateway (HND-04)."""
+
+    initiative: str = Field(min_length=1)
+    step: str = Field(min_length=1)
+    decision: AuthoriseDecisionType
+    reason: str = Field(min_length=1)
+    agent_id: str | None = None
+    issue_id: str | None = None
+    run_id: str | None = None
+    gateway_session_id: str | None = None
 
 
 class StepCheckRequest(WorkflowModel):

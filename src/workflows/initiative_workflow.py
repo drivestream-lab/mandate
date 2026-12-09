@@ -15,11 +15,14 @@ from temporalio.exceptions import ActivityError, ApplicationError
 from src.engine.handoff_rules import handoff_answer
 from src.engine.workflow_rules import TriggerRefusedError, state_after
 from src.models.desk_models import CheckRun
-from src.engine.handoff.entitlement_rules import handoff_refusal
+from src.engine.handoff.entitlement_rules import authorise_refusal, handoff_refusal
 from src.models.handoff_models import (
+    AuthorisationRecord,
     FinishStepRequest,
     HandoffReview,
     HandoffReviewRequest,
+    PullRequestRef,
+    PullRequestRequest,
     StepCommit,
     StepCommitRequest,
 )
@@ -31,6 +34,9 @@ from src.models.initiative_models import (
     RouteKindType,
 )
 from src.models.tool_models import (
+    AuthoriseAnswer,
+    AuthoriseDecisionType,
+    AuthoriseStatusType,
     Finding,
     HandoffAnswer,
     HandoffRefusalType,
@@ -38,6 +44,7 @@ from src.models.tool_models import (
 )
 from src.models.workflow_models import (
     ActivityNameType,
+    AuthoriseCall,
     CloseInitiativeRequest,
     InitiativeInput,
     InitiativePosition,
@@ -71,6 +78,7 @@ WORKFLOW_PATCHES: tuple[str, ...] = (
     HANDOFF_END_TO_END,
     LANE_ROUTER,
 )
+"""authorise_call is a new Update: a workflow started before it simply never receives one."""
 """Patch ids in force, oldest first; workflow_version is how many are applied."""
 
 _ACTIVITY_TIMEOUT = timedelta(seconds=30)
@@ -95,6 +103,8 @@ class InitiativeWorkflow:
         self._accepted: list[HandoffReview] = []
         self._answered: dict[str, HandoffAnswer] = {}
         self._held: str | None = None
+        self._authorised: list[AuthoriseCall] = []
+        self._carried: tuple[HandoffReview, str] | None = None
         self._version = sum(1 for patch in WORKFLOW_PATCHES if workflow.patched(patch))
 
     @workflow.run
@@ -130,13 +140,20 @@ class InitiativeWorkflow:
         moved on, until the initiative stops."""
         while True:
             await workflow.wait_condition(
-                lambda: bool(self._accepted) or self._state is WorkflowStateType.STOPPED
+                lambda: bool(self._accepted)
+                or bool(self._authorised)
+                or self._state is WorkflowStateType.STOPPED
             )
             if self._state is WorkflowStateType.STOPPED:
                 return
             await workflow.wait_condition(lambda: self._state is not WorkflowStateType.PAUSED)
-            review = self._accepted.pop(0)
             step = self._open
+            if self._authorised:
+                call = self._authorised.pop(0)
+                if step is not None:
+                    await self._run_action(tree, step, call)
+                continue
+            review = self._accepted.pop(0)
             if step is None:
                 continue
             try:
@@ -152,8 +169,111 @@ class InitiativeWorkflow:
                 continue
             await self._finish(tree, step, f"Handed off and committed: {review.outcome}.")
             self._open = None
+            if review.answer.handoff_path is not None:
+                self._carried = (review, step.node)
             if review.outcome is not None and workflow.patched(LANE_ROUTER):
                 await self._route(tree, step, review.outcome)
+
+    async def _run_action(self, tree: InitiativeTree, step: OpenStep, call: AuthoriseCall) -> None:
+        """An authorised open_pr: the forge App opens the pull request, the step closes and the
+        lane moves on by the action's `pass` outcome."""
+        carried = self._carried
+        if carried is None or carried[0].title is None or carried[0].answer.handoff_path is None:
+            self._held = f"{step.node} has no handoff title or artifact to open its pull request"
+            return
+        review, source = carried
+        persona = step.persona
+        try:
+            opened = await workflow.execute_activity(
+                ActivityNameType.OPEN_PULL_REQUEST.value,
+                PullRequestRequest(
+                    initiative=self._input,
+                    tree=tree,
+                    step=step,
+                    title=review.title or "",
+                    artifact_path=review.answer.handoff_path or "",
+                    source_node=source,
+                    authoriser=call.agent_id or "unknown",
+                    authoriser_persona=persona,
+                    reason=call.reason,
+                ),
+                result_type=PullRequestRef,
+                start_to_close_timeout=_CHECK_TIMEOUT,
+                retry_policy=_RETRY,
+            )
+        except ActivityError as error:
+            self._held = f"the pull request of {step.node} failed: {error.cause or error}"
+            return
+        await self._finish(tree, step, f"Authorised; Mandate opened {opened.url}.")
+        self._open = None
+        if workflow.patched(LANE_ROUTER):
+            await self._route(tree, step, "pass")
+
+    @workflow.update
+    async def authorise_call(self, call: AuthoriseCall) -> AuthoriseAnswer:
+        """The authoriser's decision on the open external action (HND-04): recorded, then run by
+        the lane's loop (authorise) or the lane held (hold). Any other caller is refused and
+        recorded."""
+        self._tool_calls += 1
+        await workflow.wait_condition(lambda: self._state is not WorkflowStateType.PAUSED)
+        if self._state is WorkflowStateType.STOPPED:
+            raise ApplicationError("the initiative was stopped", type="Stopped")
+        step = self._open
+        tree = self._tree
+        external = step is not None and step.external_action
+        refusal = authorise_refusal(step, external, call)
+        if refusal is None and call.decision is AuthoriseDecisionType.AUTHORISE:
+            carried = self._carried
+            if carried is None or carried[0].title is None:
+                refusal = "the step's handoff named no pull request title (the pin requires one)"
+        if step is not None and tree is not None:
+            await workflow.execute_activity(
+                ActivityNameType.RECORD_AUTHORISATION.value,
+                AuthorisationRecord(
+                    initiative=self._input, tree=tree, step=step, call=call, refusal=refusal
+                ),
+                start_to_close_timeout=_ACTIVITY_TIMEOUT,
+                retry_policy=_RETRY,
+            )
+        if refusal is not None or step is None or tree is None:
+            return AuthoriseAnswer(
+                status=AuthoriseStatusType.REFUSED,
+                initiative=call.initiative,
+                step=call.step,
+                reason=refusal,
+            )
+        if call.decision is AuthoriseDecisionType.HOLD:
+            self._held = f"{step.persona} held {step.node}: {call.reason}"
+            await self._move_lane(
+                ActivityNameType.HOLD_LANE,
+                tree,
+                RouteDecision(kind=RouteKindType.AUTHORISE, node=step.node, round=step.round),
+                self._held,
+            )
+            return AuthoriseAnswer(
+                status=AuthoriseStatusType.HELD,
+                initiative=call.initiative,
+                step=call.step,
+                next_lines=["Held. Say in a comment what must change, then end your turn."],
+            )
+        if call not in self._authorised:
+            self._authorised.append(call)
+        return AuthoriseAnswer(
+            status=AuthoriseStatusType.AUTHORISED,
+            initiative=call.initiative,
+            step=call.step,
+            next_lines=[
+                "Authorised. Mandate opens the pull request with its forge App and closes this "
+                "issue. End your turn now."
+            ],
+        )
+
+    @authorise_call.validator
+    def validate_authorise_call(self, call: AuthoriseCall) -> None:
+        if call.initiative != self._input.initiative:
+            raise ValueError(f"the call names {call.initiative}, not {self._input.initiative}")
+        if self._state is WorkflowStateType.STOPPED:
+            raise ValueError("the initiative is stopped")
 
     async def _route(self, tree: InitiativeTree, step: OpenStep, outcome: str) -> None:
         """Move the lane where the pin says: open the next step, hold, or close the lane."""

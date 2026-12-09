@@ -67,6 +67,7 @@ class OpenStep(IssueRef):
     persona: str = Field(min_length=1)
     agent_id: str = Field(min_length=1)
     deliverable: DeliverableKindType
+    external_action: bool = Field(default=False, description="An action its owner authorises")
 
 
 class LaneFacts(InitiativeModel):

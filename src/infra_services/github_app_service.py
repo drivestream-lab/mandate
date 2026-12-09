@@ -21,6 +21,8 @@ from src.configs.github_settings import GitHubSettings
 from src.engine.github.token_rules import assertion_claims, token_is_fresh
 from src.infra_services.base_infra_service import BaseInfraService
 from src.models.github_models import (
+    CompareFile,
+    Comparison,
     GitCommit,
     GitHubAppRoleType,
     GitObject,
@@ -207,6 +209,22 @@ class GitHubAppClient:
             "PATCH", f"{base}/git/refs/heads/{branch}", body={"sha": commit.sha, "force": False}
         )
         return commit.sha
+
+    async def create_pull_request(
+        self, repo: str, head: str, base_branch: str, title: str, body: str, draft: bool
+    ) -> PullRequest:
+        self._require_writer()
+        path = f"{self._repo_path(repo)}/pulls"
+        response = await self._call(
+            "POST",
+            path,
+            body={"title": title, "head": head, "base": base_branch, "body": body, "draft": draft},
+        )
+        return self._parse(PullRequest, path, response)
+
+    async def compare_files(self, repo: str, base: str, head: str) -> list[CompareFile]:
+        path = f"{self._repo_path(repo)}/compare/{base}...{head}"
+        return self._parse(Comparison, path, await self._call("GET", path)).files
 
     # Transport
 
