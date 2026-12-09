@@ -283,9 +283,20 @@ Mandate does not need its own re-wake comment or stuck-step classifier: the watc
 
 ## Findings (6a-3)
 
-13. The watchdog reported that its reassign tool failed twice and that the issue-update route
-    rejected `expectedStatusVersion` outside backlog promotions, so its final update went through
-    without the version guard. Worth reporting upstream; the outcome was still correct.
+13. **The watchdog's reassign tool was refused; its fallback dropped the version guard.** From the
+    watchdog run `ff869486` (`heartbeat_run_events` and `result_json.apiToolReceipts`):
+    - 07:20:41 and 07:20:47: `mcp__paperclip__reassign_task` on MAN-402 failed twice with
+      `paperclip_runner_reassignment_state_denied` ("Paperclip semantic operation failed"). The
+      tool refuses to reassign an issue in this state (`in_review`, unassigned), although the
+      watchdog contract lists reassignment as allowed.
+    - Then `call_api PATCH /api/issues/MAN-402` with `expectedStatusVersion` returned
+      **422** "expectedStatusVersion requires a status-only backlog-to-todo promotion".
+    - The fallback: the same PATCH without `expectedStatusVersion` returned 200 and wrote
+      `status in_review -> todo`, `assigneeAgentId null -> PM (ea6d118b)`, `statusVersion 1 -> 2`
+      (activity `issue.updated` at 07:20:58.871, `authorizationReason allow_company_agent`). No
+      other write happened in between, so nothing was lost here, but the update was not
+      compare-and-set: a concurrent change would have been overwritten. Report upstream: the
+      reassign tool and the version guard should both work for a watchdog's reassignment.
 14. It followed the evidence over the custom instructions on the second stop (the instructions
     said "reassign to the PM"; it kept the real wait instead and said so). Custom instructions
     narrow; they do not force a mutation.
