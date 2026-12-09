@@ -274,8 +274,11 @@ class ToolProfile(PaperclipModel):
 
 
 class TrustRule(PaperclipModel):
+    """A standing "remember this action" rule; on a ceiling tool it is a hole in the ceiling."""
+
     id: str
     company_id: str
+    selectors: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
 
 
 class ApprovalStatusType(StrEnum):

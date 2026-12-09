@@ -9,7 +9,7 @@ from src.business_services.hiring.programme_hire_service import (
     HireFailedError,
     ProgrammeHireService,
 )
-from src.models.hiring_models import HireReport, ToolAccessReport
+from src.models.hiring_models import HireReport, ProfileCheckReport, ToolAccessReport
 from src.models.workflow_models import (
     ActivityNameType,
     HireStepRequest,
@@ -39,5 +39,12 @@ class HiringActivities:
     async def set_tool_access(self, request: HireStepRequest) -> ToolAccessReport:
         try:
             return await self._hire.set_tool_access(request)
+        except HireFailedError as error:
+            raise ApplicationError(str(error), type="HireFailed", non_retryable=True) from error
+
+    @activity.defn(name=ActivityNameType.CHECK_PROFILES.value)
+    async def check_profiles(self, request: HireStepRequest) -> ProfileCheckReport:
+        try:
+            return await self._hire.check_profiles(request)
         except HireFailedError as error:
             raise ApplicationError(str(error), type="HireFailed", non_retryable=True) from error

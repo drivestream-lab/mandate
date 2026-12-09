@@ -17,6 +17,7 @@ class LedgerEntryType(StrEnum):
     PROGRAMME_TRIGGER = "programme-trigger"
     AGENT_HIRED = "agent-hired"
     TOOL_ACCESS_SET = "tool-access-set"
+    PROFILE_DRIFT_REMOVED = "profile-drift-removed"
 
 
 class VersionStamp(BaseModel):

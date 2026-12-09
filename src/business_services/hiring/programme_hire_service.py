@@ -8,6 +8,7 @@ from injector import inject
 from src.business_services.base_business_service import BaseBusinessService
 from src.business_services.hiring.hiring_manifest_service import HiringManifestService
 from src.business_services.hiring.hiring_service import HiringService
+from src.business_services.hiring.profile_check_service import ProfileCheckService
 from src.business_services.hiring.tool_access_service import ToolAccessService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.configs.app_settings import AppSettings
@@ -15,7 +16,13 @@ from src.engine.hiring.agent_rules import SkillsMissingError
 from src.engine.hiring.manifest_rules import ManifestRefusedError
 from src.engine.ledger.idempotency_key import idempotency_key
 from src.infra_services.paperclip_service import PaperclipError
-from src.models.hiring_models import HireReport, LoadedManifest, ToolAccessReport
+from src.models.hiring_models import (
+    ConnectionKeyType,
+    HireReport,
+    LoadedManifest,
+    ProfileCheckReport,
+    ToolAccessReport,
+)
 from src.models.ledger_models import LedgerEntryDraft, LedgerEntryType, VersionStamp
 from src.engine.hiring.tool_access_rules import ToolMissingError
 from src.models.workflow_models import (
@@ -45,12 +52,14 @@ class ProgrammeHireService(BaseBusinessService):
         manifests: HiringManifestService,
         hiring: HiringService,
         tools: ToolAccessService,
+        profiles: ProfileCheckService,
         ledger: LedgerService,
     ) -> None:
         super().__init__()
         self._manifests = manifests
         self._hiring = hiring
         self._tools = tools
+        self._profiles = profiles
         self._ledger = ledger
         self._release = AppSettings.get_instance().release
 
@@ -90,5 +99,13 @@ class ProgrammeHireService(BaseBusinessService):
         try:
             loaded = self._manifest(request.programme, request.manifest_hash)
             return await self._tools.register(loaded, request.agent_ids)
+        except _HIRE_ERRORS as error:
+            raise HireFailedError(f"{type(error).__name__}: {error}") from error
+
+    async def check_profiles(self, request: HireStepRequest) -> ProfileCheckReport:
+        try:
+            loaded = self._manifest(request.programme, request.manifest_hash)
+            connections = {ConnectionKeyType(k): v for k, v in request.connections.items()}
+            return await self._profiles.check(loaded, request.agent_ids, connections)
         except _HIRE_ERRORS as error:
             raise HireFailedError(f"{type(error).__name__}: {error}") from error

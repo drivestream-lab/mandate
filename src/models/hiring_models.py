@@ -208,3 +208,19 @@ class ToolAccessReport(BaseModel):
 
     connections: dict[ConnectionKeyType, str] = Field(description="Connection id by key")
     changes: tuple[str, ...]
+
+
+class ProfileDrift(BaseModel):
+    """Where an agent's effective tools differ from its role's (HIR-05): (connection, tool) pairs."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    extra: tuple[tuple[str, str], ...]
+    missing: tuple[tuple[str, str], ...]
+
+
+class ProfileCheckReport(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    removed: tuple[str, ...] = Field(description="What was taken away, per agent")
+    causes: tuple[str, ...] = Field(description="Why the profiles are not as declared; empty if ok")

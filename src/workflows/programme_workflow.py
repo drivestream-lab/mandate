@@ -13,7 +13,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, ApplicationError
 
-from src.models.hiring_models import HireReport, ToolAccessReport
+from src.models.hiring_models import HireReport, ProfileCheckReport, ToolAccessReport
 from src.models.workflow_models import (
     ActivityNameType,
     HireStepRequest,
@@ -31,7 +31,7 @@ PROGRAMME_PATCHES: tuple[str, ...] = ()
 _RECORD_TIMEOUT = timedelta(seconds=30)
 _HIRE_TIMEOUT = timedelta(minutes=10)
 _RETRY = RetryPolicy(maximum_attempts=3)
-_STEPS = ("agents", "tool-access")
+_STEPS = ("agents", "tool-access", "profiles")
 """The hire's steps, in order; the readiness names the one that failed."""
 
 
@@ -85,12 +85,31 @@ class ProgrammeWorkflow:
             self._passed(
                 "tool-access", f"{len(tools.connections)} connections, {len(tools.changes)} changes"
             )
+            request = request.model_copy(
+                update={"connections": {k.value: v for k, v in tools.connections.items()}}
+            )
+            profiles = await workflow.execute_activity(
+                ActivityNameType.CHECK_PROFILES.value,
+                request,
+                result_type=ProfileCheckReport,
+                start_to_close_timeout=_HIRE_TIMEOUT,
+                retry_policy=_RETRY,
+            )
+            if profiles.causes:
+                self._failed("profiles", "; ".join(profiles.causes))
+                return ReadinessStateType.NOT_READY
+            self._passed(
+                "profiles", f"every effective profile as declared ({len(profiles.removed)} removed)"
+            )
         except ActivityError as error:
             self._steps.append(
                 HireStepResult(step=self._next_step(), passed=False, detail=_cause(error))
             )
             return ReadinessStateType.NOT_READY
         return ReadinessStateType.NOT_READY
+
+    def _failed(self, step: str, detail: str) -> None:
+        self._steps.append(HireStepResult(step=step, passed=False, detail=detail[:2000]))
 
     def _passed(self, step: str, detail: str) -> None:
         self._steps.append(HireStepResult(step=step, passed=True, detail=detail))

@@ -10,7 +10,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | HIR-02 | G3 | implemented | G3-02: tests/unit/test_persona_overrides.py; tests/integration/hiring/test_persona_overrides.py (run on 3190, 9 Dec 2026: applied to the product-manager with a base hash, a stale base hash refused) |
 | HIR-03 | G3 | implemented | G3-04: tests/unit/test_tool_access_rules.py; tests/integration/hiring/test_tool_access.py (run on 3190, 9 Dec 2026: every agent's effective tools are exactly its role's; an explicit policy per Mandate tool) |
 | HIR-04 | G3 | implemented | G2-10, G3-04: tests/integration/test_github_front.py; tests/integration/hiring/test_tool_access.py (the GitHub connection holds read tools only, and a block policy refuses every write) |
-| HIR-05 | G3 | not started | |
+| HIR-05 | G3 | implemented | G3-05: tests/unit/test_profile_rules.py; tests/integration/hiring/test_profile_checks.py (run on 3190, 9 Dec 2026: a foreign profile bound to the coordinator found in its effective profile, unbound and recorded) |
 | HIR-06 | G3 | not started | |
 | INT-01 | G4 | not started | |
 | INT-02 | G4 | not started | |

@@ -16,6 +16,7 @@ class ActivityNameType(StrEnum):
     RECORD_PROGRAMME_TRIGGER = "record_programme_trigger"
     HIRE_AGENTS = "hire_agents"
     SET_TOOL_ACCESS = "set_tool_access"
+    CHECK_PROFILES = "check_profiles"
 
 
 class WorkflowStateType(StrEnum):
@@ -146,3 +147,6 @@ class HireStepRequest(WorkflowModel):
     programme: ProgrammeInput
     manifest_hash: str = Field(min_length=64, max_length=64)
     agent_ids: dict[str, str]
+    connections: dict[str, str] = Field(
+        default_factory=dict[str, str], description="Mandate's connection id by key, once set"
+    )
