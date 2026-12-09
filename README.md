@@ -1,6 +1,6 @@
 # mandate
 
-Greenfield in progress. On 8 Dec 2026 the old code, ADRs, journeys, policy and design notes were removed (wave G-1, "clear the decks"). The new build follows the greenfield plan in `mandate-meta` (branch `chore/greenfield-native-plan`).
+Greenfield in progress. On 8 Dec 2026 the old code, ADRs, journeys, policy and design notes were removed (wave G-1, "clear the decks"). The new build follows the greenfield plan in [`docs/plan/implementation-plan.md`](docs/plan/implementation-plan.md); the product vision is in [`docs/vision.md`](docs/vision.md).
 
 The state before the deletion is tagged and stays recoverable:
 
@@ -12,8 +12,9 @@ Ports come from those tags, one task at a time.
 ## What is here
 
 - `src/`: an empty package.
-- `scripts/swarm/`, `.github/`, `.claude/agents/`, `Makefile`: the build tooling.
-- `docs/specification/product/mandate-core.md`: kept, the WorkManifest playbook refers to it.
+- `docs/`: the vision, the plan, and the specification (the product and engineering PRDs are in `docs/specification/product/`).
+- `.github/`, `.claude/agents/`, `Makefile`: the build tooling. The builder and verifier flow is in `CLAUDE.md`.
+- `docs/specification/product/mandate-core.md`: the `mandate` repo's slice of the spec; the WorkManifest playbook refers to it.
 
 ## Checks
 

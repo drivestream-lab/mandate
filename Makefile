@@ -41,8 +41,8 @@ run:
 	@echo "run: no service yet (greenfield re-plan). Nothing was started."
 
 # Greenfield (G-1): there is no service, image or stack yet, so deploy, deploy-down, verify and
-# integration run nothing and say so. They are kept so the runner's command list
+# integration run nothing and say so. They are kept so the verifier's command list
 # (make setup, check, test, deploy, verify) still resolves. A later wave restores them (ports from
-# the pre-greenfield tag); until then a green build-verified means check and test only.
+# the pre-greenfield tag); until then a green verify means check and test only.
 deploy deploy-down verify integration:
 	@echo "$@: no service yet (greenfield re-plan). Nothing was run."

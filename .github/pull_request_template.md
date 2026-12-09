@@ -17,6 +17,9 @@
 - [ ] docs/specification/as-built/implementation-status.md rows updated
 
 ## Protected paths
-<!-- none, or the list. The one challenger checks them: no test or assertion weakened (KD, 8 Dec 2026) -->
+<!-- none, or the list. The reviewer checks that no test or assertion is weakened -->
+
+## Verify
+<!-- the verifier's result: make check, test, deploy, verify on a clean clone -->
 
 ## Notes

@@ -1,6 +1,9 @@
-# pre-commit runs make check (Black, Ruff, pyright strict, import-linter); pre-push runs
-# make test. Both call the project's own .venv through the Makefile.
-default_install_hook_types: [pre-commit, pre-push]
+# check and test on every commit (the builder commits locally; the verifier re-runs them on a clean clone).
+# Each target must return a nonzero status if its check fails.
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+fail_fast: true
+
 repos:
   - repo: local
     hooks:
@@ -10,11 +13,9 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-commit]
       - id: make-test
         name: make test
         entry: make test
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-push]
