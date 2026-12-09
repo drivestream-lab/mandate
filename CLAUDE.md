@@ -47,6 +47,7 @@ The prayog content skills (`/spec-draft`, `/loop-spec` and the like) are not use
   - `make test` (unit, properties, simulation)
   - `make deploy` and `make verify`, and `make journeys` for every end-to-end flow the task touches (live, against the local ephemeral stack); they run nothing until G2
 - **PR body:** initiative `INIT-MANDATE-001`, task id, spec paths, verify command, and the verifier's result.
+- **Tracker:** tick the task's item in `docs/plan/todo.md` in the same PR, with the PR number.
 
 ## Non-negotiables
 
