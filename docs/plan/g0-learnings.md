@@ -1,6 +1,6 @@
 # G0 learnings: what the proofs on 3190 taught us (9 Dec 2026)
 
-This is the durable record of wave G0. The scratch code and its evidence files under `poc/g0/` are deleted in G2; this file is what G1 (ADRs, PRDs, plan detail) and the build waves read. Evidence ids (MAN-nnn, PR numbers, commits) point at the probe Paperclip on 3190 and at `drivestream-lab/mandate-sandbox-meta`.
+This is the durable record of wave G0. The scratch code and its evidence files under `poc/g0/` were deleted in G2-12 (recoverable from git history before that commit); this file is what G1 (ADRs, PRDs, plan detail) and the build waves read. Evidence ids (MAN-nnn, PR numbers, commits) point at the probe Paperclip on 3190 and at `drivestream-lab/mandate-sandbox-meta`.
 
 ## 1. Headline
 

@@ -1,5 +1,0 @@
-# Scratch desk runner for G0 (deleted in G2): python and git, with the desk volume mounted at /desk.
-FROM python:3.12-alpine
-RUN apk add --no-cache git && adduser -D -u 1000 -G users desk
-USER 1000
-CMD ["sleep", "infinity"]
