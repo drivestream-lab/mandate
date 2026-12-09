@@ -34,6 +34,10 @@ Mandate reacts to tool calls, GitHub events and timers (ADR-002), and some react
 
 **Deployment.** Self-hosted Temporal persisting to Postgres in its own database; one namespace per environment; workflow versioning (patching) is used from the first workflow in G2.
 
+**No outbox table** (KD, 9 Dec 2026). Every action that leaves Mandate runs in an idempotent Temporal activity, and every ledger write is unique on its idempotency key. The API process only sends Updates, starts workflows and reads.
+
+**Working state** (KD, 9 Dec 2026). Temporal, persisting to backed-up Postgres, holds an initiative's working state; the ledger is its record. Mandate keeps no mirror of the position in its own tables; recovery drills in G13 revisit this.
+
 ## Consequences
 
 - The initiative workflow is the working state of an initiative; the ledger is its record (ADR-011). There is no separate work-item table in W2.
@@ -45,8 +49,3 @@ Mandate reacts to tool calls, GitHub events and timers (ADR-002), and some react
 
 - Multi-programme namespaces and task queues (G11); full versioning practice (G13).
 - The implement lane's task fan-out (G7).
-
-## Open questions
-
-1. **Outbox.** The plan's G2 lists an outbox. With every external action in an idempotent activity and an idempotent ledger write, an outbox table adds a second delivery path. Options: (a) no outbox: the API process never acts outside Mandate itself, it only sends Updates or starts workflows; (b) keep an outbox for actions started outside a workflow. Recommendation: (a), and drop the outbox from G2.
-2. **Initiative state lost with a workflow.** Options: (a) Temporal on backed-up Postgres is the store of working state and the ledger is the record (chosen above); (b) mirror the position into Mandate's own tables, as the deleted design did. Recommendation: (a) for W2; revisit for recovery drills in G13.

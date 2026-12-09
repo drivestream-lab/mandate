@@ -27,6 +27,14 @@ G0 proved that agents reach Mandate as an MCP server behind Paperclip's connecto
 
 **The Update and timeout model** is ADR-003's: answered inside the gateway's tool timeout (10 s default, 60 s at most), slow work queued and reported on the caller's issue.
 
+**How answers reach Mandate** (KD, 9 Dec 2026). Without an event stream, Mandate learns only from tool calls, GitHub events and timers:
+
+- anything that triggers an action arrives as a tool call: the authoriser's `authorise` at an `open_pr` node (ADR-007), the holder's `sign_gate`, an approved ceiling call;
+- an answer Mandate only records (an owner's answer to `ask`) is read from the issue's state on the next tool call or timer;
+- a rejected approval, and a person's answer on an escalation, are read from the card's state on the wait timer (ADR-010).
+
+Each signal is proved on 3190 before the code that relies on it (G4-04, G5-04).
+
 ## Consequences
 
 - Agents never hold a GitHub credential (B1); their reads go through Mandate with an App identity and their writes are Mandate's (ADR-007, ADR-008).
@@ -37,7 +45,3 @@ G0 proved that agents reach Mandate as an MCP server behind Paperclip's connecto
 
 - Hiring and profile checks (ADR-009); the ceiling's approval flow (ADR-010); the App identities (ADR-005).
 - The context service of the earlier design (codebase context for agents); it is planned in a later wave if needed.
-
-## Open questions
-
-1. **How answers reach Mandate.** Without an event stream, Mandate learns only from tool calls, GitHub events and timers. Some answers matter to Mandate: the authoriser's yes at an `open_pr` node, an owner's answer to a question (for the ledger), a person's answer on an escalation, and a rejected approval card. Options: (a) dedicated tools for agents (for example `authorise`, `answer`), and people answer through Paperclip approvals that Mandate reads on its timer; (b) Mandate reads the issue state when the next tool call or timer fires; (c) a plugin or event stream (ruled out by A2, A3). Recommendation: (a) for anything that triggers an action (the authorisation), (b) for ledger-only records. ADR-007 and ADR-010 follow this recommendation; it needs a proof on 3190 in G4 or G5 before code.

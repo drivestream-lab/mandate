@@ -152,7 +152,7 @@ Task detail is in the WorkManifest (section 14), added in G1-03. The requirement
 | Wave | Scope | Exit |
 | --- | --- | --- |
 | G2 Foundation | The new `src/` skeleton (service, config, auth, database, ledger and outbox). Ported after review: the GitHub App clients, the desk (a worktree per initiative), the pin tree and the `check.py` runner. New: the native Paperclip client (issue tree, tree holds, connector and tool-profile APIs), Mandate's MCP interface, the read-only GitHub front (D23), the Temporal worker and the initiative workflow skeleton, and the native-behaviour check suite (D6), which also proves D26 on the pinned build (a nested question through `ask`, a tree hold on a lane, an unassigned lane issue stays quiet, a lane watchdog does not misfire between steps). | Unit tests pass, and contract tests run against real GitHub, Paperclip and Temporal. |
-| G3 Hiring | C1 complete. | A fresh programme on 3190 is hired and ready, with every agent's effective tool profile checked, by a journey. |
+| G3 Hiring | C1 complete. | A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey on the ephemeral stack (`make journeys`); KD sees it on 3190 (ADR-012). |
 | G4 Intake, handoff, ask and routing | C2, C3 (`handoff` and `ask`), C4, and C7's watchdog per lane. | Journey: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree. |
 | G5 Gates and ceiling | C5, C6 and C7's durable timers and escalation, including what G0 did not prove: the gate App's drop, attestation and signature, `sign_gate`, dismissal and re-review, merge, and the ceiling's reject branch. | Journeys: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling. |
 | G6 Spec lane and W2 acceptance | The spec lane on sandbox-svc (its first walk), and the operator API (C9). | KD's live walk: outline, then PRD merged, then spec merged. |
@@ -194,7 +194,7 @@ metadata:
   summary: |
     Greenfield re-plan of 8 Dec 2026, revised after G0 on 9 Dec 2026. Covers G-1 (clear the decks), G0 (proofs),
     G1 (documents) and, task by task since G1-03, G2 to G6. Each task lists its files (its scope), ADRs, requirements,
-    exit and verify command. A task whose exit names an EOQ waits for KD's answer or for the proof it names.
+    exit and verify command. KD settled the engineering questions (EOQ-01 to EOQ-10) on 9 Dec 2026; a task whose exit names a proof runs it on 3190 before its code.
   playbook:
     - docs/specification/product/mandate-core.md
 
@@ -345,7 +345,7 @@ work:
     depends_on: [G2]
     tasks: [G3-01, G3-02, G3-03, G3-04, G3-05, G3-06, G3-07, G3-08]
     verify_command: make deploy && make verify && make journeys
-    exit: "A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey"
+    exit: "A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey on the ephemeral stack; KD sees it on 3190"
   - id: G3-01
     kind: task
     title: "The hiring manifest per pin"
@@ -451,7 +451,7 @@ work:
     depends_on: [G4-03]
     adr: [ADR-007, ADR-004]
     files: [src/api/mcp/, src/business_services/handoff/, tests/verify/]
-    exit: "A proof on 3190 of the authorisation signal first (EOQ-03); then the authoriser's call opens the PR with the forge App, title from the handoff, body composed from the artifact, changes, checks and authoriser"
+    exit: "A proof on 3190 that the authorise tool carries the authoriser through the gateway first (EOQ-03); then the authoriser's call opens the PR with the forge App, title from the handoff, body composed from the artifact, changes, checks and authoriser"
     verify_command: make deploy && make verify
   - id: G4-05
     kind: task
@@ -509,7 +509,7 @@ work:
     depends_on: [G5-02]
     adr: [ADR-008]
     files: [src/business_services/gates/, src/workflows/, src/engine/, tests/unit/, tests/verify/]
-    exit: "A push after the approval is seen (EOQ-08); re-signed only when every gated artifact is byte-identical to the facts head, otherwise refused and sent back"
+    exit: "A push after the approval is seen by a durable timer per open gate visit (EOQ-08); re-signed only when every gated artifact is byte-identical to the facts head, otherwise refused and sent back"
     verify_command: make test && make deploy && make verify
   - id: G5-04
     kind: task
@@ -518,7 +518,7 @@ work:
     adr: [ADR-010, ADR-004]
     requirements: [REQ-126]
     files: [config/policy/, src/engine/policy/, src/business_services/ceiling/, src/api/mcp/, tests/unit/, tests/verify/]
-    exit: "The versioned policy file; ceiling tools require an approval id; a ceiling tool under a standing trust rule refused; a proof of the reject signal on 3190 (EOQ-03), then approve and reject branches"
+    exit: "The versioned policy file; ceiling tools require an approval id; a ceiling tool under a standing trust rule refused; a proof on 3190 that the wait timer reads a rejection from the card's state (EOQ-03), then approve and reject branches"
     verify_command: make test && make deploy && make verify
   - id: G5-05
     kind: task
@@ -543,8 +543,8 @@ work:
     title: "The required check on the sandbox repos"
     depends_on: [G5-02]
     adr: [ADR-008]
-    files: [tests/verify/]
-    exit: "Only if KD settles EOQ-07 for it: the pin's mandate ruleset on the sandbox repos, and a merge without mandate/gate-decision refused"
+    files: [tests/verify/, tests/journeys/prd_gate/]
+    exit: "The pin's mandate ruleset on the sandbox repos only (EOQ-07, KD 9 Dec 2026), and a merge without mandate/gate-decision refused; Mandate's own repos stay without branch rules"
     verify_command: make deploy && make verify
   - id: G5-08
     kind: task

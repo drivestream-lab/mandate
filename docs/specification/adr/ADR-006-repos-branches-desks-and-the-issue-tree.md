@@ -39,6 +39,8 @@ programme (the Paperclip company)
 
 **Watching.** Mandate configures Paperclip's native task watchdog on each lane issue, so it watches the lane's subtree and re-wakes a step at rest. Mandate adds no stuck-step classifier. Time-based escalation is Mandate's timers (ADR-003, ADR-010).
 
+**Settled (KD, 9 Dec 2026).** One worktree per repo under the initiative's desk, `/desk/<programme>/<id>/<repo>`, because the spec lane touches the service repo. The lane facts are a block in the lane issue's description, checked in the G2 native-behaviour suite.
+
 ## Consequences
 
 - The whole trail of an initiative is one subtree; the ledger keys every entry to its initiative and lane (ADR-011).
@@ -48,8 +50,3 @@ programme (the Paperclip company)
 ## Out of scope
 
 - Gate mechanics (ADR-008); multi-programme work (G11); repo onboarding through Launchpad (G8).
-
-## Open questions
-
-1. **A desk per initiative per repo.** G1 and the plan say one worktree per initiative at `/desk/<programme>/<id>`, which fits the PM lane (meta repo only). The spec lane touches `mandate-sandbox-svc` too. Options: (a) one worktree per repo under the initiative's desk, `/desk/<programme>/<id>/<repo>` (chosen above); (b) one worktree per initiative for the meta repo and a separate desk per lane for each service repo. Recommendation: (a).
-2. **Where the lane facts live.** Options: (a) a block in the lane issue's description (chosen above); (b) a Paperclip issue document. Recommendation: (a), the simplest native place; settle in the G2 native-behaviour suite.

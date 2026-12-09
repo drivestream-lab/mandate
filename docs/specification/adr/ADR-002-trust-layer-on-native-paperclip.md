@@ -37,7 +37,3 @@ Mandate is the trust layer between a team of agents working in Paperclip, the me
 
 - How each ownership is implemented: Temporal (ADR-003), tools (ADR-004), identities (ADR-005), the tree (ADR-006), handoff (ADR-007), gates (ADR-008), hiring (ADR-009), ceiling (ADR-010), ledger (ADR-011).
 - Programme two, in which Mandate governs its own development.
-
-## Open questions
-
-None. The ownership split is set by the plan's first principles.

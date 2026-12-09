@@ -28,6 +28,8 @@ The router (C4) then opens the next step under the lane for the persona the pin'
 
 **Person-authorised forge actions** (D25). A forge action the pin has no step for (for example un-promoting a PRD after promote, the pin gap G5) runs only as a declared action in Mandate's override layer, through the org ceiling (ADR-010), with the authorising person recorded in the commit and the ledger.
 
+**Recording answers** (KD, 9 Dec 2026). The authorisation is a dedicated `authorise` tool, because it triggers an external action and the gateway records the caller. There is no `answer` tool: an owner's answer to `ask` is recorded by reading the question issue's resolution when the asker next calls a tool, or on a timer (ADR-004).
+
 ## Consequences
 
 - A forge refusal can come only from the pin or from a desk that does not match it, and it always fails closed.
@@ -38,8 +40,3 @@ The router (C4) then opens the next step under the lane for the persona the pin'
 
 - Gate visits, attestation and merge (ADR-008); the pin check on a person's answer (ADR-010).
 - `sync_board`: Mandate does not keep a GitHub project board for its programmes.
-
-## Open questions
-
-1. **The authorisation signal** (follows ADR-004's open question). Chosen: a dedicated `authorise` tool. Alternatives: Mandate reads the authoriser's answer on the confirmation issue when the next timer fires; or the authoriser calls `handoff` on the confirmation. Recommendation: the dedicated tool, because it triggers an external action and the gateway records the caller.
-2. **Recording an owner's answer to `ask`.** Options: (a) an `answer` tool; (b) Mandate reads the question issue's resolution when the asker next calls a tool. Recommendation: (b), since the answer triggers nothing in Mandate and the native wake already works (G0).

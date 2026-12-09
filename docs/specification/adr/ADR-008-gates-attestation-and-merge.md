@@ -36,6 +36,12 @@ Nothing is pushed between the attestation and the merge. Every step is written t
 
 **After the merge** the router opens the next lane (`spec-lane` after `prd`) and closes the finished one (ADR-006).
 
+**The required check on programme repos** (KD, 9 Dec 2026). From G5 the sandbox repos carry the pin's `mandate` ruleset, which requires `mandate/gate-decision`, so a journey proves that a merge without the check is refused. Mandate's own repos stay without branch rules until KD decides after the lane walks.
+
+**Seeing a push or a person's review** (KD, 9 Dec 2026). A durable timer per open gate visit reads the pull request's head and reviews. Only Mandate's Apps push to initiative branches, so a foreign push is rare. Webhook ingress comes later, when GitHub can reach an endpoint.
+
+**The drop** is committed by the gate App (KD, 9 Dec 2026), so the drop and the attestation share one identity.
+
 ## Consequences
 
 - No agent and no App decides: the holder decides, and the App carries out the recorded decision.
@@ -47,9 +53,3 @@ Nothing is pushed between the attestation and the merge. Every step is written t
 - Wave, release, rollout and closure gates and their run-signed evidence (G7 onwards). The earlier design's `mandate-verify` repo is deleted; how wave evidence is produced and signed is decided when G7 is planned.
 - Earned autonomy (rungs, blind-first sealed calls, promotion and demotion): G10.
 - Detecting merges made around the gate (the earlier design's bypass sweep): later wave.
-
-## Open questions
-
-1. **The required check on sandbox repos in G5.** KD paused branch rules while building (9 Dec 2026). That pause is written for Mandate's own repos; the pin's `mandate` profile asks Launchpad for a ruleset requiring `mandate/gate-decision` on programme repos. Options: (a) apply the `mandate` profile ruleset on the sandbox repos in G5, so a journey proves a merge without the check is refused; (b) no rulesets anywhere until after the lane walks. Recommendation: (a), for the sandbox programme only.
-2. **How Mandate sees a push or a person's review on a gate pull request.** Options: (a) a durable timer per open gate visit reads the head and reviews (only Mandate's Apps push to initiative branches, so a foreign push is rare); (b) GitHub webhooks, which need an endpoint GitHub can reach. Recommendation: (a) for W2, with webhook ingress later.
-3. **Which App commits the drop.** The plan says the gate App; the forge App makes every other commit. Chosen: the gate App, as the plan says, so the drop and the attestation share one identity.

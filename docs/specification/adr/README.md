@@ -2,7 +2,7 @@
 
 Why Mandate is built the way it is. Written together in G1-01 (9 Dec 2026) from the plan (`docs/plan/implementation-plan.md`, sections 2 to 4) and the G0 learnings (`docs/plan/g0-learnings.md`).
 
-**Rules (KD, 9 Dec 2026).** ADRs are numbered sequentially from ADR-001 and agree with each other and with the plan's decisions (D) and components (C). An ADR is never marked deprecated or superseded: when a decision changes, the ADR is edited in place, or deleted and rewritten from what we learned, and git keeps the history. A pull request that changes a decision fixes every ADR it touches and the engineering PRD in the same change. Each ADR lists the questions still open for KD; a settled question is removed and its answer written into the decision.
+**Rules (KD, 9 Dec 2026).** ADRs are numbered sequentially from ADR-001 and agree with each other and with the plan's decisions (D) and components (C). An ADR is never marked deprecated or superseded: when a decision changes, the ADR is edited in place, or deleted and rewritten from what we learned, and git keeps the history. A pull request that changes a decision fixes every ADR it touches and the engineering PRD in the same change. While a question is open, its ADR lists it under "Open questions"; once KD settles it, the question is removed and its answer written into the decision. KD settled every question of the first set on 9 Dec 2026.
 
 | ADR | Decision | Plan | Learnings |
 | --- | --- | --- | --- |

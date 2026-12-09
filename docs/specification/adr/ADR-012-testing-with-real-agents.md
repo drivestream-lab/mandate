@@ -29,6 +29,8 @@ Mandate's value is that it behaves correctly with real agents in a real Papercli
 
 **Verification is black-box.** The verifier deploys with `make deploy` and judges only by what the deployed system does under `make verify` and the journeys, watching the step issues and agent runs in Paperclip while they run (plan section 5). It does not judge by reading the code. `make deploy`, `make verify` and `make journeys` run nothing until G2; phases before G2 are verified by `make check`, `make test` and review.
 
+**Where journeys run** (KD, 9 Dec 2026). `make deploy` brings up an ephemeral pinned stack and `make journeys` runs there; the probe Paperclip on 3190 is kept for KD's live walks.
+
 ## Consequences
 
 - Journeys are slow and cost tokens; unit tests stay fast and pure.
@@ -39,7 +41,3 @@ Mandate's value is that it behaves correctly with real agents in a real Papercli
 
 - Fault injection, upgrade tests and drills (G13).
 - The sandbox and Conduit fix stages after the last wave.
-
-## Open questions
-
-1. **Where journeys run.** The rules and the earlier stack used an ephemeral pinned Paperclip per run; the plan's G3 exit names a fresh programme on 3190. Options: (a) `make deploy` brings up an ephemeral pinned stack and journeys run there, while KD's live checks use 3190; (b) journeys run on 3190 with a fresh company per run. Recommendation: (a) for `make journeys`, keeping 3190 for KD's live walks.

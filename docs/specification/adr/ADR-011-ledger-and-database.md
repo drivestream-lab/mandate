@@ -27,6 +27,8 @@ Mandate's ledger is the record of what happened and who decided: checks, commits
 
 A correction is a new entry that references the original. Secrets and personal data never enter an entry (ER-08, ER-11).
 
+**Settled (KD, 9 Dec 2026).** There is no outbox table (ADR-003). The daily signed checkpoint of the chain, and the repo that holds it, are deferred to the wave that builds the audit export; W2 keeps the hash chain only.
+
 ## Consequences
 
 - The database prevents tampering and the hash chain detects it; property tests prove the chain detects any edit or deletion (ADR-012).
@@ -37,8 +39,3 @@ A correction is a new entry that references the original. Secrets and personal d
 
 - The daily signed checkpoint of the chain and the audit export (later waves).
 - Measures and DORA metrics built on the ledger (G9, G12).
-
-## Open questions
-
-1. **The checkpoint repo.** The earlier design committed a daily signed checkpoint to a meta repo, which was folded into `mandate` in G-1. Options: (a) defer checkpoints, and the choice of repo, to the wave that builds the audit export; (b) decide now on a dedicated checkpoint repo. Recommendation: (a); W2 keeps the hash chain only.
-2. **The outbox** (ADR-003, open question 1). Recommendation: no outbox table; activities and the unique idempotency key cover it.

@@ -37,6 +37,8 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 
 Overrides are applied through Paperclip's instruction-bundle API with a base hash, so a concurrent edit is refused. Each applied override is recorded with the persona's hash before and after. The pin itself is never edited.
 
+**Settled (KD, 9 Dec 2026).** The hiring manifest is a YAML file per pin version in the `mandate` repo (`config/pins/v3.0.0-rc.7/hiring.yaml`), loaded at start-up. It belongs to the pin version, not to a programme, and programme overrides stay out of the meta repo. Askers drop `canAssignTasks` and `interactions.canAssignTasksToAgents` once the G3 proof shows `ask` covers them.
+
 ## Consequences
 
 - A persona change is a manifest change in a pull request, re-applied by the hiring workflow and recorded.
@@ -47,8 +49,3 @@ Overrides are applied through Paperclip's instruction-bundle API with a base has
 
 - Several programmes sharing a specialist (G11); earned trust per agent setup (G10).
 - Skill evals (G12).
-
-## Open questions
-
-1. **Where the hiring manifest lives.** Options: (a) a YAML file per pin version in the `mandate` repo (for example `config/pins/v3.0.0-rc.7/hiring.yaml`), loaded at start-up; (b) the policy file (ADR-010); (c) the programme's meta repo. Recommendation: (a). The manifest belongs to the pin version, not to a programme, and the earlier rule keeps programme overrides out of the meta repo.
-2. **Askers' assign rights.** Options: (a) drop `canAssignTasks` and `interactions.canAssignTasksToAgents` from askers once `ask` works (proved in G3); (b) keep them. Recommendation: (a) if the G3 proof holds.

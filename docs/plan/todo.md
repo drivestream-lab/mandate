@@ -111,7 +111,7 @@ Scratch services only; nothing goes into `src/`. KD sees each PoC live on 3190.
 - [ ] Paperclip: the watchdog's reassign and unguarded PATCH; the access preview, catalog refresh and hidden drafts; the approve-execution docs; the decision-only finish
 - [ ] prayog-skills: no path for a new candidate after promote
 
-- [ ] **Exit:** KD signs off (#99)
+- [x] **Exit:** KD signs off (#99; KD accepted every recommendation, 9 Dec 2026)
 
 ## Phase 3: G2 Foundation
 
@@ -143,7 +143,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [ ] G3-06 Model check, App installation check and readiness (REQ-02)
 - [ ] G3-07 Askers without assign rights
 - [ ] G3-08 Journey: a fresh programme hired and ready
-- [ ] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey
+- [ ] **Exit:** A fresh programme is hired and ready, with every agent's effective tool profile checked, by a journey on the ephemeral stack; KD sees it on 3190
 
 ## Phase 5: G4 Intake, handoff, ask and routing (C2, C3, C4, C7 watchdog)
 

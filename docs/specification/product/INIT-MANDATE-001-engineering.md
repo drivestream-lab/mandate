@@ -8,7 +8,7 @@
 | Owner | Principal engineer (KD during bootstrap); the PM confirms product intent survived |
 | Product intent | `INIT-MANDATE-001.md` (product PRD) and `../../vision.md` |
 | Grounding baseline | prayog-skills `v3.0.0-rc.7` (`7a1dd09`) with launchpad `v0.5.40-rc.7` (D0); the Paperclip build pinned on the probe instance (127.0.0.1:3190) in G0; GitHub's `github-mcp-server` v2.3.0 by image digest; the G0 learnings (`docs/plan/g0-learnings.md`) |
-| Ids | Reuses the product PRD's `CAP-*`, `J-*` and `REQ-*`; the plan's `D*` and `C*`; adds `CTR-*` (seams), `ER-*` (engineering rules) and `EOQ-*` (engineering open questions) |
+| Ids | Reuses the product PRD's `CAP-*`, `J-*` and `REQ-*`; the plan's `D*` and `C*`; adds `CTR-*` (seams), `ER-*` (engineering rules) and `EOQ-*` (engineering questions, now decided in section 11) |
 
 **What this document is for.** It tells the builder what to build and how: the components, the seams, the data, the flows and the rules every component follows. It adds no product behaviour; every requirement it serves is in the product PRD. Why each choice was made is in the ADRs.
 
@@ -142,7 +142,7 @@ Every component follows these; each has a check in the build or a test.
 | Id | Rule | Why |
 | --- | --- | --- |
 | ER-01 | Every write to Paperclip or GitHub and every ledger entry carries an idempotency key derived from programme, initiative, step and attempt | Nothing runs twice (REQ-91) |
-| ER-02 | Every action that leaves Mandate runs in a Temporal activity; the API process only sends Updates, starts workflows and reads (no outbox table, pending EOQ-02) | One delivery path, durable and exactly-once (ADR-003) |
+| ER-02 | Every action that leaves Mandate runs in a Temporal activity; the API process only sends Updates, starts workflows and reads; there is no outbox table (EOQ-02) | One delivery path, durable and exactly-once (ADR-003) |
 | ER-03 | Mandate reads current state from the source before acting on any tool call, timer or GitHub event | Events and calls can repeat or arrive late |
 | ER-04 | Mandate's code applies the pin's validators, typed policy rules, schema checks and comparisons only. Any judgement is a role agent's call or a person's decision | Mandate never judges in its own name |
 | ER-05 | Every ledger entry carries the version stamp: pin, Paperclip build, hiring manifest hash, policy version, model, Mandate release | Like compared with like (REQ-78) |
@@ -201,22 +201,24 @@ ADR-012: nothing faked; `make test` runs unit, property and simulation tests on 
 | prayog-skills, launchpad | No change; pinned at rc.7. Gaps are Mandate's declared overrides and upstream reports (plan section 12) |
 | Paperclip fork | No code change; a pinned build per environment |
 
-## 11. Engineering open questions
+## 11. Engineering decisions (KD, 9 Dec 2026)
 
-Each is recorded in its ADR with options and a recommendation, for KD.
+The questions raised in G1 were settled by KD on 9 Dec 2026; each answer is written into its ADR's decision. The ids stay for traceability.
 
-| Id | Question | Recommendation | ADR |
+| Id | Question | Decision | ADR |
 | --- | --- | --- | --- |
-| EOQ-01 | `workflows/` at the top level or inside `engine/` | Top level, as the plan says | ADR-001 |
-| EOQ-02 | Keep an outbox table | No; activities and unique idempotency keys | ADR-003, ADR-011 |
-| EOQ-03 | How answers, authorisations and rejected approvals reach Mandate without an event stream | Tools for anything that triggers an action (`authorise`); state read on the next call or timer for ledger-only records and rejections; prove on 3190 first | ADR-004, ADR-007, ADR-010 |
+| EOQ-01 | `workflows/` at the top level or inside `engine/` | Top level, with `activities/`; the MCP interface lives in the API process | ADR-001 |
+| EOQ-02 | Keep an outbox table | No outbox; every outward action is an idempotent activity and every ledger entry is unique on its idempotency key | ADR-003, ADR-011 |
+| EOQ-03 | How answers, authorisations and rejected approvals reach Mandate without an event stream | Tools for anything that triggers an action (`authorise`, `sign_gate`, approved ceiling calls); state read on the next call or timer for answers that are only recorded; rejections and people's answers read from the card on the wait timer; each proved on 3190 before its code | ADR-004, ADR-007, ADR-010 |
 | EOQ-04 | A desk per initiative per repo | `/desk/<programme>/<id>/<repo>` | ADR-006 |
-| EOQ-05 | Where the hiring manifest lives | A YAML file per pin version in `mandate` | ADR-009 |
-| EOQ-06 | Capped loops: owner agent or person | The owner decides; `accept` and `extend` need the ceiling person's approval | ADR-010 |
-| EOQ-07 | The required check on sandbox repos in G5 | Apply the pin's `mandate` ruleset on the sandbox repos only | ADR-008 |
-| EOQ-08 | How Mandate sees pushes and reviews on gate pull requests | A timer per open gate visit; webhooks later | ADR-008 |
+| EOQ-05 | Where the hiring manifest lives | A YAML file per pin version in `mandate` (`config/pins/<pin>/hiring.yaml`) | ADR-009 |
+| EOQ-06 | Capped loops: owner agent or person | The owner agent decides; `accept` and `extend` need the ceiling person's approval through `override_cap` | ADR-010 |
+| EOQ-07 | The required check on programme repos in G5 | The pin's `mandate` ruleset on the sandbox repos only; Mandate's own repos stay without branch rules until after the lane walks | ADR-008 |
+| EOQ-08 | How Mandate sees pushes and reviews on gate pull requests | A durable timer per open gate visit; webhooks later | ADR-008 |
 | EOQ-09 | Where journeys run | An ephemeral pinned stack from `make deploy`; 3190 for KD's live walks | ADR-012 |
-| EOQ-10 | The ledger checkpoint repo | Defer to the audit export wave | ADR-011 |
+| EOQ-10 | The ledger checkpoint repo | Deferred to the audit export wave; W2 keeps the hash chain only | ADR-011 |
+
+Also settled: lane facts are a block in the lane issue's description (ADR-006); Temporal holds an initiative's working state with no mirror table (ADR-003); the gate App commits the drop (ADR-008); askers drop assign rights if the G3 proof holds (ADR-009).
 
 ## 12. Differences from product intent
 

@@ -39,7 +39,3 @@ No new App is created (D21). Each environment has its own installations and keys
 
 - How the gate's holder is chosen (ADR-008, ADR-010); sandbox autonomy is agent for the signer, reviewer and verifier (D22).
 - Credential rotation (G13).
-
-## Open questions
-
-None. The App roles are D21 as used in G0.

@@ -47,6 +47,8 @@ Inside the rule layers:
 | `spec-driven-development.mdc` | Truth hierarchy and same-PR discipline as written. Where the rule says an accepted ADR is superseded by a new one, Mandate edits the ADR in place or deletes and rewrites it (KD, 9 Dec 2026; plan section 10) |
 | `infra-services.mdc`, `logging-loguru.mdc`, `python-tooling.mdc`, `http-api-conventions.mdc` | As written |
 
+**Settled (KD, 9 Dec 2026).** `workflows/` and `activities/` are top-level packages, not inside `engine/`. Mandate's MCP interface and the GitHub front live in the API process (`api/mcp/`, `api/github_front/`); there is no third entry point.
+
 ## Consequences
 
 - The current `.importlinter` names `src.engine.workflows`; G2 replaces it with the contracts above.
@@ -57,8 +59,3 @@ Inside the rule layers:
 
 - Repos and branches (ADR-006); the database (ADR-011); test layers (ADR-012).
 - Any change to `python-services-rules`; none is needed.
-
-## Open questions
-
-1. **`workflows/` at the top level, not `engine/workflows/`.** The plan text says `workflows/` imports only `engine/` and `models/`, which reads as its own package; the deleted ADR-028 put workflows inside `engine/`. Chosen: top level, as the plan says. Alternative: keep `engine/workflows/` (no new package, the current `.importlinter` already fits).
-2. **The MCP interface lives in the API process** (`api/mcp/`), not a third entry point. Follows "two entry points" in the plan.

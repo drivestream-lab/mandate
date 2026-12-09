@@ -28,6 +28,10 @@ In G0 a gateway `require_approval` tool raised an Action Request card; KD approv
 
 **Person-authorised actions** (D25). An action the pin has no step for, such as un-promoting a PRD, is declared in policy, runs only through a ceiling tool approved by a person, and records the authoriser in the commit and the ledger (ADR-007).
 
+**Capped loops** (KD, 9 Dec 2026). The loop's owner agent answers the pin's escalation question; `accept` and `extend` need the ceiling person's approval through `override_cap` (as walked in G0). This is how D20 applies: the person decides only what changes the method's limits.
+
+**Rejections and people's answers** (KD, 9 Dec 2026). Mandate's wait timer reads the card's state through the Paperclip API, so a rejection is seen without an agent's report. People answer escalations through a Paperclip approval or interaction with options, which Mandate reads on its timer and checks against the pin before relaying. Both are proved on 3190 before the G5 code.
+
 ## Consequences
 
 - Every way past a rule has a named person on the record.
@@ -38,9 +42,3 @@ In G0 a gateway `require_approval` tool raised an Action Request card; KD approv
 
 - The control tower and policy edits in the database (G9); earned autonomy (G10).
 - How a gate is signed (ADR-008).
-
-## Open questions
-
-1. **Capped loops: owner agent or person.** D20 says any question raised on a capped loop goes to a person; the pin says the loop's owner answers. Chosen: the owner agent answers, and `accept` and `extend` need a person's approval through `override_cap` (as walked in G0). Alternative: every escalation question at a cap goes straight to the ceiling person. Recommendation: the chosen reading; it keeps "persona is the agent; human only at the ceiling".
-2. **How Mandate learns of a rejected approval.** On approve Paperclip executes the call; on reject Mandate is not called. Options: (a) Mandate's wait timer reads the card's state through the Paperclip API; (b) the agent reports the rejection with its next tool call; (c) the timer alone escalates. Recommendation: (a), proved on 3190 before the G5 code (the reject branch moved to G5).
-3. **Where a person's answer is caught for the pin check.** A person answers in Paperclip; Mandate sees it only by reading state (ADR-004). Recommendation: people answer escalations through a Paperclip approval or interaction with options, which Mandate reads on its timer and checks before relaying; prove it in G5.
