@@ -150,6 +150,14 @@ class Comment(PaperclipModel):
     created_at: datetime
 
 
+class RunEvent(PaperclipModel):
+    """One event of a heartbeat run, as GET /heartbeat-runs/:id/events lists it."""
+
+    seq: int
+    event_type: str
+    created_at: datetime
+
+
 class Watchdog(PaperclipModel):
     id: str
     issue_id: str
@@ -157,6 +165,7 @@ class Watchdog(PaperclipModel):
     status: str
     instructions: str | None = None
     trigger_count: int
+    last_triggered_at: datetime | None = None
     watchdog_issue_id: str | None = Field(default=None, description="Its open review issue")
 
 

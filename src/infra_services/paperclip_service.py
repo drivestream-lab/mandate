@@ -44,6 +44,7 @@ from src.models.paperclip_models import (
     TreeControlState,
     TreeHoldResult,
     TrustRule,
+    RunEvent,
     Watchdog,
 )
 
@@ -189,6 +190,9 @@ class PaperclipService(BaseInfraService):
 
     async def issue_runs(self, issue_id: str) -> list[AgentRun]:
         return await self._get(list[AgentRun], f"/issues/{issue_id}/runs")
+
+    async def run_events(self, run_id: str) -> list[RunEvent]:
+        return await self._get(list[RunEvent], f"/heartbeat-runs/{run_id}/events")
 
     # Issues and the tree
 

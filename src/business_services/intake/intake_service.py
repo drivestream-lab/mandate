@@ -33,7 +33,9 @@ from src.engine.routing.step_rules import (
     step_body,
     stale_desk,
     step_persona,
+    watcher,
 )
+from src.engine.routing.watch_rules import watchdog_instructions
 from src.infra_services.desk_service import DeskService, initiative_branch
 from src.infra_services.github_app_service import GitHubAppService
 from src.infra_services.paperclip_service import PaperclipService
@@ -210,6 +212,7 @@ class IntakeService(BaseBusinessService):
                 assignee_agent_id=agent.id,
             ),
         )
+        await self._watch(initiative, request.node, issue.id, issue.identifier)
         step = OpenStep(
             issue_id=issue.id,
             identifier=issue.identifier,
@@ -262,6 +265,25 @@ class IntakeService(BaseBusinessService):
             LedgerEntryType.INITIATIVE_CLOSED,
             "mandate",
             {"root_issue_id": tree.root.issue_id, "reason": request.reason},
+        )
+
+    async def _watch(
+        self, initiative: InitiativeInput, node_id: str, issue_id: str, identifier: str
+    ) -> None:
+        """A task watchdog on the step, held by the coordinator (WCH-01, D26); the lane issue
+        never has one. Set once: a step that has one keeps it."""
+        if await self._paperclip.watchdog(issue_id) is not None:
+            return
+        persona = watcher(self._pins.manifest.manifest)
+        agent = find_agent(
+            await self._paperclip.agents(), agent_name(initiative.programme, persona)
+        )
+        if agent is None:
+            raise IntakeError(f"no hired agent for {persona}; the programme is not ready")
+        await self._paperclip.set_watchdog(
+            issue_id,
+            agent.id,
+            watchdog_instructions(initiative.initiative, node_id, identifier),
         )
 
     async def hold_lane(self, request: LaneMoveRequest) -> None:

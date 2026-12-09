@@ -34,7 +34,7 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | CEL-03 | G5 | not started | |
 | CEL-04 | G5 | not started | |
 | CEL-05 | G5 | not started | |
-| WCH-01 | G4 | not started | |
+| WCH-01 | G4 | live-verified | G4-06: Mandate sets the coordinator's task watchdog on each step as it opens it (never on the lane issue) and removes it before the step goes done; at rest means no turn in progress, a quiet open run included (MAN-611; tests/unit/test_watch_rules.py); tests/integration/native/test_native_behaviour.py run on 3190 with an agent run, 9 Dec 2026: fired once at rest with no turn in progress at the trigger, a turn completed before it, removed before done |
 | WCH-02 | G5 | not started | |
 | LED-01 | G2 | live-verified | G2-02: tests/unit/test_ledger_chain.py (property tests); tests/integration/test_ledger_database.py (make verify, 9 Dec 2026) |
 | LED-02 | G5 | implemented | G4-03 (part): every handoff answer, forge commit and step close is a ledger entry under the pin's version stamp with payload.root_issue_id (live walk on 3190, 9 Dec 2026, INIT-MANDATE-2FAB32: the product-manager (Haiku) asked the senior-product-manager three questions through `ask`, wrote the outline, handed off once and was accepted; the forge App (mandate-test-2[bot]) committed docs/outline to initiative/INIT-MANDATE-2FAB32 (542835e1), the desk followed, check.py passed again at that head, and Mandate closed MAN-648). The rest of LED-02 is G5 |
