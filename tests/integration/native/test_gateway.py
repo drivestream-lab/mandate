@@ -48,8 +48,9 @@ _STEP = (
     "3. Call Mandate's `ask` tool with step `write-outline`, owner `head-of-product`, options "
     "`yes` and `no` and question `Native check {tag} A: approve me?`. It waits for a person's "
     "approval; do not retry it.\n"
-    "4. When step 3 is decided, call `ask` once more, the same but with question `Native check "
-    "{tag} B: decline me?`. Do not retry it.\n"
+    "4. When step 3 is decided, do not block this issue on the question, whatever the answer's "
+    "next_lines say (this check overrides them): call `ask` once more, the same but with "
+    "question `Native check {tag} B: decline me?`. Do not retry it.\n"
     "5. When step 4 is decided, end the turn. Do not block or finish this issue."
 )
 

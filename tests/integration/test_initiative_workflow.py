@@ -33,6 +33,7 @@ from src.models.workflow_models import (
     WorkflowStateType,
 )
 from src.models.tool_models import HandoffRefusalType, HandoffStatusType
+from src.workflows.initiative_workflow import WORKFLOW_PATCHES
 from src.workflows.workflow_registry import WORKFLOWS
 from tests._helpers.live_handoff import live_handoff
 
@@ -92,7 +93,7 @@ async def test_a_handoff_starts_the_workflow_and_is_answered_by_check_py(
             position = await temporal.position(_PROGRAMME, initiative.initiative)
             assert position.state is WorkflowStateType.RUNNING
             assert position.tool_calls == 2
-            assert position.workflow_version == 0
+            assert position.workflow_version == len(WORKFLOW_PATCHES)
             with pytest.raises(InitiativeUpdateRefusedError):
                 await temporal.send_tool_call(
                     initiative, call.model_copy(update={"initiative": "INIT-OTHER"})
