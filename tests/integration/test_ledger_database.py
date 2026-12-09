@@ -1,7 +1,7 @@
 """The ledger on the deployed Postgres, as the runtime role: append-only, one entry per key.
 
-Runs under make verify against the stack make deploy brought up; the POSTGRES_* settings name
-that stack's database and the runtime role's password file.
+Runs under make verify on the verify deployment; the POSTGRES_* settings (.env.verify) name
+its database and the runtime role's password file.
 """
 
 import uuid

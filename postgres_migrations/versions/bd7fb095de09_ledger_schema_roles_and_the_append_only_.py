@@ -13,6 +13,9 @@ Grants. mandate_app may SELECT ledger.entries and INSERT only the columns the wr
 the sequence and recorded_at stay the database's, so the runtime role cannot pick an entry's
 place in the chain or its time.
 
+Revision. mandate_app may read public.alembic_version, so the service stops at start when the
+database is behind the code's head revision; it never migrates.
+
 Append-only. A trigger refuses UPDATE, DELETE and TRUNCATE on ledger.entries for every role,
 unless the statement's own transaction holds a row in ledger.rewrite_permits (owned by
 mandate_owner, granted to nobody, and accepted only for txid_current()). A migration that must
@@ -148,6 +151,8 @@ def upgrade() -> None:
         "authoriser, approval_id, version_stamp, payload, previous_hash, entry_hash) "
         f"ON ledger.entries TO {APP_ROLE}"
     )
+    # The runtime role reads the applied revision at start and stops when it is behind head.
+    op.execute(f"GRANT SELECT ON public.alembic_version TO {APP_ROLE}")
 
 
 def downgrade() -> None:

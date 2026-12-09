@@ -10,11 +10,11 @@ Mandate's ledger is the record of what happened and who decided: checks, commits
 
 ## Decision
 
-**One database, `mandate`, with one Postgres schema per capability** (for example `ledger`, `hiring`, `policy`); each repository touches only its own schema. Temporal persists to its own database.
+**One database per deployment, named by purpose, with one Postgres schema per capability** (for example `ledger`, `hiring`, `policy`); each repository touches only its own schema. The database lives on an existing Postgres server (lab-postgres) and is named `mandate_verify_<label>` for verify runs or `mandate_walk_<label>` for KD's walks (KD, 9 Dec 2026); settings refuse any other name at start. Temporal persists to its own database.
 
-**Roles by duty.** `mandate_owner` owns every object and is used only by the human-run migration script. `mandate_app` is the runtime role, with only `INSERT` and `SELECT` on `ledger.entries`. A trigger rejects `UPDATE` and `DELETE` on the ledger, for every role, except in a migration explicitly marked for it.
+**Roles by duty**, shared by the verify and walk databases. `mandate_owner` owns every object and is used only by the human-run migration script. `mandate_app` is the runtime role, with only `INSERT` and `SELECT` on `ledger.entries`. A trigger rejects `UPDATE` and `DELETE` on the ledger, for every role, except in a migration explicitly marked for it.
 
-**Migrations** are created only with `scripts/create_postgres_migration.sh` (Alembic autogenerate), reviewed by the builder, and applied only by a human with `scripts/run_postgres_migration.sh`.
+**Migrations** are created only with `scripts/create_postgres_migration.sh` (Alembic autogenerate), reviewed by the builder, and applied only by a human with `scripts/run_postgres_migration.sh`. Creating a database and its roles, and applying the migrations to it, is the person-run `scripts/provision_postgres.sh <env file>`; recreating it is part of the person-run `scripts/purge_mandate_data.sh <env file>`. Mandate never migrates: at start the runtime role reads `alembic_version` and the service stops, naming the command, when the database is behind the code's head revision; `make deploy` runs the same check first.
 
 **Ledger entries** are append-only. Each entry carries:
 

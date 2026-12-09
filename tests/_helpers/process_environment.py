@@ -32,4 +32,5 @@ def write_database_settings(directory: Path, monkeypatch: pytest.MonkeyPatch) ->
     password_file = directory / "postgres-app-password"
     password_file.write_text("unit-test-password\n", encoding="utf-8")
     monkeypatch.setenv("POSTGRES_HOST", "127.0.0.1")
+    monkeypatch.setenv("POSTGRES_DB", "mandate_verify_unit")
     monkeypatch.setenv("POSTGRES_PASSWORD_FILE", str(password_file))

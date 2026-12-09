@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import ClassVar
 from urllib.parse import quote_plus
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from src.configs.base_settings import BaseSettings
 from src.configs.secret_file import SecretFilePath, read_secret_file
@@ -14,12 +14,17 @@ class MigrationRoleNotConfiguredError(ValueError):
     """The migration script was run without the owner role's settings."""
 
 
+DATABASE_PURPOSE_PREFIXES = ("mandate_verify_", "mandate_walk_")
+
+
 class PostgresSettings(BaseSettings):
     PREFIX: ClassVar[str] = "POSTGRES"
 
     host: str = Field(description="Postgres host")
     port: int = Field(default=5432)
-    db: str = Field(default="mandate", description="The one database, with a schema per capability")
+    db: str = Field(
+        description="The database, named by purpose: mandate_verify_<label> or mandate_walk_<label>"
+    )
     user: str = Field(default="mandate_app", description="The runtime role")
     password_file: SecretFilePath = Field(description="File holding the runtime role's password")
     migration_user: str | None = Field(
@@ -27,6 +32,22 @@ class PostgresSettings(BaseSettings):
     )
     migration_password_file: Path | None = Field(default=None)
     pool_size: int = Field(default=5, ge=1)
+    migrations_dir: Path = Field(
+        default=Path("postgres_migrations"),
+        description="The Alembic scripts, read to know the head revision the code needs",
+    )
+
+    @field_validator("db")
+    @classmethod
+    def named_by_purpose(cls, db: str) -> str:
+        """Mandate only ever opens a verify or walk database (KD, 9 Dec 2026)."""
+        label_ok = any(db.startswith(p) and len(db) > len(p) for p in DATABASE_PURPOSE_PREFIXES)
+        if not label_ok:
+            raise ValueError(
+                f"POSTGRES_DB={db!r} is refused: it must start with mandate_verify_ or mandate_walk_ "
+                "and carry a label"
+            )
+        return db
 
     def runtime_url(self) -> str:
         """The asyncpg URL of the runtime role."""

@@ -190,7 +190,7 @@ Scope is W1 and W2 (greenfield waves G2 to G6). Requirement text and acceptance 
 
 ## 9. Test strategy
 
-ADR-012: nothing faked. `make test` runs `tests/unit/` only: pure rules, properties and simulation with an injected clock. `make verify` runs, against the stack `make deploy` brought up, `tests/integration/` (each seam live: the pinned Paperclip with the native-behaviour checks, the GitHub sandbox repos with the Apps, Temporal and Postgres) and then `tests/verify/`: black-box scenarios, the end-to-end ones by real agents on Haiku 5.5, that trigger Mandate only through the operator ingress (C9, CTR-09) and judge only by the API's answers, the Paperclip issue tree and agent runs, GitHub pull requests and checks, and the ledger as the API shows it. They never import `src/`. The verifier runs them as a black box from G2 and watches Paperclip while they run. Every test carries its requirement marker (`@pytest.mark.req("<id>")`) with a product PRD requirement id, such as `GTE-03`.
+ADR-012: nothing faked. `make test` runs `tests/unit/` only: pure rules, properties and simulation with an injected clock. `make verify` runs, against the verify deployment `make deploy` started on the existing infrastructure (EOQ-09), `tests/integration/` (each seam live: the pinned Paperclip with the native-behaviour checks, the GitHub sandbox repos with the Apps, Temporal and Postgres) and then `tests/verify/`: black-box scenarios, the end-to-end ones by real agents on Haiku 5.5, that trigger Mandate only through the operator ingress (C9, CTR-09) and judge only by the API's answers, the Paperclip issue tree and agent runs, GitHub pull requests and checks, and the ledger as the API shows it. They never import `src/`. The verifier runs them as a black box from G2 and watches Paperclip while they run. Every test carries its requirement marker (`@pytest.mark.req("<id>")`) with a product PRD requirement id, such as `GTE-03`.
 
 ## 10. Impact per repo
 
@@ -215,7 +215,7 @@ The questions raised in G1 were settled by KD on 9 Dec 2026; each answer is writ
 | EOQ-06 | Capped loops: owner agent or person | The owner agent decides; `accept` and `extend` need the ceiling person's approval through `override_cap` | ADR-010 |
 | EOQ-07 | The required check on programme repos in G5 | The pin's `mandate` ruleset on the sandbox repos only; Mandate's own repos stay without branch rules until after the lane walks | ADR-008 |
 | EOQ-08 | How Mandate sees pushes and reviews on gate pull requests | A durable timer per open gate visit; webhooks later | ADR-008 |
-| EOQ-09 | Where the verify scenarios run | An ephemeral pinned stack from `make deploy`; 3190 for KD's live walks | ADR-012 |
+| EOQ-09 | Where the verify scenarios run | On the existing infrastructure, named in `.env.verify` (KD, 9 Dec 2026): lab-postgres database `mandate_verify_<label>`, Temporal namespace `mandate`, Paperclip 3190 company "Mandate Sandbox"; `make deploy` starts only Mandate's containers; KD's walks use `.env.walk` and `mandate_walk_<label>` | ADR-012 |
 | EOQ-10 | The ledger checkpoint repo | Deferred to the audit export wave; W2 keeps the hash chain only | ADR-011 |
 
 Also settled: lane facts are a block in the lane issue's description (ADR-006); Temporal holds an initiative's working state with no mirror table (ADR-003); the gate App commits the drop (ADR-008); askers drop assign rights if the G3 proof holds (ADR-009).
