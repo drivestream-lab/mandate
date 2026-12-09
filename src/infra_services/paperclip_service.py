@@ -406,6 +406,10 @@ class PaperclipService(BaseInfraService):
     async def update_profile(self, profile_id: str, body: JsonBody) -> None:
         await self._request("PATCH", f"/tool-profiles/{profile_id}", body=body)
 
+    async def delete_profile(self, profile_id: str) -> None:
+        """Delete a tool profile, with any binding it still has (force)."""
+        await self._request("DELETE", f"/tool-profiles/{profile_id}", body={"force": True})
+
     async def bind_profile(self, profile_id: str, agent_id: str) -> None:
         await self._request(
             "POST",
