@@ -14,7 +14,7 @@ Never edit `.cursor/rules/` or `prayog-skills/` here. Rule changes go upstream a
 
 ## Greenfield (since 8 Dec 2026)
 
-The code tree is greenfield per the re-plan in `docs/plan/implementation-plan.md` (wave G-1). `src/` is an empty package; the old code, ADR-001 to ADR-028, journeys, policy and design notes are deleted. Ports come from the `pre-greenfield` tag (develop 46046c9) and `pre-greenfield-r6b`: read old code there, port it task by task, never restore it wholesale. Where this file names ADRs, modules or journeys below, they describe the old tree and are read from those tags until the plan replaces them. `make journeys`, `make deploy` and `make verify` run nothing until G2.
+The code tree is greenfield per the re-plan in `docs/plan/implementation-plan.md` (wave G-1). `src/` is an empty package; the old code, the old ADR set, journeys, policy and design notes are deleted. Ports come from the `pre-greenfield` tag (develop 46046c9) and `pre-greenfield-r6b`: read old code there, port it task by task, never restore it wholesale. ADRs are renumbered from ADR-001 in G1 (plan section 10); the numbers below refer to that new set, which is written in G1-01. Modules and journeys named below are read from the tags until the plan replaces them. `make journeys`, `make deploy` and `make verify` run nothing until G2.
 
 ## Build mode: two people, two accounts, local verification
 
@@ -50,12 +50,12 @@ The prayog content skills (`/spec-draft`, `/loop-spec` and the like) are not use
 
 ## Non-negotiables
 
-- **No fakes** (ADR-017). Test against the real Paperclip (ephemeral pinned instance) and real GitHub sandbox repos. Where a condition cannot be produced live, unit-test the pure function that handles it.
-- **Purpose names in code** (ADR-023). No REQ, J, CTR, AD or PL ids in module, file, function, test or fixture names. Ids appear in code only as `@pytest.mark.req("REQ-63")` traceability markers.
+- **No fakes** (ADR-012). Test against the real Paperclip (ephemeral pinned instance) and real GitHub sandbox repos. Where a condition cannot be produced live, unit-test the pure function that handles it.
+- **Purpose names in code** (ADR-001). No REQ, J, CTR, AD or PL ids in module, file, function, test or fixture names. Ids appear in code only as `@pytest.mark.req("REQ-63")` traceability markers.
 - **Typing** per the rules: pyright strict, Pydantic v2 at every boundary, `StrEnum` with a `Type` suffix, no `Any`, no `# type: ignore`, no `TYPE_CHECKING` imports.
-- **Layers** per ADR-014: pure rules in `engine/` import no IO; only `infra_services/` talk to Paperclip, GitHub, Temporal or LiteLLM; extension points are `Protocol`s with a `StrEnum` registry bound in `di/modules/`.
-- **Database** per ADR-020: a schema per capability; `mandate_app` may only insert and select on `ledger.entries`; migrations are created with `scripts/create_postgres_migration.sh` and applied only by a human.
-- **Secrets** never in the repo, logs, ledger or test output (ADR-019). Settings read file paths under `~/.mandate/secrets/<env>/`.
+- **Layers** per ADR-001: pure rules in `engine/` import no IO; only `infra_services/` talk to Paperclip, GitHub, Temporal or LiteLLM; extension points are `Protocol`s with a `StrEnum` registry bound in `di/modules/`.
+- **Database** per ADR-011: a schema per capability; `mandate_app` may only insert and select on `ledger.entries`; migrations are created with `scripts/create_postgres_migration.sh` and applied only by a human.
+- **Secrets** never in the repo, logs, ledger or test output (ADR-005). Settings read file paths under `~/.mandate/secrets/<env>/`.
 - **Mandate never judges** (ER-04). Its code applies typed rules, schema checks and comparisons; judgement is a role agent's call or a human's decision.
 - **Unknown means stop** (ER-09). An unrecognised Paperclip release, contract block version or signature stops the work and escalates; never fall back to a default.
 - **Avoid em dashes** in docs, comments and PR text.

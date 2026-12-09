@@ -34,7 +34,7 @@ Mandate built to completion (every capability up to phase 3) as one initiative, 
 | D1 | **Temporal is Mandate's conductor.** One signal-driven workflow per initiative tracks its path through the pin's `workflow.yaml`. Handoff sequences run as idempotent activities, each gate visit is a child workflow, escalation runs on durable timers, the org ceiling is a wait on approval signals, there is one writer per desk, and programme workflows handle hiring and schedules. Temporal never polls runs, reads turns or recovers agents. |
 | D2 | **A new `src/` tree.** The old tree is deleted in G-1 (tagged `pre-greenfield`). Kept modules are ported from the tag one by one, reviewed, with their tests. |
 | D3 | **A Mandate Paperclip plugin, built in the foundation.** It provides the agent tool `mandate:handoff`, forwards Paperclip events to Mandate, and acts on issues as the plugin (it replaces the relay agent). It also gives a Mandate panel and board actions. It is thin and stateless: no GitHub credentials and no decisions. |
-| D4 | **Journeys use real agents on Haiku 5.5 against a real Paperclip.** There are no scripted test agents, and nothing is faked (ADR-017 in substance). |
+| D4 | **Journeys use real agents on Haiku 5.5 against a real Paperclip.** There are no scripted test agents, and nothing is faked (ADR-012). |
 | D5 | **A declared persona-override layer per pin,** owned by Mandate. It sets the turn contract (finish or block), questions as child issues to the owner, the handoff call and the answer format. It is recorded against the pin; prayog is never edited. |
 | D6 | **The Paperclip build is pinned per environment,** with a native-behaviour check suite run on every upgrade. |
 | D7 | **Model per persona in policy,** checked at readiness by a test-open. Haiku 5.5 is the default until Opus access is fixed. |
@@ -102,7 +102,7 @@ Nothing new starts until G-1 closes.
 | G-1-01 Tag | Tag `pre-greenfield` on `mandate` develop, plus the tip of `feature/INIT-MANDATE-001-w2-r6b-gate-code`. Ports in G2 come from the tag. | Builder |
 | G-1-02 Close R6b | Close the W2-R6b branch without merging. Its gate logic is reference only. | Builder |
 | G-1-03 Delete old code | Remove `src/`, the journeys, the policy YAML and the old swarm-era runtime config from `mandate`. Keep the Makefile targets, `CLAUDE.md` (updated) and the empty package layout. | Other user |
-| G-1-04 Delete old ADRs | Remove ADR-001 to ADR-028 from `mandate/docs/specification/adr/`. Substance worth keeping is rewritten in G1. | Other user |
+| G-1-04 Delete old ADRs | Remove the old ADR set from `mandate/docs/specification/adr/` (numbering restarts at ADR-001 in G1). Substance worth keeping is rewritten in G1. | Other user |
 | G-1-05 Delete old plans | Remove the earlier W0 to W2 plan detail, the decisions logs and the rc.6/rc.7 design notes from `mandate` and the old meta repo. Git keeps the history. | Other user |
 | G-1-06 Retire the runtime | Stop and remove `w2-mandate-api` and `w2-mandate-worker`, the `mandate-wave` Temporal namespace's workflows, and the w2 work-item tables. | Builder |
 | G-1-07 Purge 3190 | Remove the rc.6 agents (including `mandate-relay`), old issues, the PoC persona edits (restore from backup) and stale desks. Keep mandate-sandbox-meta PR #1873 for G0. | Builder |
@@ -125,9 +125,11 @@ Scratch services only; nothing goes into `src/`.
 
 ## 10. Wave G1: documents
 
+**ADR rules (KD, 9 Dec 2026).** ADRs are numbered sequentially from ADR-001 and must agree with each other. An ADR is never marked deprecated or superseded: when a decision changes, the ADR is edited in place, or deleted and rewritten from what we learned. Git keeps the history. A PR that changes a decision fixes every ADR it touches.
+
 | Task | Delivers |
 | --- | --- |
-| G1-01 ADR set | New short ADRs: (1) the trust layer on native Paperclip; (2) the handoff and publishing by App; (3) gates, attestation and merge; (4) the ledger; (5) hiring, rights and overrides; (6) the plugin, events and the org ceiling; (7) Temporal as conductor; (8) testing with real agents; (9) secrets and identities, including the App roles of D21; (10) repos, branches and what Mandate governs; (11) code structure and naming. |
+| G1-01 ADR set | New ADRs, numbered in this order and written together so they agree: ADR-001 code structure and layering (python-services-rules v0.5.12 unchanged, one repo and one image with two entry points, `main.py` for the API and `worker_main.py` for the Temporal worker; `workflows/` import only `engine/` and `models/`, `activities/` are thin adapters to `business_services/`, all enforced by import-linter); ADR-002 the trust layer on native Paperclip (what Mandate owns and what Paperclip, the pin and GitHub own); ADR-003 Temporal as conductor; ADR-004 the Mandate Paperclip plugin (thin, stateless, TypeScript conventions and the same Makefile contract); ADR-005 secrets and identities, including the App roles of D21; ADR-006 repos, branches and what Mandate governs; ADR-007 the handoff and publishing by App; ADR-008 gates, attestation and merge; ADR-009 hiring, rights and persona overrides; ADR-010 policy, escalation and the org ceiling; ADR-011 the ledger; ADR-012 testing with real agents. |
 | G1-02 PRDs | Rewrite `docs/specification/product/INIT-MANDATE-001-engineering.md` to the components in section 4, and update `docs/specification/product/INIT-MANDATE-001.md` where product intent changed (agent org, ceiling, autonomy). |
 | G1-03 Plan detail | Add the task-level manifest for G2 to G7 to this plan. |
 
