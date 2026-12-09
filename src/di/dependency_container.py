@@ -1,0 +1,82 @@
+"""The one composition root both entry points use (ADR-001).
+
+configure_container() first loads every settings class, so a process with a missing or empty
+secret file stops before anything starts, and names the file. Then it builds the injector with
+no auto-binding: a service no module binds cannot be built by accident.
+"""
+
+from injector import Injector
+
+from src.business_services.base_business_service import BaseBusinessService
+from src.business_services.health.health_service import HealthService
+from src.configs.app_settings import AppSettings
+from src.configs.base_settings import BaseSettings
+from src.configs.operator_settings import OperatorSettings
+from src.di.modules.business_services_module import BusinessServicesModule
+from src.di.modules.infra_module import InfraModule
+from src.infra_services.base_infra_service import BaseInfraService
+
+SETTINGS_TYPES: tuple[type[BaseSettings], ...] = (AppSettings, OperatorSettings)
+"""Every settings class; each is loaded at start, so each secret file is checked at start."""
+
+INFRA_SERVICE_TYPES: tuple[type[BaseInfraService], ...] = ()
+"""Opened in this order at start and closed in reverse; keep in step with InfraModule."""
+
+BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (HealthService,)
+"""Started after the infra services; keep in step with BusinessServicesModule."""
+
+_container: Injector | None = None
+
+
+class ContainerNotConfiguredError(RuntimeError):
+    """A service was asked for before configure_container() ran."""
+
+
+def load_settings() -> None:
+    """Load every settings class; raises on the first missing value or secret file."""
+    for settings_type in SETTINGS_TYPES:
+        settings_type.get_instance()
+
+
+def configure_container() -> Injector:
+    """Load the settings, then build the container once per process."""
+    global _container
+    if _container is None:
+        load_settings()
+        _container = Injector([InfraModule(), BusinessServicesModule()], auto_bind=False)
+    return _container
+
+
+def get_container() -> Injector:
+    if _container is None:
+        raise ContainerNotConfiguredError("call configure_container() first")
+    return _container
+
+
+def provide_service[T](service_type: type[T]) -> T:
+    return get_container().get(service_type)
+
+
+def reset_container() -> None:
+    """Forget the container and the loaded settings (tests and restarts only)."""
+    global _container
+    _container = None
+    BaseSettings.clear_instances()
+
+
+async def initialize_all_services() -> None:
+    """Open infra services in order, then start business services."""
+    container = get_container()
+    for infra_type in INFRA_SERVICE_TYPES:
+        await container.get(infra_type).initialize()
+    for business_type in BUSINESS_SERVICE_TYPES:
+        await container.get(business_type).initialize()
+
+
+async def close_all_services() -> None:
+    """Stop business services, then close infra services in reverse order."""
+    container = get_container()
+    for business_type in reversed(BUSINESS_SERVICE_TYPES):
+        await container.get(business_type).close()
+    for infra_type in reversed(INFRA_SERVICE_TYPES):
+        await container.get(infra_type).close()

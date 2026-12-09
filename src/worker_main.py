@@ -1,0 +1,41 @@
+"""The worker process: Mandate's Temporal worker (ADR-001)."""
+
+import asyncio
+import signal
+
+from src.di.dependency_container import (
+    close_all_services,
+    configure_container,
+    initialize_all_services,
+)
+from src.logging import get_logger
+from src.logging.logging_context import logging_context
+from src.logging.logging_setup import setup_logging
+
+logger = get_logger()
+
+
+async def run_worker() -> None:
+    """Start every service, then run until SIGTERM or SIGINT."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signal_number in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(signal_number, stop.set)
+    with logging_context():
+        await initialize_all_services()
+        logger.info("Mandate worker started")
+        try:
+            await stop.wait()
+        finally:
+            await close_all_services()
+            logger.info("Mandate worker stopped")
+
+
+def main() -> None:
+    setup_logging()
+    configure_container()
+    asyncio.run(run_worker())
+
+
+if __name__ == "__main__":
+    main()

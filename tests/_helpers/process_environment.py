@@ -1,0 +1,27 @@
+"""Settings environments for unit tests: secret files in a temporary directory, never real ones."""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+
+from src.di.dependency_container import reset_container
+
+
+@contextmanager
+def fresh_container() -> Generator[None]:
+    """Forget the container and loaded settings before and after the block."""
+    reset_container()
+    try:
+        yield
+    finally:
+        reset_container()
+
+
+def write_operator_token(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A throwaway operator token file, named in the environment as the settings expect."""
+    token_file = directory / "operator-token"
+    token_file.write_text("unit-test-operator-token\n", encoding="utf-8")
+    monkeypatch.setenv("OPERATOR_TOKEN_FILE", str(token_file))
+    return token_file

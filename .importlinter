@@ -4,17 +4,126 @@ root_packages =
     temporalio
 include_external_packages = True
 
-# Greenfield (G-1): the old layer contracts named modules that were deleted. Only the contract
-# that names no src module stays; the layer contracts return with the new code.
-[importlinter:contract:workflow-import-boundary]
-name = Only engine.workflows imports temporalio.workflow
+# ADR-001. Each contract below is one rule of the layering; a violation fails make check.
+
+[importlinter:contract:request-layers]
+name = api, then business services, then repositories, then ORM schema (repository-pattern.mdc)
+type = layers
+layers =
+    src.api
+    src.business_services
+    (src.database.postgres.repository)
+    (src.database.postgres.schema)
+
+[importlinter:contract:api-reaches-no-io]
+name = api reaches IO only through business services
 type = forbidden
 source_modules =
-    src
+    src.api
+forbidden_modules =
+    src.database
+    src.infra_services
+    src.workflows
+    src.activities
+    src.engine
+allow_indirect_imports = True
+
+[importlinter:contract:engine-is-pure]
+name = engine holds pure rules and imports no IO layer or IO library
+type = forbidden
+source_modules =
+    src.engine
+forbidden_modules =
+    src.api
+    src.business_services
+    src.infra_services
+    src.database
+    src.workflows
+    src.activities
+    src.di
+    src.configs
+    temporalio
+    httpx
+    sqlalchemy
+    asyncpg
+    fastapi
+    jwt
+    subprocess
+    socket
+
+[importlinter:contract:only-workflows-import-workflow-api]
+name = only workflows import temporalio.workflow
+type = forbidden
+source_modules =
+    src.api
+    src.business_services
+    src.infra_services
+    src.database
+    src.engine
+    src.activities
+    src.models
+    src.di
+    src.configs
 forbidden_modules =
     temporalio.workflow
 allow_indirect_imports = True
-ignore_imports =
-    src.engine.workflows -> temporalio.workflow
-    src.engine.workflows.** -> temporalio.workflow
-unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:workflows-see-engine-and-models-only]
+name = workflows import only engine and models
+type = forbidden
+source_modules =
+    src.workflows
+forbidden_modules =
+    src.api
+    src.business_services
+    src.infra_services
+    src.database
+    src.activities
+    src.di
+    src.configs
+    src.logging
+    temporalio.client
+    temporalio.worker
+    httpx
+    sqlalchemy
+    subprocess
+allow_indirect_imports = True
+
+[importlinter:contract:activities-are-thin-adapters]
+name = activities import only business services and models
+type = forbidden
+source_modules =
+    src.activities
+forbidden_modules =
+    src.api
+    src.infra_services
+    src.database
+    src.workflows
+    src.engine
+    src.di
+    temporalio.workflow
+    temporalio.client
+    httpx
+    sqlalchemy
+    subprocess
+allow_indirect_imports = True
+
+[importlinter:contract:only-infra-talks-to-the-outside]
+name = only infra services import the Paperclip, GitHub, Temporal client and subprocess libraries
+type = forbidden
+source_modules =
+    src.api
+    src.business_services
+    src.engine
+    src.workflows
+    src.activities
+    src.models
+    src.database
+forbidden_modules =
+    httpx
+    jwt
+    subprocess
+    temporalio.client
+    temporalio.worker
+    temporalio.testing
+allow_indirect_imports = True
