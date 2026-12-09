@@ -32,7 +32,7 @@ From the repo root, for the verify database:
 ```bash
 cp .env.verify.example .env.verify            # set POSTGRES_DB's label if not g2
 scripts/provision_mandate_secrets.sh .env.verify
-ADMIN_PSQL="docker exec -i lab-postgres psql -U postgres -d postgres" \
+ADMIN_PSQL="docker exec -i lab-postgres psql -U adh -d postgres" \
     scripts/provision_postgres.sh .env.verify # roles, database, then run_postgres_migration.sh head
 ```
 
@@ -48,7 +48,7 @@ the sandbox repos, then drops and recreates the database and re-applies the migr
 
 ```bash
 make deploy-down
-ADMIN_PSQL="docker exec -i lab-postgres psql -U postgres -d postgres" \
+ADMIN_PSQL="docker exec -i lab-postgres psql -U adh -d postgres" \
     scripts/purge_mandate_data.sh .env.verify
 # a walk database needs its name confirmed:
 ADMIN_PSQL=... scripts/purge_mandate_data.sh .env.walk --confirm mandate_walk_01

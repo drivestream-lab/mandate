@@ -9,3 +9,18 @@ class BaseAppException(Exception):
         self.code = code
         self.message = message
         self.status_code = status_code
+
+
+class UnauthorizedError(BaseAppException):
+    def __init__(self) -> None:
+        super().__init__("UNAUTHORIZED", "the operator token is missing or wrong", 401)
+
+
+class InitiativeNotFoundError(BaseAppException):
+    def __init__(self, initiative: str) -> None:
+        super().__init__("INITIATIVE_NOT_FOUND", f"no initiative workflow for {initiative}", 404)
+
+
+class TriggerRefusedError(BaseAppException):
+    def __init__(self, message: str) -> None:
+        super().__init__("TRIGGER_REFUSED", message, 409)

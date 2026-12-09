@@ -11,6 +11,7 @@ from src.api.github_front.github_front_route import github_front_route
 from src.api.health.health_router import router as health_router
 from src.api.mcp.connector_guard import ConnectorGuard
 from src.api.mcp.mcp_server import build_mcp_server
+from src.api.v1.operator_router import router as operator_router
 from src.business_services.github_front.github_front_service import GitHubFrontService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.configs.mcp_settings import McpSettings
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Mandate", lifespan=_lifespan(mcp_server), docs_url=None, redoc_url=None)
     app.add_exception_handler(BaseAppException, _app_exception_handler)
     app.include_router(health_router)
+    app.include_router(operator_router)
     # Last: everything FastAPI does not route (/mcp and /github/mcp) goes to the MCP app, behind
     # the connector's bearer token.
     app.mount("/", ConnectorGuard(mcp_app, mcp_settings.connector_token().get_secret_value()))

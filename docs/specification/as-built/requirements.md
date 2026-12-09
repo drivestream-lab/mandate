@@ -36,9 +36,9 @@ Requirement text and acceptance live in `product/INIT-MANDATE-001.md` (section 6
 | CEL-05 | G5 | not started | |
 | WCH-01 | G4 | not started | |
 | WCH-02 | G5 | not started | |
-| LED-01 | G2 | unit-tested | G2-02: tests/unit/test_ledger_chain.py (property tests); tests/integration/test_ledger_database.py (runs under make verify) |
+| LED-01 | G2 | live-verified | G2-02: tests/unit/test_ledger_chain.py (property tests); tests/integration/test_ledger_database.py (make verify, 9 Dec 2026) |
 | LED-02 | G5 | not started | |
-| LED-03 | G2 | unit-tested | G2-02: tests/unit/test_ledger_chain.py; tests/integration/test_ledger_database.py (runs under make verify) |
-| OPS-01 | G2 | not started | |
-| OPS-02 | G2 | not started | |
+| LED-03 | G2 | live-verified | G2-02: tests/unit/test_ledger_chain.py; tests/integration/test_ledger_database.py and test_initiative_workflow.py (make verify, 9 Dec 2026) |
+| OPS-01 | G2 | live-verified | G2-13: tests/unit/test_operator_ingress.py; tests/verify/test_operator_ingress_scenario.py (make verify, 9 Dec 2026) |
+| OPS-02 | G2 | live-verified | G2-13: tests/verify/test_operator_ingress_scenario.py (the workflow position and its ledger entries, make verify, 9 Dec 2026) |
 | OPS-03 | G4 | not started | |

@@ -17,7 +17,7 @@ from temporalio.client import (
 )
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.contrib.pydantic import pydantic_data_converter
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 
 from src.configs.temporal_settings import TemporalSettings
 from src.engine.workflow_rules import initiative_workflow_id
@@ -38,6 +38,10 @@ class TemporalNotOpenError(RuntimeError):
 
 class InitiativeUpdateRefusedError(RuntimeError):
     """The initiative workflow refused the update (its validator or its handler)."""
+
+
+class InitiativeWorkflowNotFoundError(LookupError):
+    """No workflow runs for the initiative."""
 
 
 class TemporalClientService(BaseInfraService):
@@ -107,9 +111,20 @@ class TemporalClientService(BaseInfraService):
             )
         except WorkflowUpdateFailedError as error:
             raise InitiativeUpdateRefusedError(str(error.cause or error)) from error
+        except RPCError as error:
+            raise self._not_found(error, initiative) from error
 
     async def position(self, programme: str, initiative: str) -> InitiativePosition:
-        return await self._handle(programme, initiative).query(InitiativeWorkflow.position)
+        try:
+            return await self._handle(programme, initiative).query(InitiativeWorkflow.position)
+        except RPCError as error:
+            raise self._not_found(error, initiative) from error
+
+    @staticmethod
+    def _not_found(error: RPCError, initiative: str) -> Exception:
+        if error.status is RPCStatusCode.NOT_FOUND:
+            return InitiativeWorkflowNotFoundError(initiative)
+        return error
 
     def _handle(
         self, programme: str, initiative: str

@@ -10,7 +10,7 @@
 #
 # ADMIN_PSQL is how to reach the server as a superuser; SQL goes in on stdin, so no password
 # appears in a process list. For the lab Postgres:
-#   ADMIN_PSQL="docker exec -i lab-postgres psql -U postgres -d postgres" \
+#   ADMIN_PSQL="docker exec -i lab-postgres psql -U adh -d postgres" \
 #       scripts/provision_postgres.sh .env.verify
 set -euo pipefail
 

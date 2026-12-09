@@ -142,7 +142,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make ch
 - [x] G2-10 The read-only GitHub front (HIR-04)
 - [ ] G2-11 The native-behaviour suite
 - [x] G2-12 Clean up the G0 scratch (`poc/` deleted in the branch; outside work done by the lead on KD's instruction, 9 Dec 2026: the scratch MCP service on 8061 stopped, `mandate-poc-github-mcp` removed, the G0 connections "Mandate" and "Mandate GitHub (read-only)" on 3190 deleted, MAN-402, 405 and 416 cancelled and the MAN-402 watchdog removed, sandbox-meta PRs #1873 and #1874 closed by the forge App with the `initiative/INIT-MANDATE-901` and `-902` branches deleted, the probe's desk clone back on `develop`; the Temporal namespaces `mandate-wave` and `mandate-poc` deleted and `mandate` created; G3 registers fresh connections)
-- [ ] G2-13 The operator API ingress (OPS-01, OPS-02, OPS-03)
+- [x] G2-13 The operator API ingress (OPS-01, OPS-02, OPS-03)
 - [ ] **Exit:** Unit tests pass; the integration tests and the native-behaviour checks run against real GitHub, Paperclip and Temporal; a verify scenario reads health and starts and reads the initiative workflow skeleton through the operator ingress
 
 ## Phase 4: G3 Hiring (C1)

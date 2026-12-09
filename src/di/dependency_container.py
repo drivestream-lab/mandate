@@ -13,6 +13,7 @@ from src.business_services.handoff.handoff_service import HandoffService
 from src.business_services.handoff.step_check_service import StepCheckService
 from src.business_services.health.health_service import HealthService
 from src.business_services.ledger.ledger_service import LedgerService
+from src.business_services.operator.operator_service import OperatorService
 from src.business_services.operator.trigger_record_service import TriggerRecordService
 from src.configs.app_settings import AppSettings
 from src.configs.base_settings import BaseSettings
@@ -68,6 +69,7 @@ BUSINESS_SERVICE_TYPES: tuple[type[BaseBusinessService], ...] = (
     StepCheckService,
     HandoffService,
     GitHubFrontService,
+    OperatorService,
 )
 """Started after the infra services; keep in step with BusinessServicesModule."""
 
