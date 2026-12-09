@@ -163,7 +163,7 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
 | MAN-430 | PM | write-prd promote (candidates and outline dropped, `drop-at: promote`) | handoff accepted 08:55:19 | refused (finding 13), then `01d3519` |
 | MAN-431 | Senior PM | prd-pr-action authorisation (`authorization: explicit`) | **hold** 08:57:44: readiness condition 4 (ASM-01 confirmed by the Platform engineer) not met | none |
 | MAN-432 | Tech Lead (owner of mandate-sandbox-svc) | check ASM-01 with GitHub reads | **not confirmed** 08:58:38: no repo code makes the unknown-route 404 (framework default); a `StarletteHTTPException` handler or catch-all route would also touch other errors and 405s; `AuthMiddleware` answers 401 before routing for any non-public path; `GET /health` independent. Confidence medium | none |
-| MAN-433 | PM | write-prd revise: the PRD's kill rule sends the shape back to the PM | running | |
+| MAN-433 | PM | write-prd revise: the PRD's kill rule sends the shape back to the PM (Q7, MAN-434, Senior PM: A) | KD answered 09:06: route (b), a new candidate with A folded in; ASM-01 restated, due at the spec gate, owner Tech Lead. The PM drafted `docs/prd/INIT-MANDATE-902/2.md` (09:10) and did **not** hand off: blocked on the handoff path and on ASM-01's evidence value | none |
 
 ### Findings from the walk
 
@@ -203,6 +203,25 @@ Desk `/desk/mandate-sandbox/INIT-MANDATE-902` (its own worktree), branch
     Senior PM held prd-pr-action on readiness's own condition, and the owner of the service
     found ASM-01 not confirmed with code evidence. No PR was opened on a failing PRD and no gate
     was attempted. The shape went back to the PM, as the PRD's ASM-01 row says.
+15. **Pin gap: no path for a new candidate after promote (the PM was right to stop).** The pin
+    resolves write-prd's handoff mechanically: `check.py` `check_step` takes "the live one once it
+    exists" (`handoff_from: {pass: prd-candidate, findings: prd-candidate, promoted: prd}`), and
+    write-prd says "If the live PRD exists and this is not revise-live, do not rewrite it; its
+    manifest already carries the baton for `/open-pr`". Revise-live folds only grounding or spec
+    answers into the live PRD, with no new candidate and no readiness. So with
+    `docs/prd/INIT-MANDATE-902.md` present, `check.py write-prd` validates the live PRD and its
+    handoff says `promoted` to prd-pr-action; candidate 2 cannot be handed off or reach readiness.
+    This is defined by the pin, not a Delivery Coordinator persona question, and the pin has no
+    answer for route (b): a decision for KD, not Mandate.
+16. **The evidence rule: ASM-01 is `none`, and `none` cannot be due at the spec gate.**
+    `prd-schema.md`: evidence `assumed` is "a belief about people only release can test", and
+    `none` is "a checkable fact nobody checked yet". "A kill assumption with evidence `none` is
+    confirmed at `promote`, `prd-gate` or `spike`", enforced by prd_lint
+    `kill-assumption-after-gate`. ASM-01 (the scoped handler leaves 405, the known-route 404 and
+    `GET /health` unchanged) is a checkable fact, so it is `none`. Candidate 2 records `assumed`
+    with stage `spec`, which passes lint only because it misclassifies the evidence. KD's
+    restatement (kill assumption, due at the spec gate) is not allowed by the pin as written;
+    the pin's own stage for "prove it by building it" is `spike`.
 
 ### Decision (KD, 9 Dec 2026): PoC 7 dropped
 
