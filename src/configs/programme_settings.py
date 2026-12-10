@@ -20,3 +20,16 @@ class ProgrammeSettings(BaseSettings):
         pattern=r"^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$",
         description="An initiative's id is this prefix and its brief's digest (INT-01)",
     )
+    step_recovery_seconds: int = Field(
+        default=600,
+        ge=60,
+        description="How long an open step may sit stuck before Mandate wakes it, and again "
+        "before it escalates (WCH-02)",
+    )
+    step_settle_seconds: int = Field(
+        default=30,
+        ge=0,
+        le=120,
+        description="How long Mandate lets the agent's run end after an accepted handoff before "
+        "it closes the step",
+    )

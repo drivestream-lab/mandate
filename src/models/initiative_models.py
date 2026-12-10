@@ -105,3 +105,24 @@ class RouteDecision(InitiativeModel):
     node: str
     round: int = 1
     passed_gates: tuple[str, ...] = ()
+
+
+class StepRecoveryStageType(StrEnum):
+    """How far Mandate has gone for a stuck step (WCH-02): nothing yet, woken once, escalated."""
+
+    WATCHING = "watching"
+    WOKEN = "woken"
+    ESCALATED = "escalated"
+
+
+class RecoveryActionType(StrEnum):
+    NONE = "none"
+    WAKE = "wake"
+    ESCALATE = "escalate"
+
+
+class StepRecovery(InitiativeModel):
+    """What Mandate did for the open step when its bounded wait ran out."""
+
+    action: RecoveryActionType
+    cause: str = Field(description="Why the step is stuck, or why it is not")

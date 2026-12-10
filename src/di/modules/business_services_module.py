@@ -21,6 +21,7 @@ from src.business_services.handoff.handoff_review_service import HandoffReviewSe
 from src.business_services.handoff.step_commit_service import StepCommitService
 from src.business_services.ledger.initiative_recorder import InitiativeRecorder
 from src.business_services.routing.router_service import RouterService
+from src.business_services.routing.step_recovery_service import StepRecoveryService
 from src.business_services.ledger.ledger_service import LedgerService
 from src.business_services.operator.operator_service import OperatorService
 from src.business_services.operator.trigger_record_service import TriggerRecordService
@@ -43,6 +44,7 @@ class BusinessServicesModule(Module):
         binder.bind(HandoffReviewService, scope=singleton)
         binder.bind(StepCommitService, scope=singleton)
         binder.bind(RouterService, scope=singleton)
+        binder.bind(StepRecoveryService, scope=singleton)
         binder.bind(AuthoriseService, scope=singleton)
         binder.bind(HiringManifestService, scope=singleton)
         binder.bind(PersonaOverrideService, scope=singleton)

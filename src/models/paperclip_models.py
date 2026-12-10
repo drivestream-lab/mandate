@@ -103,6 +103,10 @@ class AgentRun(PaperclipModel):
     status: str
     error: str | None = None
     error_code: str | None = None
+    created_at: datetime | None = None
+    scheduled_retry_at: datetime | None = Field(
+        default=None, description="Set while Paperclip's own recovery will retry the run"
+    )
 
 
 class IssueRelation(PaperclipModel):

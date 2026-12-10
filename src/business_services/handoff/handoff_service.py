@@ -48,6 +48,7 @@ class HandoffService(BaseBusinessService):
             meta_repo=self._programme.meta_repo,
             base_branch=self._programme.base_branch,
             intake=intake,
+            step_recovery_seconds=self._programme.step_recovery_seconds,
         )
 
     async def handoff(

@@ -223,6 +223,13 @@ class PaperclipService(BaseInfraService):
     async def set_issue_status(self, issue_id: str, status: IssueStatusType) -> Issue:
         return await self._send(Issue, "PATCH", f"/issues/{issue_id}", {"status": status.value})
 
+    async def set_issue_status_with_comment(
+        self, issue_id: str, status: IssueStatusType, comment: str
+    ) -> Issue:
+        """One change: the status and the comment that says why, in Paperclip's one transaction."""
+        body: JsonBody = {"status": status.value, "comment": comment}
+        return await self._send(Issue, "PATCH", f"/issues/{issue_id}", body)
+
     async def assign_issue(self, issue_id: str, agent_id: str, description: str) -> Issue:
         """Give a resting issue its brief and its assignee, and set it to todo (which wakes it)."""
         body: JsonBody = {

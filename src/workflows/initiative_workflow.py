@@ -6,6 +6,7 @@ Versioning: every change to this workflow's logic goes behind workflow.patched(<
 from WORKFLOW_PATCHES, so running workflows replay on the code they started with.
 """
 
+import asyncio
 from datetime import timedelta
 
 from temporalio import workflow
@@ -16,6 +17,7 @@ from src.engine.handoff_rules import handoff_answer
 from src.engine.workflow_rules import TriggerRefusedError, state_after
 from src.models.desk_models import CheckRun
 from src.engine.handoff.entitlement_rules import authorise_refusal, handoff_refusal
+from src.engine.routing.recovery_rules import next_stage
 from src.models.handoff_models import (
     AuthorisationRecord,
     FinishStepRequest,
@@ -32,6 +34,8 @@ from src.models.initiative_models import (
     OpenStep,
     RouteDecision,
     RouteKindType,
+    StepRecovery,
+    StepRecoveryStageType,
 )
 from src.models.tool_models import (
     AuthoriseAnswer,
@@ -56,6 +60,7 @@ from src.models.workflow_models import (
     RecordedTrigger,
     RouteRequest,
     StepCheckRequest,
+    StepRecoveryRequest,
     ToolCall,
     TriggerRecord,
     WorkflowStateType,
@@ -72,11 +77,14 @@ HANDOFF_END_TO_END = "handoff-end-to-end"
 accepted one is committed by the forge, the step closed and the lane moved on (HND-01 to HND-03)."""
 LANE_ROUTER = "lane-router"
 """After a step closes, the router moves the lane by the pin (RTE-02, RTE-03)."""
+STEP_RECOVERY = "step-recovery"
+"""A durable timer on the open step: a stuck step is woken once, then escalated (WCH-02)."""
 WORKFLOW_PATCHES: tuple[str, ...] = (
     TOOL_CALL_WAITS_WHILE_PAUSED,
     INITIATIVE_INTAKE,
     HANDOFF_END_TO_END,
     LANE_ROUTER,
+    STEP_RECOVERY,
 )
 """authorise_call is a new Update: a workflow started before it simply never receives one."""
 """Patch ids in force, oldest first; workflow_version is how many are applied."""
@@ -86,6 +94,8 @@ _CHECK_TIMEOUT = timedelta(minutes=5)
 """A first desk prepare clones the repo; the caller is answered `queued` long before this."""
 _INTAKE_TIMEOUT = timedelta(minutes=5)
 """Intake clones the repo for a first desk."""
+_FINISH_TIMEOUT = timedelta(minutes=3)
+"""Finishing lets the agent's run end first, for at most the settle wait (a minute or two)."""
 _RETRY = RetryPolicy(maximum_attempts=5)
 
 
@@ -105,6 +115,7 @@ class InitiativeWorkflow:
         self._held: str | None = None
         self._authorised: list[AuthoriseCall] = []
         self._carried: tuple[HandoffReview, str] | None = None
+        self._recovery: dict[str, StepRecoveryStageType] = {}
         self._version = sum(1 for patch in WORKFLOW_PATCHES if workflow.patched(patch))
 
     @workflow.run
@@ -139,11 +150,15 @@ class InitiativeWorkflow:
         """The lane's loop: each accepted handoff is committed, its step closed, and the lane
         moved on, until the initiative stops."""
         while True:
-            await workflow.wait_condition(
-                lambda: bool(self._accepted)
-                or bool(self._authorised)
-                or self._state is WorkflowStateType.STOPPED
-            )
+            wait = self._recovery_wait()
+            if wait is None:
+                await workflow.wait_condition(self._lane_has_work)
+            else:
+                try:
+                    await workflow.wait_condition(self._lane_has_work, timeout=wait)
+                except asyncio.TimeoutError:
+                    await self._recover(tree)
+                    continue
             if self._state is WorkflowStateType.STOPPED:
                 return
             await workflow.wait_condition(lambda: self._state is not WorkflowStateType.PAUSED)
@@ -173,6 +188,46 @@ class InitiativeWorkflow:
                 self._carried = (review, step.node)
             if review.outcome is not None and workflow.patched(LANE_ROUTER):
                 await self._route(tree, step, review.outcome)
+
+    def _lane_has_work(self) -> bool:
+        return (
+            bool(self._accepted)
+            or bool(self._authorised)
+            or self._state is WorkflowStateType.STOPPED
+        )
+
+    def _recovery_wait(self) -> timedelta | None:
+        """The durable timer on the open step (WCH-02): none for a held lane, for a step already
+        escalated, or for a workflow that started before recovery."""
+        if not workflow.patched(STEP_RECOVERY):
+            return None
+        step = self._open
+        if step is None or self._held is not None:
+            return None
+        if self._recovery.get(step.issue_id) is StepRecoveryStageType.ESCALATED:
+            return None
+        return timedelta(seconds=self._input.step_recovery_seconds)
+
+    async def _recover(self, tree: InitiativeTree) -> None:
+        """The open step's wait ran out: Mandate looks at it, and wakes it once or escalates it
+        if nothing will move it. A paused initiative is left as it is."""
+        step = self._open
+        if step is None or self._state is not WorkflowStateType.RUNNING:
+            return
+        stage = self._recovery.get(step.issue_id, StepRecoveryStageType.WATCHING)
+        try:
+            result = await workflow.execute_activity(
+                ActivityNameType.RECOVER_STEP.value,
+                StepRecoveryRequest(initiative=self._input, tree=tree, step=step, stage=stage),
+                result_type=StepRecovery,
+                start_to_close_timeout=_ACTIVITY_TIMEOUT,
+                retry_policy=_RETRY,
+            )
+        except ActivityError as error:
+            self._held = f"the recovery of {step.node} failed: {error.cause or error}"
+            return
+        if self._open == step:
+            self._recovery[step.issue_id] = next_stage(stage, result.action)
 
     async def _run_action(self, tree: InitiativeTree, step: OpenStep, call: AuthoriseCall) -> None:
         """An authorised open_pr: the forge App opens the pull request, the step closes and the
@@ -332,7 +387,7 @@ class InitiativeWorkflow:
         await workflow.execute_activity(
             ActivityNameType.FINISH_STEP.value,
             FinishStepRequest(initiative=self._input, tree=tree, step=step, reason=reason),
-            start_to_close_timeout=_ACTIVITY_TIMEOUT,
+            start_to_close_timeout=_FINISH_TIMEOUT,
             retry_policy=_RETRY,
         )
 

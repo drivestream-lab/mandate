@@ -175,7 +175,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [x] G4-05 The router (RTE-02, RTE-03, RTE-05)
 - [x] G4-06 A watchdog per step (WCH-01)
 - [ ] G4-07 Verify scenario: brief to PRD pull request (INT-01, INT-02, HND-05, RTE-02)
-  - Open (9 Dec 2026): the scenario is built (tests/verify/pm_lane). Its first live walk (INIT-MANDATE-3C180C) reached run-readiness round 4 and stalled: the reviewer would not hand off because the pinned readiness check fails on the rival candidate's unasked owner decisions, which only write-prd can fold, after a handoff that needs that check to pass; it blocked its step on an answered question. KD chose declared overrides (9 Dec 2026): `overrides/prd-writer.md` and `overrides/readiness-reviewer.md` (G4-07 fix); the walk is nikd10x's verify
+  - Open (9 Dec 2026): the scenario is built (tests/verify/pm_lane). Its first live walk (INIT-MANDATE-3C180C) reached run-readiness round 4 and stalled: the reviewer would not hand off because the pinned readiness check fails on the rival candidate's unasked owner decisions, which only write-prd can fold, after a handoff that needs that check to pass; it blocked its step on an answered question. KD chose declared overrides (9 Dec 2026): `overrides/prd-writer.md` and `overrides/readiness-reviewer.md` (G4-07 fix); the walk is nikd10x's verify. Second walk (INIT-MANDATE-DA33A5, 10 Dec 2026): the overrides held (findings in rounds 1 and 2, the owner chose promote), then a runnerd crash left run-readiness round 3 blocked with nothing to wake it; KD chose step recovery (G4-07 fix), re-run by nikd10x
 - [ ] **Exit:** Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree
 
 ## Phase 6: G5 Gates and ceiling (C5, C6, C7 timers)
@@ -188,6 +188,7 @@ Tasks, files, exits and verify commands: plan section 14. Phase verify: `make de
 - [ ] G5-04 Policy and the ceiling (CEL-01, CEL-02, CEL-03)
 - [ ] G5-05 The pin check on a person's answer, and person-authorised actions (CEL-04, CEL-05)
 - [ ] G5-06 Durable timers and escalation (WCH-02, CEL-03)
+  - Part built in G4 (KD, 10 Dec 2026): a durable timer per open step; wake once, then escalate to the lane's owner (G4-07 fix)
 - [ ] G5-07 The required check on the sandbox repos (GTE-05)
 - [ ] G5-08 Verify scenarios: PRD merged, override approved and rejected, stale step escalated (GTE-03, CEL-02, CEL-03, WCH-02, LED-02)
 - [ ] **Exit:** Verify scenarios: the PRD is merged into sandbox-meta develop; KD approves and rejects an override in Paperclip; a stale step escalates to its owner, then to the ceiling

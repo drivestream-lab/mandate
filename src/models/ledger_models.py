@@ -34,6 +34,8 @@ class LedgerEntryType(StrEnum):
     LANE_CLOSED = "lane-closed"
     AUTHORISATION = "authorisation"
     PULL_REQUEST_OPENED = "pull-request-opened"
+    STEP_WOKEN = "step-woken"
+    STEP_ESCALATED = "step-escalated"
 
 
 class VersionStamp(BaseModel):

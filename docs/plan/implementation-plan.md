@@ -570,6 +570,7 @@ work:
     requirements: [WCH-02, CEL-03]
     files: [src/workflows/, src/business_services/ceiling/, tests/unit/, tests/integration/]
     exit: "A timer per step and per approval wait escalates to the owner, then to the ceiling person; nothing is accepted on timeout"
+    note: "Partly pulled into G4 (KD, 10 Dec 2026, G4-07 fix): one durable timer per open step that wakes a stuck step once and escalates it to the lane's owner (WCH-02 first part, ADR-010). G5-06 adds policy durations, approval waits, calendars and the ceiling person's tier"
     verify_command: make test && make deploy && make verify
   - id: G5-07
     kind: task

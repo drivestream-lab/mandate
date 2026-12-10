@@ -141,6 +141,10 @@ class HandoffReviewService(BaseBusinessService):
             plan=plan,
             title=title,
         )
+        # The step's work is handed off: its watchdog ends now, not as the step goes done, so it
+        # cannot review the seconds between the agent's turn ending and Mandate closing the step.
+        if await self._paperclip.watchdog(step.issue_id) is not None:
+            await self._paperclip.remove_watchdog(step.issue_id)
         return await self._recorded(request, review)
 
     async def desk(self, request: HandoffReviewRequest) -> Desk:

@@ -5,7 +5,13 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.models.initiative_models import InitiativeTree, IntakeBrief, OpenStep, RouteDecision
+from src.models.initiative_models import (
+    InitiativeTree,
+    IntakeBrief,
+    OpenStep,
+    RouteDecision,
+    StepRecoveryStageType,
+)
 from src.models.ledger_models import StoredLedgerEntry
 from src.models.tool_models import AuthoriseDecisionType
 
@@ -32,6 +38,7 @@ class ActivityNameType(StrEnum):
     CLOSE_LANE = "close_lane"
     RECORD_AUTHORISATION = "record_authorisation"
     OPEN_PULL_REQUEST = "open_pull_request"
+    RECOVER_STEP = "recover_step"
 
 
 class WorkflowStateType(StrEnum):
@@ -63,6 +70,9 @@ class InitiativeInput(WorkflowModel):
     base_branch: str = Field(min_length=1)
     intake: IntakeBrief | None = Field(
         default=None, description="The brief an intake started the initiative with (INT-01)"
+    )
+    step_recovery_seconds: int = Field(
+        default=600, ge=60, description="The bounded wait before a stuck step is woken (WCH-02)"
     )
 
 
@@ -98,6 +108,15 @@ class RouteRequest(WorkflowModel):
     step: OpenStep
     outcome: str = Field(min_length=1)
     rounds: dict[str, int]
+
+
+class StepRecoveryRequest(WorkflowModel):
+    """A bounded wait on the open step ran out: look at it, and wake or escalate it if stuck."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    step: OpenStep
+    stage: StepRecoveryStageType
 
 
 class LaneMoveRequest(WorkflowModel):

@@ -5,7 +5,8 @@ from temporalio import activity
 
 from src.business_services.intake.intake_service import IntakeService
 from src.business_services.routing.router_service import RouterService
-from src.models.initiative_models import InitiativeOpening, OpenStep, RouteDecision
+from src.business_services.routing.step_recovery_service import StepRecoveryService
+from src.models.initiative_models import InitiativeOpening, OpenStep, RouteDecision, StepRecovery
 from src.models.workflow_models import (
     ActivityNameType,
     CloseInitiativeRequest,
@@ -13,14 +14,18 @@ from src.models.workflow_models import (
     OpenInitiativeRequest,
     OpenStepRequest,
     RouteRequest,
+    StepRecoveryRequest,
 )
 
 
 class IntakeActivities:
     @inject
-    def __init__(self, intake: IntakeService, router: RouterService) -> None:
+    def __init__(
+        self, intake: IntakeService, router: RouterService, recovery: StepRecoveryService
+    ) -> None:
         self._intake = intake
         self._router = router
+        self._recovery = recovery
 
     @activity.defn(name=ActivityNameType.OPEN_INITIATIVE.value)
     async def open_initiative(self, request: OpenInitiativeRequest) -> InitiativeOpening:
@@ -45,3 +50,7 @@ class IntakeActivities:
     @activity.defn(name=ActivityNameType.CLOSE_LANE.value)
     async def close_lane(self, request: LaneMoveRequest) -> None:
         await self._intake.close_lane(request)
+
+    @activity.defn(name=ActivityNameType.RECOVER_STEP.value)
+    async def recover_step(self, request: StepRecoveryRequest) -> StepRecovery:
+        return await self._recovery.recover(request)
