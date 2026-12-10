@@ -67,4 +67,6 @@ async def test_an_extra_tool_is_removed_and_recorded() -> None:
                 for e in entries
             )
         finally:
-            await paperclip.update_profile(probe.id, {"status": "archived"})
+            # The probe is deleted, not archived, so no probe profile is left in the company.
+            await paperclip.delete_profile(probe.id)
+            assert probe.id not in {p.id for p in await paperclip.tool_profiles()}

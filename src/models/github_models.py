@@ -45,7 +45,26 @@ class PullHead(GitHubModel):
     sha: str
 
 
+class GitTreeRef(GitHubModel):
+    sha: str
+
+
+class GitCommit(GitHubModel):
+    sha: str
+    tree: GitTreeRef
+
+
 class PullRequest(GitHubModel):
     number: int
     title: str
     head: PullHead
+    html_url: str
+
+
+class CompareFile(GitHubModel):
+    filename: str
+    status: str
+
+
+class Comparison(GitHubModel):
+    files: list[CompareFile]

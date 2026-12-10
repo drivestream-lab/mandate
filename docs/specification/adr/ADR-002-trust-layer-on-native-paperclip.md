@@ -31,7 +31,7 @@ Mandate is the trust layer between a team of agents working in Paperclip, the me
 
 - Mandate's code is small where Paperclip is strong (collaboration, waking, watching) and strict where trust is needed (judging, publishing, merging, recording).
 - A Paperclip behaviour Mandate relies on is listed in the native-behaviour check suite and re-proved on every upgrade (D6, ADR-012).
-- A pin gap (for example G5 or F3) becomes a declared override or a person-authorised action, plus an upstream report (plan section 12).
+- A pin gap (for example G5 or F3) becomes a declared override or a person-authorised action (plan section 12; no upstream report, KD 9 Dec 2026).
 
 ## Out of scope
 

@@ -103,6 +103,22 @@ class DeskService(BaseInfraService):
             deleted=tuple(sorted(e.path for e in entries if e.deleted)),
         )
 
+    async def follow(self, desk: Desk, token: str) -> Desk:
+        """Move the desk's branch to origin's after Mandate's forge committed to it: fetch, then a
+        mixed reset, so the files the agents wrote stay as they are and match the commit."""
+        clone_git = desk.path
+        await self._git(clone_git, token, "fetch", "--quiet", "origin", desk.branch)
+        await self._git(clone_git, None, "reset", "--quiet", "--mixed", f"origin/{desk.branch}")
+        head = (await self._git(clone_git, None, "rev-parse", "HEAD")).strip()
+        return Desk(path=desk.path, branch=desk.branch, head=head)
+
+    def read_file(self, desk: Desk, path: str) -> bytes:
+        """A file on the desk by its repo path; a path that leaves the desk is refused."""
+        target = (desk.path / path).resolve()
+        if not target.is_relative_to(desk.path.resolve()) or ".." in path.split("/"):
+            raise DeskError(f"{path!r} is not a path on the desk")
+        return target.read_bytes()
+
     async def remove(self, programme: str, initiative: str, repo: str) -> None:
         """Remove the initiative's desk worktree (its branch stays in the clone)."""
         desk = self.desk_path(programme, initiative, repo)

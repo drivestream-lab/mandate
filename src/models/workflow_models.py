@@ -5,7 +5,15 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.models.initiative_models import (
+    InitiativeTree,
+    IntakeBrief,
+    OpenStep,
+    RouteDecision,
+    StepRecoveryStageType,
+)
 from src.models.ledger_models import StoredLedgerEntry
+from src.models.tool_models import AuthoriseDecisionType
 
 
 class ActivityNameType(StrEnum):
@@ -19,6 +27,18 @@ class ActivityNameType(StrEnum):
     CHECK_PROFILES = "check_profiles"
     CHECK_READINESS = "check_readiness"
     RECORD_READINESS = "record_readiness"
+    OPEN_INITIATIVE = "open_initiative"
+    OPEN_STEP = "open_step"
+    CLOSE_INITIATIVE = "close_initiative"
+    REVIEW_HANDOFF = "review_handoff"
+    COMMIT_STEP = "commit_step"
+    FINISH_STEP = "finish_step"
+    ROUTE_STEP = "route_step"
+    HOLD_LANE = "hold_lane"
+    CLOSE_LANE = "close_lane"
+    RECORD_AUTHORISATION = "record_authorisation"
+    OPEN_PULL_REQUEST = "open_pull_request"
+    RECOVER_STEP = "recover_step"
 
 
 class WorkflowStateType(StrEnum):
@@ -48,10 +68,68 @@ class InitiativeInput(WorkflowModel):
     owner: str = Field(min_length=1, description="The GitHub owner of the programme repos")
     meta_repo: str = Field(min_length=1)
     base_branch: str = Field(min_length=1)
+    intake: IntakeBrief | None = Field(
+        default=None, description="The brief an intake started the initiative with (INT-01)"
+    )
+    step_recovery_seconds: int = Field(
+        default=600, ge=60, description="The bounded wait before a stuck step is woken (WCH-02)"
+    )
+
+
+class OpenInitiativeRequest(WorkflowModel):
+    """Intake's outward work: the branch, the desk, the root and lane issues (INT-01)."""
+
+    initiative: InitiativeInput
+
+
+class CloseInitiativeRequest(WorkflowModel):
+    """Close the initiative's tree in Paperclip: every open issue under the root is cancelled."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    reason: str = Field(min_length=1)
+
+
+class OpenStepRequest(WorkflowModel):
+    """Open a step of the pin under the lane, for the persona the pin names (RTE-02)."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    node: str = Field(min_length=1)
+    round: int = Field(ge=1)
+    note: str | None = None
+
+
+class RouteRequest(WorkflowModel):
+    """Where the lane goes after a step's outcome (RTE-02): decided from the pin."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    step: OpenStep
+    outcome: str = Field(min_length=1)
+    rounds: dict[str, int]
+
+
+class StepRecoveryRequest(WorkflowModel):
+    """A bounded wait on the open step ran out: look at it, and wake or escalate it if stuck."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    step: OpenStep
+    stage: StepRecoveryStageType
+
+
+class LaneMoveRequest(WorkflowModel):
+    """Hold the lane at a node, or close it, with the reason; the lane facts follow."""
+
+    initiative: InitiativeInput
+    tree: InitiativeTree
+    decision: RouteDecision
+    reason: str = Field(min_length=1)
 
 
 class ToolCall(WorkflowModel):
-    """A tool call from an agent, sent as an update-with-start by the MCP interface."""
+    """A tool call from an agent, sent as an Update on the initiative's workflow."""
 
     tool: str = Field(min_length=1)
     initiative: str = Field(min_length=1)
@@ -60,6 +138,19 @@ class ToolCall(WorkflowModel):
     agent_id: str | None = None
     issue_id: str | None = None
     run_id: str | None = None
+
+
+class AuthoriseCall(WorkflowModel):
+    """The authoriser's decision on an external action, from the gateway (HND-04)."""
+
+    initiative: str = Field(min_length=1)
+    step: str = Field(min_length=1)
+    decision: AuthoriseDecisionType
+    reason: str = Field(min_length=1)
+    agent_id: str | None = None
+    issue_id: str | None = None
+    run_id: str | None = None
+    gateway_session_id: str | None = None
 
 
 class StepCheckRequest(WorkflowModel):
@@ -90,6 +181,12 @@ class InitiativePosition(WorkflowModel):
     triggers: list[OperatorTriggerType]
     tool_calls: int
     workflow_version: int
+    tree: InitiativeTree | None = None
+    open_step: OpenStep | None = None
+    steps: list[OpenStep] = Field(
+        default_factory=list[OpenStep], description="Every step opened, in order"
+    )
+    held: str | None = Field(default=None, description="Why the lane is held, when it is")
 
 
 class RecordedTrigger(WorkflowModel):

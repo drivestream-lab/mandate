@@ -62,6 +62,8 @@ Mandate built to completion (every capability up to phase 3) as one initiative, 
 | C8 | Ledger | Append-only in Postgres, every entry keyed to its initiative and lane (D26): checks, commits, PRs, decisions, who answered or authorised (agent or person), approval ids, attestations, escalations. |
 | C9 | Operator surface | A minimal API. People otherwise work in Paperclip and GitHub. |
 
+The pin is read at runtime (KD, 9 Dec 2026): `workflow.yaml` and `delivery-contract.yaml` are vendored byte-exact into `config/pins/<pin>/` with a `pin.lock` of their sha256; at start-up Mandate loads them, checks the hiring manifest against them and refuses to start on any mismatch (ADR-009). Every component takes roles, skills, lanes, steps, outcomes, forge policy and gates from that pin.
+
 ## 5. How it is built
 
 Revised 9 Dec 2026 (KD): building Mandate uses two human accounts. There are no build Apps, no external runner and no challenger. Verification is local, as in the abhilekh project.
@@ -161,17 +163,19 @@ Task detail is in the WorkManifest (section 14), added in G1-03. Each requiremen
 
 ## 12. Upstream
 
-| Change | Repo | When |
+The upstream reports were dropped (KD, 9 Dec 2026): Mandate fills each gap itself, as a declared override, an effective-profile check or a person-authorised action, and sends nothing upstream. The table stays as the record of the gaps.
+
+| Gap | Repo | How Mandate covers it |
 | --- | --- | --- |
-| Addressed interaction cards are cancelled by the ownership gate (the addressee never runs) | Paperclip | Report when convenient; Mandate uses child issues instead |
-| The persona turn contract ("no tool call after the body") conflicts with Paperclip's native finish | prayog-skills | Optional; Mandate's override layer (D5) covers it |
+| Addressed interaction cards are cancelled by the ownership gate (the addressee never runs) | Paperclip | Mandate uses child issues instead |
+| The persona turn contract ("no tool call after the body") conflicts with Paperclip's native finish | prayog-skills | Mandate's override layer (D5) |
 | The runtime rejects `claude-opus-5-5` | Paperclip runtime or account | KD checks access; Haiku until then |
-| The watchdog's reassign tool is refused, and its fallback PATCH drops the version guard | Paperclip | Report |
-| The access preview reports `allowed` for an agent with no tool; a catalog refresh puts new tools into existing profiles unreviewed; failed connects leave undeletable hidden drafts | Paperclip | Report; Mandate checks effective profiles (C1) |
-| The docs say the agent retries an approved call; the build executes it on approve | Paperclip | Report (docs) |
-| A plugin cannot fetch a private address; the events socket refuses a board key | Paperclip | Report when convenient; not needed (D3) |
-| A decision-only step cannot finish (`paperclip_finish` wants a deliverable) | Paperclip | Report; Mandate declares a deliverable kind per step (D5) |
-| No path for a new candidate after promote; `check.py write-prd` resolves to the live PRD | prayog-skills | Report; Mandate's person-authorised un-promote (D25) covers it |
+| The watchdog's reassign tool is refused, and its fallback PATCH drops the version guard | Paperclip | Mandate does not rely on watchdog reassignment |
+| The access preview reports `allowed` for an agent with no tool; a catalog refresh puts new tools into existing profiles unreviewed; failed connects leave undeletable hidden drafts | Paperclip | Mandate checks effective profiles (C1) |
+| The docs say the agent retries an approved call; the build executes it on approve | Paperclip | Mandate records the approval id on the executed call (D24) |
+| A plugin cannot fetch a private address; the events socket refuses a board key | Paperclip | Not needed (D3) |
+| A decision-only step cannot finish (`paperclip_finish` wants a deliverable) | Paperclip | Mandate declares a deliverable kind per step (D5) |
+| No path for a new candidate after promote; `check.py write-prd` resolves to the live PRD | prayog-skills | Mandate's person-authorised un-promote (D25) |
 
 ## 13. Risks
 
@@ -434,7 +438,7 @@ work:
     kind: wave
     title: "Intake, handoff, ask and routing"
     depends_on: [G3]
-    tasks: [G4-01, G4-02, G4-03, G4-04, G4-05, G4-06, G4-07]
+    tasks: [G4-05a, G4-01, G4-02, G4-03, G4-04, G4-05, G4-06, G4-07]
     verify_command: make deploy && make verify
     exit: "Verify scenario: brief to PRD PR raised by the forge App, by real agents on Haiku, with agents answering each other and the whole trail under the initiative's tree"
   - id: G4-01
@@ -472,6 +476,14 @@ work:
     files: [src/api/mcp/, src/business_services/handoff/, tests/integration/]
     exit: "A proof on 3190 that the authorise tool carries the authoriser through the gateway first (EOQ-03); then the authoriser's call opens the PR with the forge App, title from the handoff, body composed from the artifact, changes, checks and authoriser"
     verify_command: make deploy && make verify
+  - id: G4-05a
+    kind: task
+    title: "The pin at runtime"
+    adr: [ADR-009, ADR-002]
+    requirements: [RTE-01]
+    files: [config/pins/v3.0.0-rc.7/, src/engine/pin/, src/business_services/pin/, src/di/, src/business_services/health/, tests/unit/, tests/integration/]
+    exit: "workflow.yaml and delivery-contract.yaml vendored byte-exact with pin.lock; loaded at start with the hiring manifest checked against them; a tampered, unknown or ill-fitting pin stops the start; /health reports the pin; one copy of the pin in the repo"
+    verify_command: make test && make deploy && make verify
   - id: G4-05
     kind: task
     title: "The router"
@@ -558,6 +570,7 @@ work:
     requirements: [WCH-02, CEL-03]
     files: [src/workflows/, src/business_services/ceiling/, tests/unit/, tests/integration/]
     exit: "A timer per step and per approval wait escalates to the owner, then to the ceiling person; nothing is accepted on timeout"
+    note: "Partly pulled into G4 (KD, 10 Dec 2026, G4-07 fix): one durable timer per open step that wakes a stuck step once and escalates it to the lane's owner (WCH-02 first part, ADR-010). G5-06 adds policy durations, approval waits, calendars and the ceiling person's tier"
     verify_command: make test && make deploy && make verify
   - id: G5-07
     kind: task

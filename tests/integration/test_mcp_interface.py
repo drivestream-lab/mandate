@@ -15,6 +15,7 @@ from pydantic import JsonValue, TypeAdapter
 from src.api.mcp.connector_guard import ConnectorGuard
 from src.api.mcp.mcp_server import build_mcp_server
 from src.business_services.handoff.ask_service import AskService
+from src.business_services.handoff.authorise_service import AuthoriseService
 from src.business_services.handoff.handoff_service import HandoffService
 from src.configs.mcp_settings import McpSettings
 from src.models.tool_models import MANDATE_TOOLS, HandoffRefusalType, HandoffStatusType
@@ -42,7 +43,10 @@ async def mcp_client(
     monkeypatch.setenv("MCP_CONNECTOR_TOKEN_FILE", str(token_file))
     async with live_container() as container, live_handoff(tmp_path, monkeypatch) as temporal:
         server = build_mcp_server(
-            HandoffService(temporal), container.get(AskService), McpSettings.get_instance()
+            HandoffService(temporal),
+            container.get(AskService),
+            container.get(AuthoriseService),
+            McpSettings.get_instance(),
         )
         app = ConnectorGuard(server.streamable_http_app(), _TOKEN)
         async with server.session_manager.run():
@@ -100,25 +104,18 @@ async def test_every_tool_is_listed_with_its_annotations(
 
 
 @pytest.mark.req("HND-01")
-async def test_handoff_is_answered_with_check_py_findings(
+async def test_a_handoff_for_an_initiative_that_does_not_run_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     initiative = f"INIT-MCP-{uuid.uuid4().hex[:6].upper()}"
-    # The first call clones the desk and may answer `queued`; the second finds the desk ready.
     arguments: dict[str, JsonValue] = {
         "initiative": initiative,
         "step": "write-outline",
         "handoff_path": f"docs/outline/{initiative}.md",
     }
-    answer: dict[str, JsonValue] = {}
     async with mcp_client(tmp_path, monkeypatch) as mcp:
-        for _ in range(3):
-            result = await _rpc(mcp, "tools/call", {"name": "handoff", "arguments": arguments})
-            structured = result["structuredContent"]
-            assert isinstance(structured, dict)
-            answer = structured
-            if answer["status"] != HandoffStatusType.QUEUED.value:
-                break
+        result = await _rpc(mcp, "tools/call", {"name": "handoff", "arguments": arguments})
+    answer = result["structuredContent"]
+    assert isinstance(answer, dict)
     assert answer["status"] == HandoffStatusType.REFUSED.value
-    assert answer["refusal"] == HandoffRefusalType.CHECK_FAILED.value
-    assert answer["findings"]
+    assert answer["refusal"] == HandoffRefusalType.UNKNOWN_INITIATIVE.value

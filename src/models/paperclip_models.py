@@ -103,6 +103,15 @@ class AgentRun(PaperclipModel):
     status: str
     error: str | None = None
     error_code: str | None = None
+    created_at: datetime | None = None
+    scheduled_retry_at: datetime | None = Field(
+        default=None, description="Set while Paperclip's own recovery will retry the run"
+    )
+
+
+class IssueRelation(PaperclipModel):
+    id: str
+    identifier: str | None = None
 
 
 class Issue(PaperclipModel):
@@ -115,6 +124,9 @@ class Issue(PaperclipModel):
     parent_id: str | None = None
     assignee_agent_id: str | None = None
     created_at: datetime
+    blocked_by: list[IssueRelation] = Field(
+        default_factory=list[IssueRelation], description="Read on one issue's GET only"
+    )
 
 
 class IssueDraft(PaperclipModel):
@@ -124,6 +136,12 @@ class IssueDraft(PaperclipModel):
     description: str | None = None
     status: IssueStatusType = IssueStatusType.TODO
     assignee_agent_id: str | None = None
+    idempotency_key: str | None = Field(
+        default=None, description="A top-level issue: Paperclip replays the first create"
+    )
+    block_parent_until_done: bool | None = Field(
+        default=None, description="A child: Paperclip adds it to the parent's blockers"
+    )
 
 
 class Comment(PaperclipModel):
@@ -136,6 +154,14 @@ class Comment(PaperclipModel):
     created_at: datetime
 
 
+class RunEvent(PaperclipModel):
+    """One event of a heartbeat run, as GET /heartbeat-runs/:id/events lists it."""
+
+    seq: int
+    event_type: str
+    created_at: datetime
+
+
 class Watchdog(PaperclipModel):
     id: str
     issue_id: str
@@ -143,6 +169,7 @@ class Watchdog(PaperclipModel):
     status: str
     instructions: str | None = None
     trigger_count: int
+    last_triggered_at: datetime | None = None
     watchdog_issue_id: str | None = Field(default=None, description="Its open review issue")
 
 

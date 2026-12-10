@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import pytest
 
 from src.configs.base_settings import BaseSettings
+from src.engine.routing.watch_rules import turn_in_progress
 from src.infra_services.paperclip_service import PaperclipService
 from tests._helpers.agent_runs import agent_run
 from src.models.paperclip_models import (
@@ -90,12 +91,18 @@ async def test_an_unassigned_lane_issue_stays_quiet(
 
 
 @agent_run
+@pytest.mark.req("WCH-01")
 async def test_a_step_watchdog_waits_for_rest_fires_once_and_ends_with_the_step(
     paperclip: PaperclipService, tree: Tree
 ) -> None:
-    """D26, ADR-006 (watchdog per step): while the step's run is live the watchdog does not fire;
-    when the step stalls at rest (its run ended, the step neither finished nor blocked) it fires
-    once; finishing the step ends it."""
+    """D26, ADR-006 (watchdog per step): the watchdog never fires while a turn of the step's run
+    is in progress; it fires once when the step stalls at rest; Mandate removes it before the
+    step goes done (finding K).
+
+    At rest, as the pinned build reads it (MAN-611): no turn in progress. A run whose provider
+    turn completed without the agent finishing or blocking stays open for Paperclip's same-run
+    disposition recovery, and the watchdog may fire in that window: the check allows the run
+    record to be open at the trigger and asserts that no turn was in progress then."""
     agents = {a.name: a for a in await paperclip.agents()}
     worker = next(a for name, a in agents.items() if name.endswith(" product-manager"))
     watcher = next(a for name, a in agents.items() if name.endswith(" delivery-coordinator"))
@@ -103,22 +110,21 @@ async def test_a_step_watchdog_waits_for_rest_fires_once_and_ends_with_the_step(
     await paperclip.set_watchdog(tree.step.id, watcher.id, "native check: step watchdog")
     review: str | None = None
     try:
-        deadline = time.monotonic() + _RUN_SECONDS
-        saw_live = False
-        while time.monotonic() < deadline and (
-            not saw_live or await paperclip.has_active_run(tree.step.id)
-        ):
-            live = await paperclip.has_active_run(tree.step.id)
-            saw_live = saw_live or live
-            watchdog = await paperclip.watchdog(tree.step.id)
-            if live:
-                assert watchdog is not None and watchdog.trigger_count == 0, "fired while live"
-            await asyncio.sleep(2)
-        assert saw_live, "the step's run was seen live"
-
         fired = await _await_trigger(paperclip, tree.step.id)
         review = fired.watchdog_issue_id
         assert fired.trigger_count == 1, "fires when the step stalls at rest"
+        triggered = fired.last_triggered_at
+        assert triggered is not None
+        runs = await paperclip.issue_runs(tree.step.id)
+        assert runs, "the step's run ran"
+        turns = 0
+        for run in runs:
+            events = await paperclip.run_events(run.run_id)
+            assert not turn_in_progress(events, triggered), f"fired mid-turn in {run.run_id}"
+            turns += sum(
+                1 for e in events if e.event_type == "turn.completed" and e.created_at < triggered
+            )
+        assert turns, "a turn completed before the watchdog fired"
         await asyncio.sleep(_QUIET_SECONDS)
         again = await paperclip.watchdog(tree.step.id)
         assert again is not None and again.trigger_count == 1, "fires once"

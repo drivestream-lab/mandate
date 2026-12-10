@@ -21,6 +21,21 @@ class LedgerEntryType(StrEnum):
     MODEL_CHECKED = "model-checked"
     READINESS_RECORDED = "readiness-recorded"
     QUESTION_ASKED = "question-asked"
+    QUESTION_ANSWERED = "question-answered"
+    INITIATIVE_OPENED = "initiative-opened"
+    STEP_OPENED = "step-opened"
+    INITIATIVE_CLOSED = "initiative-closed"
+    HANDOFF_ACCEPTED = "handoff-accepted"
+    HANDOFF_REFUSED = "handoff-refused"
+    FORGE_COMMIT = "forge-commit"
+    STEP_FINISHED = "step-finished"
+    LANE_ROUTED = "lane-routed"
+    LANE_HELD = "lane-held"
+    LANE_CLOSED = "lane-closed"
+    AUTHORISATION = "authorisation"
+    PULL_REQUEST_OPENED = "pull-request-opened"
+    STEP_WOKEN = "step-woken"
+    STEP_ESCALATED = "step-escalated"
 
 
 class VersionStamp(BaseModel):

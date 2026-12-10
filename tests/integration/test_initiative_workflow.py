@@ -23,6 +23,7 @@ from src.di.dependency_container import (
 from src.engine.workflow_rules import initiative_workflow_id
 from src.infra_services.temporal_client_service import (
     InitiativeUpdateRefusedError,
+    InitiativeWorkflowNotFoundError,
     TemporalClientService,
 )
 from src.models.workflow_models import (
@@ -70,29 +71,30 @@ async def _terminate(temporal: TemporalClientService, initiative: InitiativeInpu
     await handle.terminate(reason="integration test cleanup")
 
 
-async def test_a_handoff_starts_the_workflow_and_is_answered_by_check_py(
+@pytest.mark.req("HND-02")
+async def test_a_handoff_is_refused_without_an_open_step_and_never_starts_a_workflow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     initiative = _initiative()
     async with live_handoff(tmp_path, monkeypatch) as temporal:
+        call = ToolCall(
+            tool="handoff",
+            initiative=initiative.initiative,
+            step="write-outline",
+            handoff_path=f"docs/outline/{initiative.initiative}.md",
+            agent_id="agent-1",
+            issue_id="issue-1",
+        )
+        with pytest.raises(InitiativeWorkflowNotFoundError):
+            await temporal.send_tool_call(initiative, call)
+        await temporal.start_initiative(initiative)
         try:
-            call = ToolCall(
-                tool="handoff",
-                initiative=initiative.initiative,
-                step="write-outline",
-                handoff_path=f"docs/outline/{initiative.initiative}.md",
-            )
             answer = await temporal.send_tool_call(initiative, call)
             assert answer.status is HandoffStatusType.REFUSED
-            assert answer.refusal is HandoffRefusalType.CHECK_FAILED
-            assert answer.findings, "a refusal carries check.py's findings"
-            unknown = await temporal.send_tool_call(
-                initiative, call.model_copy(update={"step": "no-such-step"})
-            )
-            assert unknown.refusal is HandoffRefusalType.UNKNOWN_STEP
+            assert answer.refusal is HandoffRefusalType.NOT_ENTITLED
             position = await temporal.position(_PROGRAMME, initiative.initiative)
             assert position.state is WorkflowStateType.RUNNING
-            assert position.tool_calls == 2
+            assert position.tool_calls == 1 and position.open_step is None
             assert position.workflow_version == len(WORKFLOW_PATCHES)
             with pytest.raises(InitiativeUpdateRefusedError):
                 await temporal.send_tool_call(

@@ -4,7 +4,7 @@
 # overloads this file calls are fully typed. Only this check is relaxed, only in this file.
 """TemporalClientService: Mandate's Temporal client (ADR-003), on the existing server and namespace.
 
-The API process sends updates (with update-with-start for a tool call) and reads positions; the
+The API process sends updates (update-with-start only for the hire trigger) and reads positions; the
 worker process runs the workflows and activities on this deployment's task queue.
 """
 
@@ -22,8 +22,9 @@ from temporalio.service import RPCError, RPCStatusCode
 from src.configs.temporal_settings import TemporalSettings
 from src.engine.workflow_rules import initiative_workflow_id, programme_workflow_id
 from src.infra_services.base_infra_service import BaseInfraService
-from src.models.tool_models import HandoffAnswer
+from src.models.tool_models import AuthoriseAnswer, HandoffAnswer
 from src.models.workflow_models import (
+    AuthoriseCall,
     InitiativeInput,
     InitiativePosition,
     OperatorTrigger,
@@ -91,20 +92,29 @@ class TemporalClientService(BaseInfraService):
         )
 
     async def send_tool_call(self, initiative: InitiativeInput, call: ToolCall) -> HandoffAnswer:
-        """The tool call as an update-with-start: the workflow starts on first use."""
-        start = WithStartWorkflowOperation(
-            InitiativeWorkflow.run,
-            initiative,
-            id=initiative_workflow_id(initiative.programme, initiative.initiative),
-            task_queue=self.task_queue,
-            id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
-        )
+        """The tool call as an Update on the initiative's running workflow. Only intake starts an
+        initiative, so a call for one that does not run is refused, never a new workflow."""
         try:
-            return await self.client.execute_update_with_start_workflow(
-                InitiativeWorkflow.tool_call, call, start_workflow_operation=start
+            return await self._handle(initiative.programme, initiative.initiative).execute_update(
+                InitiativeWorkflow.tool_call, call
             )
         except WorkflowUpdateFailedError as error:
             raise InitiativeUpdateRefusedError(str(error.cause or error)) from error
+        except RPCError as error:
+            raise self._not_found(error, initiative.initiative) from error
+
+    async def send_authorise_call(
+        self, initiative: InitiativeInput, call: AuthoriseCall
+    ) -> AuthoriseAnswer:
+        """The authoriser's decision as an Update on the initiative's running workflow."""
+        try:
+            return await self._handle(initiative.programme, initiative.initiative).execute_update(
+                InitiativeWorkflow.authorise_call, call
+            )
+        except WorkflowUpdateFailedError as error:
+            raise InitiativeUpdateRefusedError(str(error.cause or error)) from error
+        except RPCError as error:
+            raise self._not_found(error, initiative.initiative) from error
 
     async def send_trigger(
         self, programme: str, initiative: str, trigger: OperatorTrigger

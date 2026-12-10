@@ -13,8 +13,16 @@ from src.infra_services.temporal_client_service import (
     InitiativeWorkflowNotFoundError,
     TemporalClientService,
 )
-from src.models.operator_models import InitiativePositionView, LedgerEntryView, TriggerRequest
-from src.models.workflow_models import OperatorTrigger, OperatorTriggerType
+from src.configs.programme_settings import ProgrammeSettings
+from src.engine.intake.intake_rules import initiative_id
+from src.models.initiative_models import IntakeBrief
+from src.models.operator_models import (
+    InitiativePositionView,
+    IntakeRequest,
+    LedgerEntryView,
+    TriggerRequest,
+)
+from src.models.workflow_models import OperatorTrigger, OperatorTriggerType, ReadinessStateType
 
 
 class OperatorService(BaseBusinessService):
@@ -27,13 +35,46 @@ class OperatorService(BaseBusinessService):
         self._ledger = ledger
         self._handoff = handoff
 
+    async def intake(self, request: IntakeRequest) -> InitiativePositionView:
+        """The start trigger: the brief's initiative is started once and the start recorded; the
+        workflow then opens its branch, desk, tree and first step (INT-01)."""
+        programme = ProgrammeSettings.get_instance()
+        readiness = await self._temporal.readiness(programme.name)
+        if readiness is None or readiness.state is not ReadinessStateType.READY:
+            state = readiness.state.value if readiness is not None else "never hired"
+            raise TriggerRefusedError(f"{programme.name} is not ready ({state}); hire it first")
+        initiative = initiative_id(programme.initiative_prefix, request.brief)
+        brief = IntakeBrief(
+            title=request.title,
+            brief=request.brief,
+            operator=request.operator,
+            reason=request.reason,
+        )
+        await self._temporal.start_initiative(self._handoff.initiative_input(initiative, brief))
+        return await self._send(
+            programme.name,
+            initiative,
+            OperatorTrigger(
+                trigger=OperatorTriggerType.START,
+                operator=request.operator,
+                reason=request.reason,
+            ),
+        )
+
     async def trigger(
         self, initiative: str, trigger: OperatorTriggerType, request: TriggerRequest
     ) -> InitiativePositionView:
         programme = self._handoff.initiative_input(initiative).programme
         if trigger is OperatorTriggerType.START:
-            await self._temporal.start_initiative(self._handoff.initiative_input(initiative))
+            raise TriggerRefusedError(
+                "an initiative starts from its brief: POST /api/v1/initiatives (intake)"
+            )
         sent = OperatorTrigger(trigger=trigger, operator=request.operator, reason=request.reason)
+        return await self._send(programme, initiative, sent)
+
+    async def _send(
+        self, programme: str, initiative: str, sent: OperatorTrigger
+    ) -> InitiativePositionView:
         try:
             await self._temporal.send_trigger(programme, initiative, sent)
         except InitiativeUpdateRefusedError as error:
@@ -51,15 +92,5 @@ class OperatorService(BaseBusinessService):
         entries = await self._ledger.entries(initiative)
         return InitiativePositionView(
             workflow=workflow,
-            ledger=[
-                LedgerEntryView(
-                    sequence=entry.sequence,
-                    entry_type=entry.entry_type,
-                    actor=entry.actor,
-                    step=entry.step,
-                    recorded_at=entry.recorded_at,
-                    entry_hash=entry.entry_hash,
-                )
-                for entry in entries
-            ],
+            ledger=[LedgerEntryView.of(entry) for entry in entries],
         )

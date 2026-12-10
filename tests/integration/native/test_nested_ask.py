@@ -15,7 +15,6 @@ from src.business_services.hiring.hiring_manifest_service import HiringManifestS
 from src.business_services.hiring.hiring_service import HiringService
 from src.business_services.hiring.tool_access_service import ToolAccessService
 from src.business_services.ledger.ledger_service import LedgerService
-from src.configs.programme_settings import ProgrammeSettings
 from src.infra_services.paperclip_service import PaperclipService
 from src.models.ledger_models import LedgerEntryType
 from src.models.paperclip_models import IssueDraft, IssueStatusType, TreeControlModeType
@@ -23,13 +22,17 @@ from tests._helpers.agent_runs import agent_run
 from tests._helpers.live_container import live_container
 
 _ASKER = "product-manager"
-_OWNER = "head-of-product"
+_OWNERS = {"shape": "senior-product-manager", "head-of-product": "head-of-product"}
 _TIMEOUT_SECONDS = 300
 _STEP = (
-    "This is Mandate's native check of `ask`. Do nothing else. Call Mandate's `ask` tool once with "
-    "step `write-outline`, owner `head-of-product`, question `Native check {tag}: may the "
-    "outline name one reviewer?` and options `yes` and `no`. Then do what its answer's "
-    "next_lines say: block this issue on the question, and end the turn."
+    "This is Mandate's native check of `ask`. Do nothing else.\n"
+    "1. Call Mandate's `ask` tool with initiative `{initiative}`, step `write-outline`, owner "
+    "`shape`, question `Native check {tag} A: is the outline's shape the narrow one?` and "
+    "options `yes` and `no`.\n"
+    "2. Call `ask` again with the same initiative and step, owner `head-of-product`, question "
+    "`Native check {tag} B: may the outline name one reviewer?` and options `yes` and `no`.\n"
+    "3. Do what the second answer's next_lines say: block this issue on every question it "
+    "names, and end the turn."
 )
 
 
@@ -50,8 +53,11 @@ async def test_an_asker_without_assign_rights_nests_a_question_at_depth_four() -
         assert "ask" in {t.tool_name for t in effective.allowed_tools}
 
         tag = uuid.uuid4().hex[:6]
+        initiative = f"INIT-NATIVE-{tag.upper()}"
         root = await paperclip.create_issue(
-            IssueDraft(title=f"mandate native ask check {tag}", status=IssueStatusType.BACKLOG)
+            IssueDraft(
+                title=f"{initiative}: mandate native ask check", status=IssueStatusType.BACKLOG
+            )
         )
         try:
             lane = await paperclip.create_child_issue(
@@ -61,7 +67,7 @@ async def test_an_asker_without_assign_rights_nests_a_question_at_depth_four() -
                 lane.id,
                 IssueDraft(
                     title=f"write-outline (native ask check {tag})",
-                    description=_STEP.format(tag=tag),
+                    description=_STEP.format(tag=tag, initiative=initiative),
                     assignee_agent_id=asker.id,
                 ),
             )
@@ -73,21 +79,25 @@ async def test_an_asker_without_assign_rights_nests_a_question_at_depth_four() -
                 if questions and state is IssueStatusType.BLOCKED:
                     break
                 await asyncio.sleep(5)
-            assert len(questions) == 1, "one question under the step"
-            question = questions[0]
-            assert question.assignee_agent_id == agent_ids[_OWNER]
+            assert len(questions) == 2, "two questions under the step"
+            by_owner = {q.assignee_agent_id: q for q in questions}
+            assert set(by_owner) == {agent_ids[p] for p in _OWNERS.values()}
             assert (await paperclip.issue(step.id)).status is IssueStatusType.BLOCKED
-            entries = await container.get(LedgerService).programme_entries(
-                ProgrammeSettings.get_instance().name
-            )
-            asked = [
-                e
+            blockers = {b.id for b in (await paperclip.issue(step.id)).blocked_by}
+            assert {q.id for q in questions} <= blockers, "blocked on both questions"
+            entries = await container.get(LedgerService).entries(initiative)
+            asked = {
+                str(e.payload["question_issue"]): e
                 for e in entries
                 if e.entry_type is LedgerEntryType.QUESTION_ASKED
-                and e.payload.get("question_issue") == question.id
-            ]
-            assert len(asked) == 1
-            assert asked[0].payload["asker"] == asker.id
-            assert asked[0].payload["asking_issue"] == step.id
+                and e.payload.get("asking_issue") == step.id
+            }
+            assert set(asked) == {q.id for q in questions}
+            for entry in asked.values():
+                assert entry.payload["asker"] == asker.id
+                assert entry.payload["root_issue_id"] == root.id
+                assert entry.initiative == initiative
+            kinds = {e.payload["owner"]: e.payload["decision_kind"] for e in asked.values()}
+            assert kinds == {"shape": "shape", "head-of-product": None}
         finally:
             await paperclip.hold_tree(root.id, TreeControlModeType.CANCEL, "native ask cleanup")

@@ -36,6 +36,15 @@ ADMIN_PSQL="docker exec -i lab-postgres psql -U adh -d postgres" \
     scripts/provision_postgres.sh .env.verify # roles, database, then run_postgres_migration.sh head
 ```
 
+The desk volume (`DESK_VOLUME`, shared with the agents' runner) is external, and Mandate's
+containers run as `DESK_OWNER` (502:20), so its root must belong to that owner, or `/health`
+reports the desk down (9 Dec 2026):
+
+```bash
+docker volume create mandate-sandbox-desk     # if it does not exist yet
+docker run --rm -v mandate-sandbox-desk:/desk alpine chown 502:20 /desk
+```
+
 For a walk, the same with `.env.walk`. A new migration later is applied with the second command
 again (it re-runs `run_postgres_migration.sh head`).
 

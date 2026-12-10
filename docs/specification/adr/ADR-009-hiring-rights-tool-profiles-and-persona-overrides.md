@@ -12,6 +12,8 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 
 **A hiring manifest per pin.** Mandate keeps, per pin version, a declared and versioned file that lists for each persona: its model (D7), the pin's skills it syncs, its Paperclip rights, its tool profile on each connection (ADR-004), and its override layer. The pin has roles, not personas, so each persona's job description (prose) is a file beside the manifest (`config/pins/<pin>/personas/`), ported from the persona library. It is validated by Pydantic at load, and every hire records the manifest's hash in the ledger.
 
+**The pin at runtime** (KD, 9 Dec 2026). The pin's `workflow.yaml` and `delivery-contract.yaml` are vendored byte-exact from prayog-skills at the pinned commit into `config/pins/<pin>/`, with their sha256 in `pin.lock` beside them; there is one copy, which the unit tests read too. At start-up both processes load them with the pin reader (known tag and commit, schema, refusals) and check the hiring manifest against the pin: a persona's contract role must be a role of the contract and each of its skills a lane skill. A file that does not match its lock, an unknown pin, or a manifest that does not fit stops the start (ER-09); `/health` reports the pin as a dependency. Roles, skills, lanes, steps, outcomes, forge policy and gates are read from this pin only (ER-14); the router walks its nodes (ADR-007).
+
 **Hiring is a programme workflow** (ADR-003) that:
 
 1. takes the programme's existing Paperclip company, named in the deployment's settings, and creates one agent per persona in the manifest, superiors first, or puts an existing one back to the manifest in place (G3, 9 Dec 2026: a company's AI connection is a person's subscription login, so Mandate does not create companies; the company is infrastructure, like the database);
@@ -34,6 +36,8 @@ Each persona in the pin is an agent, hired per programme. In G0 every persona th
 - the handoff call and the answer format;
 - the declared deliverable kind per step (a file, a decision comment, or none), so a decision-only step can finish (F3);
 - tool use specific to a role, such as the decider's `sign_gate` and the authoriser's `authorise` (ADR-007).
+
+- in the PRD lane (KD, 9 Dec 2026, after the first G4-07 walk): the product-manager's write-prd outcome follows the latest readiness report's recommendation (`promote` gives `promoted`; a rival only on the owner's choice), and the product-reviewer records a candidate decision its owner has not made as a finding in the manifest's top-level `pending_decisions` and hands off `findings`, instead of blocking. Both stay within the pin's outcomes (`overrides/prd-writer.md`, `overrides/readiness-reviewer.md`).
 
 Overrides are applied through Paperclip's instruction-bundle API with a base hash, so a concurrent edit is refused. Each applied override is recorded with the persona's hash before and after. The pin itself is never edited.
 

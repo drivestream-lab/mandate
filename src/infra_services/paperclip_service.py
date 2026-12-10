@@ -44,6 +44,7 @@ from src.models.paperclip_models import (
     TreeControlState,
     TreeHoldResult,
     TrustRule,
+    RunEvent,
     Watchdog,
 )
 
@@ -190,6 +191,9 @@ class PaperclipService(BaseInfraService):
     async def issue_runs(self, issue_id: str) -> list[AgentRun]:
         return await self._get(list[AgentRun], f"/issues/{issue_id}/runs")
 
+    async def run_events(self, run_id: str) -> list[RunEvent]:
+        return await self._get(list[RunEvent], f"/heartbeat-runs/{run_id}/events")
+
     # Issues and the tree
 
     async def create_issue(self, draft: IssueDraft) -> Issue:
@@ -202,11 +206,29 @@ class PaperclipService(BaseInfraService):
             Issue, "POST", f"/issues/{parent_id}/children", self._draft_body(draft)
         )
 
+    async def child_titled(self, parent_id: str, draft: IssueDraft) -> Issue:
+        """The parent's child with the draft's title, created from the draft if there is none:
+        the title is the child's idempotency key (ER-01)."""
+        for child in await self.children(parent_id):
+            if child.title == draft.title:
+                return child
+        return await self.create_child_issue(parent_id, draft)
+
+    async def update_issue_description(self, issue_id: str, description: str) -> Issue:
+        return await self._send(Issue, "PATCH", f"/issues/{issue_id}", {"description": description})
+
     async def issue(self, issue_id: str) -> Issue:
         return await self._get(Issue, f"/issues/{issue_id}")
 
     async def set_issue_status(self, issue_id: str, status: IssueStatusType) -> Issue:
         return await self._send(Issue, "PATCH", f"/issues/{issue_id}", {"status": status.value})
+
+    async def set_issue_status_with_comment(
+        self, issue_id: str, status: IssueStatusType, comment: str
+    ) -> Issue:
+        """One change: the status and the comment that says why, in Paperclip's one transaction."""
+        body: JsonBody = {"status": status.value, "comment": comment}
+        return await self._send(Issue, "PATCH", f"/issues/{issue_id}", body)
 
     async def assign_issue(self, issue_id: str, agent_id: str, description: str) -> Issue:
         """Give a resting issue its brief and its assignee, and set it to todo (which wakes it)."""
@@ -406,6 +428,10 @@ class PaperclipService(BaseInfraService):
     async def update_profile(self, profile_id: str, body: JsonBody) -> None:
         await self._request("PATCH", f"/tool-profiles/{profile_id}", body=body)
 
+    async def delete_profile(self, profile_id: str) -> None:
+        """Delete a tool profile, with any binding it still has (force)."""
+        await self._request("DELETE", f"/tool-profiles/{profile_id}", body={"force": True})
+
     async def bind_profile(self, profile_id: str, agent_id: str) -> None:
         await self._request(
             "POST",
@@ -441,8 +467,10 @@ class PaperclipService(BaseInfraService):
     # Transport
 
     @staticmethod
-    def _draft_body(draft: IssueDraft) -> dict[str, str | None]:
-        body: dict[str, str | None] = draft.model_dump(by_alias=True, mode="json")
+    def _draft_body(draft: IssueDraft) -> dict[str, str | bool | None]:
+        body: dict[str, str | bool | None] = draft.model_dump(
+            by_alias=True, mode="json", exclude_none=True
+        )
         return body
 
     async def _issues(self, params: QueryParams) -> list[Issue]:
