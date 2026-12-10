@@ -10,6 +10,7 @@ import hashlib
 import re
 
 from src.models.initiative_models import LaneFacts
+from src.models.paperclip_models import Issue, IssueStatusType
 
 _WHITESPACE = re.compile(r"\s+")
 _ITEM_ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$")
@@ -107,3 +108,8 @@ def read_lane_facts(description: str | None) -> dict[str, str]:
         if found is not None:
             facts[found.group(1)] = found.group(2).strip()
     return facts
+
+
+def left_open(issues: list[Issue]) -> list[Issue]:
+    """The issues of a stopped tree that are still open: a stop leaves none (OPS-03)."""
+    return [i for i in issues if i.status not in (IssueStatusType.DONE, IssueStatusType.CANCELLED)]

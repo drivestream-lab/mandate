@@ -16,6 +16,7 @@ from src.business_services.pin.pin_service import PinService
 from src.configs.desk_settings import DeskSettings
 from src.engine.hiring.agent_rules import agent_name, find_agent
 from src.engine.intake.intake_rules import (
+    left_open,
     lane_description,
     lane_title,
     root_description,
@@ -248,8 +249,15 @@ class IntakeService(BaseBusinessService):
         return step
 
     async def close_initiative(self, request: CloseInitiativeRequest) -> None:
-        """Cancel the tree (Paperclip's cancel hold, which also stops runs in it) and record it."""
+        """Cancel the tree (Paperclip's cancel hold, which also stops runs in it) and record it.
+
+        Watchdogs on open steps end first: a step's watchdog reviews the step as it is cancelled,
+        and Paperclip opens that review as a new child of the step after the hold, outside the
+        cancel (MAN-835). Anything still open under the root after the hold is cancelled too."""
         tree = request.tree
+        for issue in left_open(await self._paperclip.descendants(tree.root.issue_id)):
+            if await self._paperclip.watchdog(issue.id) is not None:
+                await self._paperclip.remove_watchdog(issue.id)
         holds = await self._paperclip.tree_holds(tree.root.issue_id)
         if not any(
             hold.mode is TreeControlModeType.CANCEL and hold.status is TreeHoldStatusType.ACTIVE
@@ -258,6 +266,10 @@ class IntakeService(BaseBusinessService):
             await self._paperclip.hold_tree(
                 tree.root.issue_id, TreeControlModeType.CANCEL, request.reason
             )
+        swept: list[str] = []
+        for issue in left_open(await self._paperclip.descendants(tree.root.issue_id)):
+            await self._paperclip.set_issue_status(issue.id, IssueStatusType.CANCELLED)
+            swept.append(issue.id)
         await self._record(
             request.initiative,
             None,
@@ -266,7 +278,11 @@ class IntakeService(BaseBusinessService):
             "initiative-closed",
             LedgerEntryType.INITIATIVE_CLOSED,
             "mandate",
-            {"root_issue_id": tree.root.issue_id, "reason": request.reason},
+            {
+                "root_issue_id": tree.root.issue_id,
+                "reason": request.reason,
+                "swept": ",".join(swept),
+            },
         )
 
     async def _watch(

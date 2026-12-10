@@ -21,6 +21,7 @@ from tests._helpers.paperclip_reads import company_id, paperclip_client, read
 _OPEN_SECONDS = 240
 _CLOSE_SECONDS = 90
 _ENDED = {"cancelled", "done"}
+_QUIET_SECONDS = 45
 
 
 @pytest.mark.req("OPS-01")
@@ -128,6 +129,14 @@ def test_a_brief_becomes_an_initiative_tree_that_the_operator_pauses_and_stops()
                     if open_left:
                         time.sleep(3)
                 assert not open_left, f"stop left issues open under {root_id}: {open_left}"
+                # A step's watchdog reviews the step as it is cancelled, as a new child of the step
+                # after the hold (MAN-835): the stop ends watchdogs first, so none opens later.
+                time.sleep(_QUIET_SECONDS)
+                later = _issues(board, f"descendantOf={root_id}")
+                reopened = [
+                    f"{i['identifier']} {i['title']}" for i in later if i["status"] not in _ENDED
+                ]
+                assert not reopened, f"issues opened under {root_id} after the stop: {reopened}"
         ledger = client.get(f"/api/v1/initiatives/{initiative}/position").json()["ledger"]
         kinds = [entry["entry_type"] for entry in ledger]
         assert "initiative-opened" in kinds and "step-opened" in kinds

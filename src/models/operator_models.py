@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from src.models.ledger_models import LedgerEntryType
+from src.models.ledger_models import LedgerEntryType, StoredLedgerEntry
 from src.models.workflow_models import InitiativePosition, ProgrammeReadiness
 
 
@@ -38,9 +38,26 @@ class LedgerEntryView(BaseModel):
     step: str | None
     recorded_at: datetime
     entry_hash: str
+    authoriser: str | None = Field(
+        default=None, description="Who authorised the act (HND-04), when it was authorised"
+    )
     payload: dict[str, JsonValue] = Field(
         default_factory=dict[str, JsonValue], description="Ids and facts; never a secret (ADR-005)"
     )
+
+    @classmethod
+    def of(cls, entry: StoredLedgerEntry) -> "LedgerEntryView":
+        """The operator's view of a stored entry: who acted, who authorised, and the facts."""
+        return cls(
+            sequence=entry.sequence,
+            entry_type=entry.entry_type,
+            actor=entry.actor,
+            step=entry.step,
+            recorded_at=entry.recorded_at,
+            entry_hash=entry.entry_hash,
+            authoriser=entry.authoriser,
+            payload=entry.payload,
+        )
 
 
 class InitiativePositionView(BaseModel):

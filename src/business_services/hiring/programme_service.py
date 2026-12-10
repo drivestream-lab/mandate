@@ -50,16 +50,5 @@ class ProgrammeService(BaseBusinessService):
         entries = await self._ledger.programme_entries(programme)
         return ProgrammeReadinessView(
             workflow=workflow,
-            ledger=[
-                LedgerEntryView(
-                    sequence=entry.sequence,
-                    entry_type=entry.entry_type,
-                    actor=entry.actor,
-                    step=entry.step,
-                    recorded_at=entry.recorded_at,
-                    entry_hash=entry.entry_hash,
-                    payload=entry.payload,
-                )
-                for entry in entries
-            ],
+            ledger=[LedgerEntryView.of(entry) for entry in entries],
         )
